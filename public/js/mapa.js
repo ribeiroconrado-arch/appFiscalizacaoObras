@@ -1047,10 +1047,16 @@ function abrirBalao(feicao, camada) {
   // qual a prefeitura conhece o imóvel. Cair para a chave interna aqui
   // repetiria bairro, quadra e lote, que já estão no título.
   //
-  // O bairro sai pelo NOME OFICIAL (`bairroDe`), e não pelo do desenho: o
-  // balão IDENTIFICA o imóvel — é dele que se abre a ficha e se lavra peça —,
-  // e a inscrição logo abaixo é oficial. Os dois têm de concordar. O nome do
-  // desenho fica para o rótulo escrito sobre o mapa.
+  // O bairro sai pelo APELIDO (Parâmetros › Bairros), quando há: o balão é
+  // campo pequeno (01/12/2026, pedido dele). Sem apelido, o NOME OFICIAL, e
+  // não o do desenho; ele fica também no title. Ficha e documento seguem com
+  // o nome completo.
+  //
+  // O endereço é o gravado no lote, do cadastro municipal (EnderecosGravados).
+  const endereco = p.logradouro
+    ? esc(p.logradouro + ', ' + (p.numero_predial || 's/nº'))
+    : '<span class="balao4-fraco">sem endereço no cadastro</span>'
+
   // MODELO D4: cabeçalho verde com quadra e lote; tabela de rótulo e valor;
   // três atalhos quadrados; "Abrir ficha". Vistoria só para quem registra.
   // Frente × fundos saiu do balão (07/11/2026): fica na ficha. Na célula
@@ -1072,7 +1078,8 @@ function abrirBalao(feicao, camada) {
         ${p.em_revisao ? `<div class="balao-revisao">Em revisão · importação nº ${esc(p.importacao_id)}
            <a href="#" onclick="event.preventDefault(); abrirImportacao(${Number(p.importacao_id)})">abrir</a></div>` : ''}
         <table class="balao4-tab">
-          <tr><td>Bairro</td><td>${esc(bairroDe(p))}</td></tr>
+          <tr><td>Endereço</td><td class="balao4-quebra">${endereco}</td></tr>
+          <tr><td>Bairro</td><td title="${esc(bairroDe(p))}">${esc(p.apelido || bairroDe(p))}</td></tr>
           <tr><td>Inscrição</td><td class="balao4-mono">${esc(p.inscricao || '—')}</td></tr>
           ${window.VE_PROPRIETARIO ? `<tr><td>Proprietário</td><td class="balao4-dono" id="balao-dono"><span class="balao4-sk"></span></td></tr>` : ''}
         </table>
