@@ -252,6 +252,20 @@ class MapaController extends Controller
             $alertas += \App\Services\ConferenciaComCadastro::alertasDoBairro((string) $nome);
         }
 
+        // O ENDEREÇO gravado no lote (do cadastro municipal, pela inscrição).
+        // Lote cuja inscrição mudou por um caminho que não passa pela carga
+        // (desenho, curadoria) é conferido agora — na imensa maioria das
+        // requisições, nenhum.
+        $enderecos = new \App\Cadastro\EnderecosGravados($bairros);
+        if ($velhos = $enderecos->desatualizados($linhas)) {
+            $enderecos->gravar($velhos);
+            $novos = DB::table('lotes')->whereIn('id', $velhos)
+                ->get(['id', 'endereco_logradouro', 'endereco_numero', 'endereco_bairro', 'endereco_inscricao'])->keyBy('id');
+            foreach ($linhas as $l) {
+                foreach ((array) ($novos[$l->id] ?? []) as $campo => $valor) { $l->{$campo} = $valor; }
+            }
+        }
+
         $feicoes = array_map(fn ($l) => [
             'type'       => 'Feature',
             'geometry'   => json_decode($l->geojson),
@@ -279,6 +293,8 @@ class MapaController extends Controller
                 // cair no montador do navegador, que escrevia 000 no lugar do
                 // bairro que ele não tinha como conhecer.
                 'inscricao'   => $bairros->inscricaoDe($l),
+                // logradouro, numero_predial e endereco_bairro.
+                ...$enderecos->doLote($l),
                 // A área do DESENHO: serve à geometria (desmembrar, unificar).
                 'area_gis_m2' => (float) $l->area_gis_m2,
                 // A área do TERRENO que se mostra: a do cadastro oficial, ou a
@@ -353,7 +369,17 @@ class MapaController extends Controller
             (float) config('gis.tolerancia_max')
         );
 
+        $comEndereco = function (object $l): object {
+            static $enderecos = new \App\Cadastro\EnderecosGravados();
+            foreach ($enderecos->doLote($l) as $campo => $valor) { $l->{$campo} = $valor; }
+            unset($l->endereco_logradouro, $l->endereco_numero, $l->endereco_inscricao);
+
+            return $l;
+        };
+
         if ($lote = $this->lotes->contendo($lat, $lon)) {
+            $comEndereco($lote);
+
             return response()->json([
                 'resultado'  => 'exato',
                 'lote'       => $lote,
@@ -361,7 +387,7 @@ class MapaController extends Controller
             ]);
         }
 
-        $candidatos = $this->lotes->proximos($lat, $lon, $tolerancia);
+        $candidatos = array_map($comEndereco, $this->lotes->proximos($lat, $lon, $tolerancia));
 
         return response()->json([
             'resultado'  => $candidatos ? 'candidatos' : 'nenhum',

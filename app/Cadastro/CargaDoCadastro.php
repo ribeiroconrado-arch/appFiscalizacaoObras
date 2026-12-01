@@ -123,6 +123,14 @@ final class CargaDoCadastro
               . 'Os dados foram gravados; se isso se repetir, atualize o app do cadastro.'
             : null]);
 
+        // O endereço gravado nos lotes acompanha a carga. Se falhar, a carga
+        // continua concluída — o cadastro está certo, e a próxima regrava.
+        try {
+            (new EnderecosGravados())->gravar();
+        } catch (\Throwable $e) {
+            report($e);
+        }
+
         return $carga;
     }
 

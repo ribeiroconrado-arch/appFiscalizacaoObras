@@ -62,6 +62,8 @@ class Lote extends Model
     public const COLUNAS = [
         'id', 'bairro', 'quadra', 'numero_lote', 'desmembramento', 'chave',
         'inscricao_imobiliaria', 'inscricao_montada', 'inscricao_montada_em', 'area_gis_m2', 'fonte', 'origem',
+        // O endereço do cadastro municipal (App\Cadastro\EnderecosGravados).
+        'endereco_logradouro', 'endereco_numero', 'endereco_bairro', 'endereco_inscricao',
         'situacao', 'inativado_em', 'importacao_id', 'em_revisao',
         // Fração ideal (2026_10_15_000100).
         'terreno_id', 'fracao_ideal_m2', 'unidade_desenhada', 'condominio',

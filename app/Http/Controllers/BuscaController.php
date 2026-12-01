@@ -893,6 +893,8 @@ class BuscaController extends Controller
             'quadra'    => $lote->quadra,
             'lote'      => $lote->numero_lote,
             'inscricao' => $lote->inscricaoFormatada(),
+            // logradouro, numero_predial e endereco_bairro, gravados no lote.
+            ...(new \App\Cadastro\EnderecosGravados($this->bairros ??= new BairrosDoDesenho()))->doLote($lote),
             'tag_origem' => Lote::tagOrigem($lote->origem),
             'chave'     => $lote->chave,
             // A área do terreno segue o cadastro oficial, quando o lote está nele.

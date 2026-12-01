@@ -424,7 +424,8 @@ function renderFichaImovel(d) {
     : ''
   // Endereço e situação no cadastro vêm da linha da busca (a ficha do lote não
   // os traz: é a chamada leve dos pinos do mapa).
-  const linha = bState.resultado.find(x => x.id === d.id) || {}
+  const linha = { logradouro: d.logradouro, numero: d.numero_predial,
+    ...(bState.resultado.find(x => x.id === d.id) || {}) }
 
   // Linha RESTRITA (externo): a lista mostra que o documento existe, sem id
   // para abrir — o servidor já não o manda. Ver BuscaController::ficha.

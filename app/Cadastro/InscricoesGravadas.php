@@ -122,6 +122,9 @@ class InscricoesGravadas
             );
         }
 
+        // Inscrição nova, imóvel novo no cadastro: o endereço acompanha.
+        (new EnderecosGravados($this->bairros))->gravar(array_keys($porId));
+
         return count($porId);
     }
 

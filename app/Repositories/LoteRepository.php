@@ -29,7 +29,7 @@ class LoteRepository
      * todos os lotes, então a falta não aparecia; apareceria na primeira parte
      * de desmembramento desenhada, com a variação saindo 000 em vez de 001.
      */
-    private const CAMPOS = 'id, bairro, quadra, numero_lote, desmembramento, chave, area_gis_m2, inscricao_imobiliaria, inscricao_montada, origem, importacao_id, em_revisao, frente_m, fundos_m, terreno_id, fracao_ideal_m2, unidade_desenhada, condominio';
+    private const CAMPOS = 'id, bairro, quadra, numero_lote, desmembramento, chave, area_gis_m2, inscricao_imobiliaria, inscricao_montada, origem, importacao_id, em_revisao, frente_m, fundos_m, terreno_id, fracao_ideal_m2, unidade_desenhada, condominio, endereco_logradouro, endereco_numero, endereco_bairro, endereco_inscricao';
 
     /**
      * FRAÇÃO IDEAL: a unidade SEM área desenhada (apartamento) guarda na
