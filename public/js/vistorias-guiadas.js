@@ -1291,6 +1291,10 @@ function pdfLimitar() {
 }
 function pdfAplicar() {
   pdfLimitar()
+  // Durante o gesto a folha vira uma camada própria (rápido); parado, deixa de
+  // ser (pdfNitido) — no iPhone a camada congelava na resolução em que nasceu
+  // e o zoom saía borrado, por mais nítido que fosse o desenho por baixo.
+  PV.palco.style.willChange = 'transform'
   PV.palco.style.transform = `translate(${PV.x}px,${PV.y}px) scale(${PV.z})`
   const n = $('#pdf-zoom'); if (n) n.textContent = Math.round(PV.z * 100) + '%'
   clearTimeout(PV.tNitido); PV.tNitido = setTimeout(pdfNitido, 220)
@@ -1323,6 +1327,7 @@ function ajustarPdf() { if (!PV) return; PV.z = 1; pdfAplicar() }
  */
 let _nitidoEmCurso = null, _nitidoDeNovo = false
 function pdfNitido() {
+  if (PV) PV.palco.style.willChange = 'auto'
   if (_nitidoEmCurso) { _nitidoDeNovo = true; PV?.tarefa?.cancel?.(); return _nitidoEmCurso }
   _nitidoEmCurso = (async () => {
     try { do { _nitidoDeNovo = false; await _pdfNitido() } while (_nitidoDeNovo && PV) }
@@ -1333,24 +1338,32 @@ function pdfNitido() {
 async function _pdfNitido() {
   if (!PV || !PV.view.isConnected) return
   const meu = PV
-  const dpr = Math.min(window.devicePixelRatio || 1, 2)
+  // A tela do iPhone tem 3 pixels por ponto; o trecho à vista é pequeno e
+  // aguenta. A folha inteira continua presa ao teto.
+  const dpr = Math.min(window.devicePixelRatio || 1, 3)
   const alvo = PV.z * dpr
   const teto = 4096 / Math.max(PV.w, PV.h)
   PV.palco.style.position = 'relative'
 
+  // O Safari soma a memória de todos os canvas da página e, passando do
+  // limite, recusa os novos sem aviso: canvas descartado é zerado na hora.
+  const soltar = cv => { if (cv) { cv.remove(); cv.width = cv.height = 0 } }
   /** Desenha; false se foi cancelado, se a página mudou ou se já há gesto novo. */
   const desenhar = async (cv, escala, transform) => {
-    const t = meu.page.render({ canvasContext: cv.getContext('2d'), viewport: meu.page.getViewport({ scale: meu.esc * escala }), transform })
+    const ctx = cv.getContext('2d')
+    if (!ctx) { soltar(cv); return false }
+    const t = meu.page.render({ canvasContext: ctx, viewport: meu.page.getViewport({ scale: meu.esc * escala }), transform })
     meu.tarefa = t
-    try { await t.promise } catch { return false }
-    return PV === meu && meu.palco.isConnected && !_nitidoDeNovo
+    try { await t.promise } catch { soltar(cv); return false }
+    if (PV === meu && meu.palco.isConnected && !_nitidoDeNovo) return true
+    soltar(cv); return false
   }
   const folhaNova = async q => {
     const cv = document.createElement('canvas')
     cv.width = Math.round(meu.w * q); cv.height = Math.round(meu.h * q)
     cv.style.width = meu.w + 'px'; cv.style.height = meu.h + 'px'; cv.style.display = 'block'
     if (!(await desenhar(cv, q))) return false
-    meu.folha?.remove(); meu.palco.querySelector('.pdf-carregando')?.remove()
+    soltar(meu.folha); meu.palco.querySelector('.pdf-carregando')?.remove()
     meu.palco.prepend(cv); meu.folha = cv; meu.q = q
     return true
   }
@@ -1369,7 +1382,7 @@ async function _pdfNitido() {
       cv.width = Math.round((dir - esq) * alvo); cv.height = Math.round((base - topo) * alvo)
       Object.assign(cv.style, { position: 'absolute', left: esq + 'px', top: topo + 'px', width: (dir - esq) + 'px', height: (base - topo) + 'px' })
       if (!(await desenhar(cv, alvo, [1, 0, 0, 1, -esq * alvo, -topo * alvo]))) return
-      PV.detalhe?.remove(); PV.palco.appendChild(cv); PV.detalhe = cv
+      soltar(PV.detalhe); PV.palco.appendChild(cv); PV.detalhe = cv
     }
   }
 
@@ -1379,7 +1392,7 @@ async function _pdfNitido() {
   if (Math.abs(q - PV.q) >= 0.25 * dpr) {
     if (!(await folhaNova(q))) return
   }
-  if (alvo <= PV.q * 1.05) { PV.detalhe?.remove(); PV.detalhe = null }
+  if (alvo <= PV.q * 1.05) { soltar(PV.detalhe); PV.detalhe = null }
 }
 function pdfGestos(view) {
   const toques = new Map()
