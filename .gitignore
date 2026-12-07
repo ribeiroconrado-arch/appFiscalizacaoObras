@@ -43,3 +43,8 @@ Thumbs.db
 # arquivo existir). A vistoria guiada saiu daqui em 26/11/2026, ao substituir
 # a vistoria de obra.
 /routes/teste-local.php
+
+# Trabalho avulso, fora do sistema (07/12/2026)
+tmp_*/
+/tools/correcoes-iniciais.patch
+/tools/corrigir-inicial.ps1
