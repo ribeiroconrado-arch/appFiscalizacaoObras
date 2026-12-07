@@ -96,6 +96,7 @@
 {{-- O carimbo das fotos (o mesmo dos anexos da peça) e o ditado por voz nas
      caixas de texto (o microfone aparece ao focar qualquer textarea). --}}
 <script src="@assetv('js/carimbo-foto.js')"></script>
+<script src="@assetv('js/borrao-foto.js')"></script>
 <script src="@assetv('js/ditado.js')"></script>
 <script src="/vendor/leaflet-1.9.4/leaflet.js"></script>
 <script src="@assetv('js/vistorias-guiadas.js')"></script>

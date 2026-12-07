@@ -720,19 +720,32 @@ async function acharRostosNaImagem(img, w, h) {
  */
 function aplicarBorroes(canvas, borroes) {
   const ctx = canvas.getContext('2d'), w = canvas.width, h = canvas.height
-  const blocos = document.createElement('canvas')
-  blocos.width = blocos.height = 9
-  const bctx = blocos.getContext('2d')
+  // Até 9 × 9 blocos, mas nenhum menor que 1/36 do lado curto da foto, e cada
+  // bloco com a MÉDIA do pedaço (redução pela metade de cada vez). Direto de
+  // 300 px para 9 o navegador só pegava alguns pixels e o bloco saía preto ou
+  // branco — num borrão pequeno sobre uma placa, as letras continuavam
+  // legíveis (corrigido em 07/12/2026, igual a borrao-foto.js).
+  const blocos = document.createElement('canvas'), bctx = blocos.getContext('2d')
+  const minimo = Math.min(w, h) / 36
+  const par = [document.createElement('canvas'), document.createElement('canvas')]
   for (const b of borroes) {
     const x = Math.max(0, b.x - b.r), y = Math.max(0, b.y - b.r)
     const lado = Math.min(b.r * 2, w - x, h - y)
     if (lado <= 2) continue
-    bctx.clearRect(0, 0, 9, 9)
-    bctx.drawImage(canvas, x, y, lado, lado, 0, 0, 9, 9)
+    const q = Math.max(3, Math.min(9, Math.round(lado / minimo)))
+    blocos.width = blocos.height = q
+    let fonte = canvas, fx = x, fy = y, fl = lado, i = 0
+    while (fl / 2 > q) {
+      const n = Math.ceil(fl / 2), alvo = par[i++ % 2]
+      alvo.width = alvo.height = n
+      alvo.getContext('2d').drawImage(fonte, fx, fy, fl, fl, 0, 0, n, n)
+      fonte = alvo; fx = 0; fy = 0; fl = n
+    }
+    bctx.drawImage(fonte, fx, fy, fl, fl, 0, 0, q, q)
     ctx.save()
     ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.clip()
     ctx.imageSmoothingEnabled = false
-    ctx.drawImage(blocos, 0, 0, 9, 9, x, y, lado, lado)
+    ctx.drawImage(blocos, 0, 0, q, q, x, y, lado, lado)
     ctx.restore()
   }
 }

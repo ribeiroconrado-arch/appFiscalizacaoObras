@@ -433,3 +433,76 @@ textarea.in{padding-right:40px}
 .loc-bts .btn{flex:1;justify-content:center;padding:10px;min-width:150px}
 /* Minimizar em destaque na barra do PDF; o botão flutuante maximiza no mesmo ponto. */
 .pdf-minim{margin-left:4px;padding:6px 12px;font-size:12.5px}
+
+/* ══ NOVA VISTORIA no padrão do formulário das peças (07/12/2026) ══
+   Cabeçalho com ícone, "Nº Sem número" e o selo Novo; seções numeradas com
+   o quadradinho e o filete (o .sec-title do mapa); campo com o rótulo
+   dentro da caixa (o .field do mapa); rodapé fixo com o botão principal. */
+.nvf{max-width:760px;margin:0 auto;background:var(--sur);border:1px solid var(--bord);border-radius:14px;box-shadow:var(--sh);display:flex;flex-direction:column;counter-reset:sec}
+body.embutida .vg-main:has(#v-nova:not([hidden])){padding:0}
+body.embutida .nvf{border:0;box-shadow:none;border-radius:0;max-width:none;min-height:100vh}
+.nvf-cab{display:flex;gap:12px;align-items:flex-start;padding:14px 16px 12px;border-bottom:1px solid var(--bord);position:sticky;top:0;background:var(--sur);z-index:3}
+.nvf-ico{width:40px;height:40px;border-radius:10px;background:var(--gd);color:#fff;display:grid;place-items:center;flex:none}
+.nvf-ico svg.i{width:20px;height:20px}
+.nvf-cab-t{flex:1;min-width:0}
+.nvf-l1{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.nvf-l1 b{font:800 18px var(--f-tit)}
+.nvf-num{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--tx3)}
+.nvf-num code{font:600 12px var(--f-mono);background:var(--blt);border:1px solid var(--bord);border-radius:6px;padding:2px 7px;color:var(--tx2)}
+.nvf-novo{font-size:11.5px;font-weight:600;padding:2px 9px;border-radius:99px;background:var(--blt);color:var(--tx2)}
+.nvf-meta{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:4px;font-size:12.5px;color:var(--tx)}
+.nvf-meta small{font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--tx3);margin-right:3px}
+.nvf-x{margin:-4px -6px 0 0}
+.nvf-corpo{padding:4px 16px 18px;display:flex;flex-direction:column;gap:8px}
+.nvf-corpo>.instr{margin-top:10px}
+.nvf-sec{display:flex;align-items:center;gap:8px;margin:20px 0 4px;font:600 11.5px var(--f-tit);color:var(--tx2);text-transform:uppercase;letter-spacing:.05em}
+.nvf-corpo>.nvf-sec:first-child,.nvf-corpo>.instr+.nvf-sec{margin-top:12px}
+.nvf-sec::before{counter-increment:sec;content:counter(sec);width:18px;height:18px;flex:none;border-radius:5px;background:var(--blt);color:var(--tx2);font-size:10px;display:grid;place-items:center}
+.nvf-sec::after{content:'';flex:1;height:1px;background:var(--blt)}
+.nvf-sec small{text-transform:none;letter-spacing:0;font-weight:500;color:var(--tx3)}
+.fld{border:1.5px solid var(--f-bord,var(--bord));border-radius:10px;padding:7px 11px;background:var(--f-fundo,var(--sur));transition:border-color .15s,box-shadow .15s}
+.fld:focus-within{border-color:var(--f-foco);box-shadow:0 0 0 3px var(--f-anel)}
+.fld label{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.04em;color:var(--f-rot,var(--tx3));white-space:nowrap}
+.fld input,.fld select,.fld textarea{width:100%;border:0;background:none;padding:2px 0 0;font-size:14px;color:var(--tx);outline:none;font-family:inherit}
+.fld textarea{resize:vertical;min-height:52px;padding-right:36px}
+.nvf-dica{margin:-2px 2px 0;font-size:12.5px;color:var(--tx3)}
+.nvf .bv-linha .in{border:1.5px solid var(--f-bord);border-radius:10px;padding:10px 11px;background:var(--f-fundo,var(--sur));font-size:14px}
+.nvf .vinc{border-radius:10px}
+.nvf-anexo{display:flex;align-items:center;gap:10px;padding:9px 11px;border:1.5px solid var(--bord);border-radius:10px}
+.nvf-anexo>svg.i{color:var(--tx3)}
+.nvf-anexo .info{flex:1;min-width:0}
+.nvf-anexo b{display:block;font-size:13.5px}
+.nvf-anexo small{font-size:12px;color:var(--tx3)}
+.nvf-anexo.tem{background:var(--blt)}
+.nvf-anexo-add{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.nvf-anexo-add small{font-size:12px;color:var(--tx3)}
+.nvf-pe{position:sticky;bottom:0;z-index:3;background:var(--sur);border-top:1px solid var(--bord);padding:10px 16px max(10px,env(safe-area-inset-bottom));display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.nvf-pe .falta-lista{flex:1;min-width:150px}
+.nvf-pe .falta-lista:empty{display:none}
+.nvf-pe-bts{display:flex;gap:8px;margin-left:auto}
+.nvf-pe-bts .btn{padding:9px 16px}
+.nvf-criar{border-radius:99px;padding:9px 22px!important}
+
+/* Cabeçalho da vistoria aberta no celular (07/12/2026, iPhone 14): o imóvel
+   numa linha só, cortado com reticências; a Ficha só com o ícone. */
+.exec-cab .tt b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px}
+.exec-cab .l1{min-width:0}
+.cab-ficha{flex:none}
+@media (max-width:520px){.cab-ficha span{display:none}.cab-ficha{padding:7px 8px}.exec-cab .tt b{font-size:14.5px}}
+.ficha .anexo-slot{gap:8px}
+.ficha .anexo-slot{flex-wrap:nowrap;padding:9px 10px}.ficha .anexo-slot .info{min-width:0}.ficha .anexo-slot .info small{overflow-wrap:anywhere}
+
+/* ── Proteger a foto (07/12/2026): borrão de rostos e do que for sensível ── */
+.pf{position:fixed;inset:0;z-index:190;display:flex;flex-direction:column;background:#111;color:#fff}
+.pf-cab{display:flex;flex-direction:column;gap:2px;padding:max(10px,env(safe-area-inset-top)) 16px 10px}
+.pf-cab b{font:700 15px var(--f-tit)}
+.pf-st{font-size:12.5px;color:rgba(255,255,255,.75);min-height:1.2em}
+.pf-palco{flex:1;min-height:0;display:grid;place-items:center;padding:0 10px}
+.pf-palco canvas{max-width:100%;max-height:100%;cursor:crosshair;touch-action:manipulation;border-radius:4px}
+.pf-pe{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 12px max(10px,env(safe-area-inset-bottom));background:var(--sur);color:var(--tx)}
+.pf-esp{flex:1}
+.pf-tam{display:inline-flex;align-items:center;gap:2px;border:1px solid var(--f-bord);border-radius:9px;padding:2px}
+.pf-tam span{font-size:11px;font-weight:600;color:var(--tx3);text-transform:uppercase;letter-spacing:.05em;padding:0 6px}
+.pf-tam button{border:0;background:none;border-radius:7px;width:30px;height:28px;font-weight:700;color:var(--tx2,var(--tx))}
+.pf-tam button.at{background:var(--gd);color:#fff}
+@media (max-width:420px){.pf-esp{flex-basis:100%;height:0}.pf-pe .btn[data-a=cancelar],.pf-pe .btn[data-a=usar]{flex:1;justify-content:center}}

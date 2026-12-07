@@ -176,41 +176,63 @@ function renderNova() {
   const agentes = VG.agentes || []
   if (!VG.agentes) carregarAgentes().then(() => { if (VG.aba === 'nova') renderNova() })
   const exige = def.vinculos || []
-  const slot = (nome, arq, obrig, rem, add) => `<div class="anexo-slot ${arq ? 'tem' : obrig ? 'falta' : ''}">
-      ${ic('doc')}<div class="info"><b>${esc(nome)}${obrig !== null ? ` <span class="tag-o ${obrig ? '' : 'opc'}">${obrig ? 'Obrigatório' : 'Opcional'}</span>` : ''}</b>
-        <small>${arq ? `${esc(arq.name)} · ${kb(arq.size)}` : 'Nenhum arquivo'}</small></div>
-      ${arq ? `<button class="btn sm" onclick="${rem}">${ic('lixo')}Remover</button>` : `<button class="btn sm pri" onclick="${add}">${ic('mais')}Anexar PDF</button>`}</div>`
+  // Anexo como linha de lista, no padrão do sistema: o nome, o estado e a ação.
+  const slot = (nome, arq, obrig, rem, add) => `<div class="nvf-anexo ${arq ? 'tem' : ''}">
+      ${ic('doc')}<div class="info"><b>${esc(nome)}</b><small>${arq ? `${esc(arq.name)} · ${kb(arq.size)}` : obrig === null ? '' : obrig ? 'Obrigatório · nenhum arquivo' : 'Opcional · nenhum arquivo'}</small></div>
+      ${arq ? `<button class="ib" title="Remover" onclick="${rem}">${ic('lixo')}</button>` : `<button class="btn sm" onclick="${add}">${ic('mais')}Anexar</button>`}</div>`
   const faltam = def.anexos.filter(a => a.obrig && !NV.anexos[a.id])
-  alvo.innerHTML = `<div class="caixa"><div class="nova">
-    <h1>Nova vistoria</h1>
-    <label class="campo-f"><span>Modelo</span><select class="in" id="nv-mod" onchange="NV.modelo=+this.value;NV.anexos={};renderNova()">
-      ${usaveis.map(x => `<option value="${x.id}" ${x.id === NV.modelo ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select></label>
-    ${NV.sinalizacao ? `<div class="instr">${ic('info')}<span>Esta vistoria nasce de uma <b>sinalização</b>: ao concluir, ela fica resolvida.</span></div>` : ''}
-    <div class="campo-f"><span>Ligada a ${exige.length ? `<span class="tag-o">Exige: ${esc(exige.map(t => TIPOS[t].toLowerCase()).join(', '))}</span>` : '<span class="tag-o opc">Opcional</span>'}</span>
+  const nEt = def.etapas.length
+  const resumoModelo = [nEt ? `${nEt} etapa${nEt > 1 ? 's' : ''}` : 'só itens livres',
+    def.local !== 'nao' ? 'localização ao iniciar: ' + LOCAL[def.local].r : null,
+    exige.length ? 'exige ' + exige.map(t => TIPOS[t].toLowerCase()).join(' e ') : null].filter(Boolean).join(' · ')
+  // NO PADRÃO DO FORMULÁRIO DAS PEÇAS (07/12/2026, "fora do padrão do
+  // sistema"): cabeçalho com ícone, "Nº Sem número" e o selo Novo; seções
+  // numeradas com filete; campo com o rótulo dentro da caixa; rodapé fixo com
+  // o botão principal.
+  const outrosAgentes = agentes.filter(a => a.id !== EU.id && !NV.fiscais.includes(a.id))
+  alvo.innerHTML = `<div class="nvf">
+    <header class="nvf-cab">
+      <span class="nvf-ico">${ic('nota')}</span>
+      <div class="nvf-cab-t">
+        <div class="nvf-l1"><b>Nova vistoria</b><span class="nvf-num"><small>Nº</small><code>Sem número</code></span><span class="nvf-novo">Novo</span></div>
+        <div class="nvf-meta"><span><small>Registro</small> agora</span><span><small>Agente</small> ${esc(EU.nome)}</span></div>
+      </div>
+      ${EMB ? `<button class="ib nvf-x" title="Fechar" onclick="avisarMapa('fechar')">${ic('x')}</button>` : ''}
+    </header>
+    <div class="nvf-corpo">
+      ${NV.sinalizacao ? `<div class="instr">${ic('info')}<span>Esta vistoria nasce de uma <b>sinalização</b>: ao concluir, ela fica resolvida.</span></div>` : ''}
+      <div class="nvf-sec">Modelo</div>
+      <div class="fld"><label for="nv-mod">Modelo da vistoria *</label><select id="nv-mod" onchange="NV.modelo=+this.value;NV.anexos={};renderNova()">
+        ${usaveis.map(x => `<option value="${x.id}" ${x.id === NV.modelo ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select></div>
+      <p class="nvf-dica">${esc(resumoModelo)}</p>
+
+      <div class="nvf-sec">Imóvel e vínculos${exige.length ? '' : ' <small>opcional</small>'}</div>
       ${NV.vinculos.map((l, k) => vinculoChip(l, `NV.vinculos.splice(${k},1);renderNova()`)).join('')}
-      ${buscaVinculoHtml('nv')}</div>
-    <label class="campo-f"><span>Local ${NV.vinculos.length ? '(opcional)' : ''}</span><input class="in" id="nv-local" maxlength="255" placeholder="Rua, número, ponto de referência" value="${esc(NV.local)}" oninput="NV.local=this.value;atualizarCriar()"></label>
-    <label class="campo-f"><span>Descrição (opcional)</span><textarea class="in" id="nv-desc" rows="3" maxlength="4000" placeholder="Motivo da vistoria, o que foi pedido…" oninput="NV.descricao=this.value">${esc(NV.descricao)}</textarea></label>
-    <div class="campo-f"><span>Fiscais</span>
+      ${buscaVinculoHtml('nv')}
+
+      <div class="nvf-sec">Local e descrição</div>
+      <div class="fld"><label for="nv-local">Local${NV.vinculos.length ? ' (opcional)' : ' *'}</label><input id="nv-local" maxlength="255" placeholder="Rua, número, ponto de referência" value="${esc(NV.local)}" oninput="NV.local=this.value;atualizarCriar()"></div>
+      <div class="fld"><label for="nv-desc">Descrição (opcional)</label><textarea id="nv-desc" rows="3" maxlength="4000" placeholder="Motivo da vistoria, o que foi pedido…" oninput="NV.descricao=this.value">${esc(NV.descricao)}</textarea></div>
+
+      <div class="nvf-sec">Fiscais</div>
       <div class="fisc-lista"><span class="fisc">${esc(EU.nome)} <small>você</small></span>
-        ${NV.fiscais.map((id, k) => `<span class="fisc">${esc(agentes.find(a => a.id === id)?.nome || '…')}<button class="ib" title="Tirar" onclick="NV.fiscais.splice(${k},1);renderNova()">${ic('x')}</button></span>`).join('')}
-        <select class="in fisc-add" aria-label="Acrescentar fiscal" onchange="if(this.value){NV.fiscais.push(+this.value);renderNova()}">
-          <option value="">+ Acrescentar fiscal</option>
-          ${agentes.filter(a => a.id !== EU.id && !NV.fiscais.includes(a.id)).map(a => `<option value="${a.id}">${esc(a.nome)}</option>`).join('')}</select></div></div>
-    <div class="campo-f"><span>Anexos</span>
-      <div style="display:flex;flex-direction:column;gap:8px">
-        ${def.anexos.length ? def.anexos.map(a => slot(a.nome, NV.anexos[a.id], a.obrig, `delete NV.anexos['${a.id}'];renderNova()`, `escolherPdf('${a.id}')`)).join('')
-          : '<p style="margin:0;color:var(--tx2)">Este modelo não pede anexos.</p>'}
-        ${NV.extras.map((f, k) => slot(f.name.replace(/\.pdf$/i, ''), f, null, `NV.extras.splice(${k},1);renderNova()`, '')).join('')}
-        <div><button class="btn sm" onclick="escolherPdf('extra')">${ic('mais')}Outro PDF</button></div>
-      </div></div>
-    <div style="display:flex;gap:10px;align-items:center;justify-content:flex-end;flex-wrap:wrap">
-      <span class="falta-lista" id="nv-falta"></span>
-      ${EMB ? `<button class="btn" onclick="avisarMapa('fechar')">Cancelar</button>` : ''}
-      <button class="btn pri" id="nv-criar" onclick="criarVistoria()">Criar vistoria</button>
+        ${NV.fiscais.map((id, k) => `<span class="fisc">${esc(agentes.find(a => a.id === id)?.nome || '…')}<button class="ib" title="Tirar" onclick="NV.fiscais.splice(${k},1);renderNova()">${ic('x')}</button></span>`).join('')}</div>
+      ${outrosAgentes.length ? `<div class="fld"><label for="nv-fisc">Acrescentar fiscal</label><select id="nv-fisc" onchange="if(this.value){NV.fiscais.push(+this.value);renderNova()}">
+        <option value="">Escolha…</option>${outrosAgentes.map(a => `<option value="${a.id}">${esc(a.nome)}</option>`).join('')}</select></div>` : ''}
+
+      <div class="nvf-sec">Anexos</div>
+      ${def.anexos.map(a => slot(a.nome, NV.anexos[a.id], a.obrig, `delete NV.anexos['${a.id}'];renderNova()`, `escolherPdf('${a.id}')`)).join('')}
+      ${NV.extras.map((f, k) => slot(f.name.replace(/\.pdf$/i, ''), f, null, `NV.extras.splice(${k},1);renderNova()`, '')).join('')}
+      <div class="nvf-anexo-add"><button class="btn sm" onclick="escolherPdf('extra')">${ic('mais')}${def.anexos.length ? 'Outro PDF' : 'Anexar PDF'}</button><small>PDF de até 30 MB; abre durante o roteiro.</small></div>
     </div>
-    <p style="margin:0;font-size:12.5px;color:var(--tx3)">Os PDFs ficam com a vistoria e abrem durante o roteiro. Até 30 MB cada.</p>
-  </div></div>`
+    <footer class="nvf-pe">
+      <span class="falta-lista" id="nv-falta"></span>
+      <div class="nvf-pe-bts">
+        ${EMB ? `<button class="btn" onclick="avisarMapa('fechar')">Cancelar</button>` : ''}
+        <button class="btn pri nvf-criar" id="nv-criar" onclick="criarVistoria()">Criar vistoria</button>
+      </div>
+    </footer>
+  </div>`
   NV.faltam = faltam.map(a => a.nome)
   NV.exige = exige
   atualizarCriar()
@@ -561,15 +583,17 @@ function estadoEtapa(k) {
 
 function renderCab() {
   const v = R.v, def = R.def
-  const pdfBt = (anexosV().length && R.fase !== 'portao' ? `<button class="btn-pdf" onclick="abrirPdf()">${ic('doc')}Anexos</button>` : '')
-    + `<button class="btn-pdf" onclick="abrirFicha()">${ic('nota')}Ficha</button>`
+  // Só a Ficha (07/12/2026): os anexos abrem pela Ficha, pelo "Consulte" da
+  // etapa e pelo botão flutuante — o botão próprio no cabeçalho sobrava, e no
+  // iPhone apertava o imóvel. No celular a Ficha é só o ícone.
+  const pdfBt = `<button class="btn-pdf cab-ficha" onclick="abrirFicha()" title="Ficha da vistoria">${ic('nota')}<span>Ficha</span></button>`
   // O cabeçalho fino diz DE QUAL vistoria se trata; o título da etapa, grande,
   // fica no topo do conteúdo (tituloFase) — antes os dois disputavam a linha.
   const sub = `${v.numero} · ${v.modelo}`, tit = nomeV(v)
   const prog = ['portao', 'fim', 'complemento'].includes(R.fase) || !def.etapas.length ? '' :
     `<div class="prog">${def.etapas.map((_, k) => `<i class="${estadoEtapa(k)}"></i>`).join('')}<i class="${R.fase === 'final' ? 'at' : ''}"></i></div>`
-  $('#cab').innerHTML = `<div class="l1"><button class="ib" title="Voltar à lista" onclick="fecharVistoria()">${ic('esq')}</button>
-    <div class="tt"><small>${esc(sub)}</small><b>${esc(tit)}</b></div>${pdfBt}</div>${prog}`
+  $('#cab').innerHTML = `<div class="l1"><button class="ib" title="${EMB ? 'Fechar' : 'Voltar à lista'}" onclick="fecharVistoria()">${ic(EMB ? 'x' : 'esq')}</button>
+    <div class="tt"><small>${esc(sub)}</small><b title="${esc(tit)}">${esc(tit)}</b></div>${pdfBt}</div>${prog}`
 }
 function renderTrilho() {
   const t = $('#trilho'), def = R.def
@@ -817,9 +841,12 @@ function fotografar(alvo) { alvoFoto = alvo; const c = $('#cam'); c.value = ''; 
 $('#cam').addEventListener('change', async ev => {
   const f = ev.target.files?.[0]; if (!f || !alvoFoto || !R) return
   const alvo = alvoFoto; alvoFoto = null
+  let pronta
+  try { pronta = await prepararFoto(f) } catch (e) { toast(e.message, true); return }
+  if (!pronta) return
   R.enviando++; renderCorpo()
   try {
-    const blob = await carimbar(f)
+    const blob = await carimbar(pronta.canvas, pronta.quando)
     const fd = new FormData(); fd.append('arquivo', blob, 'foto.jpg')
     if (alvo.etapa) fd.append('etapa', alvo.etapa)
     if (alvo.item) fd.append('item', alvo.item)
@@ -838,40 +865,112 @@ function verFoto(url) {
   d.onclick = () => d.remove(); document.body.appendChild(d)
 }
 /**
- * Reduz para 1600 px e grava o CARIMBO na própria imagem — o mesmo dos anexos
- * da peça (carimbo-foto.js, o clean de 07/12/2026): o brasão como marca
- * d'água e, no canto, data e hora da foto, o local e a posição.
+ * PROTEGER A FOTO antes de enviar (07/12/2026) — o mesmo borrão dos anexos da
+ * peça (borrao-foto.js): os rostos são procurados e borrados sozinhos, NO
+ * APARELHO; placas, documentos e o que mais for sensível, o fiscal borra
+ * tocando na foto (três tamanhos; Desfazer tira o último). A foto só sai daqui
+ * borrada. Devolve { canvas, quando } ou null se ele cancelar.
  *
  * A hora é a da FOTO: `lastModified` é o instante em que a câmera gravou o
  * arquivo (da galeria, quando foi tirada); sem ele, agora.
  */
-async function carimbar(arquivo) {
-  const brasao = await CarimboFoto.brasao(window.VG_BRASAO || null)
+function prepararFoto(arquivo) {
   return new Promise((res, rej) => {
     const url = URL.createObjectURL(arquivo), img = new Image()
-    img.onload = () => {
-      const s = Math.min(1, 1600 / Math.max(img.width, img.height))
-      const cv = document.createElement('canvas'); cv.width = Math.round(img.width * s); cv.height = Math.round(img.height * s)
-      const x = cv.getContext('2d'); x.drawImage(img, 0, 0, cv.width, cv.height)
-      const p = R.gps || R.mapa
-      const quando = arquivo.lastModified ? new Date(arquivo.lastModified) : new Date()
-      // O vínculo chega como "Qd. 3 · Lt. 10 — JARDIM EUROPA IV" (com ou sem
-      // a inscrição na frente); o carimbo clean lê "JARDIM EUROPA IV · Qd 3 Lt 10",
-      // como nos anexos da peça. Sem imóvel, o local digitado da vistoria.
-      const rotulo = R.v.vinculos.find(l => l.tipo === 'imovel')?.rotulo.replace(/^Inscrição [^·]+·\s*/, '')
-      const m = rotulo?.match(/^Qd\.?\s*(\S+)\s*·\s*Lt\.?\s*(\S+)\s*—\s*(.+)$/)
-      const imovel = m ? `${m[3].trim()} · Qd ${m[1]} Lt ${m[2]}` : rotulo
-      CarimboFoto.desenhar(x, cv.width, cv.height, {
-        quando, brasao,
-        local: imovel || R.v.local || null,
-        pos: p ? { lat: p.lat, lon: p.lng } : null,
-      })
-      URL.revokeObjectURL(url)
-      cv.toBlob(b => b ? res(b) : rej(new Error('Não foi possível preparar a foto.')), 'image/jpeg', .85)
-    }
     img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('Arquivo de imagem inválido.')) }
+    img.onload = () => {
+      URL.revokeObjectURL(url)
+      const s = Math.min(1, 1600 / Math.max(img.width, img.height))
+      const w = Math.round(img.width * s), h = Math.round(img.height * s)
+      const orig = document.createElement('canvas'); orig.width = w; orig.height = h
+      orig.getContext('2d').drawImage(img, 0, 0, w, h)
+      const quando = arquivo.lastModified ? new Date(arquivo.lastModified) : new Date()
+      const borroes = []
+      let tamanho = 6, procurando = true, fechada = false
+
+      const d = document.createElement('div'); d.className = 'pf'
+      d.innerHTML = `
+        <header class="pf-cab"><b>Proteger a foto</b><span class="pf-st"></span></header>
+        <div class="pf-palco"><canvas></canvas></div>
+        <footer class="pf-pe">
+          <div class="pf-tam" role="group" aria-label="Tamanho do borrão">
+            <span>Borrão</span>
+            <button data-t="4">P</button><button data-t="6" class="at">M</button><button data-t="10">G</button>
+          </div>
+          <button class="btn" data-a="desfazer" disabled>${ic('volta')}Desfazer</button>
+          <span class="pf-esp"></span>
+          <button class="btn" data-a="cancelar">Cancelar</button>
+          <button class="btn pri" data-a="usar" disabled>${ic('ok')}Usar foto</button>
+        </footer>`
+      document.body.appendChild(d)
+      const cv = d.querySelector('canvas'); cv.width = w; cv.height = h
+      const st = d.querySelector('.pf-st'), bDesf = d.querySelector('[data-a=desfazer]'), bUsar = d.querySelector('[data-a=usar]')
+
+      const desenhar = () => {
+        const x = cv.getContext('2d'); x.drawImage(orig, 0, 0)
+        BorraoFoto.aplicar(cv, borroes)
+        bDesf.disabled = !borroes.length
+      }
+      const status = t => { st.textContent = t }
+      const liberar = () => { procurando = false; bUsar.disabled = false }
+      const fechar = r => { if (fechada) return; fechada = true; d.remove(); res(r) }
+
+      desenhar()
+      status('Procurando rostos…')
+      // Sem resposta do reconhecedor em 15 s (sinal fraco no campo), libera
+      // assim mesmo: o toque continua valendo.
+      const espera = setTimeout(() => { if (procurando) { liberar(); status('O reconhecimento está demorando. Toque nos rostos e no que for sensível para borrar.') } }, 15000)
+      BorraoFoto.achar(orig, w, h).then(achados => {
+        if (fechada) return
+        clearTimeout(espera)
+        if (achados === null) status('Reconhecimento de rostos indisponível. Toque nos rostos e no que for sensível para borrar.')
+        else if (!achados.length) status('Nenhum rosto encontrado. Toque em placas, documentos ou rostos para borrar.')
+        else {
+          borroes.unshift(...achados); desenhar()
+          status(achados.length === 1 ? '1 rosto borrado. Toque para borrar mais.' : achados.length + ' rostos borrados. Toque para borrar mais.')
+        }
+        liberar()
+      })
+
+      cv.addEventListener('click', ev => {
+        const r = cv.getBoundingClientRect()
+        borroes.push({ x: (ev.clientX - r.left) * w / r.width, y: (ev.clientY - r.top) * h / r.height, r: Math.min(w, h) * tamanho / 100 })
+        desenhar()
+      })
+      d.querySelector('.pf-tam').addEventListener('click', ev => {
+        const b = ev.target.closest('button'); if (!b) return
+        tamanho = +b.dataset.t
+        d.querySelectorAll('.pf-tam button').forEach(x => x.classList.toggle('at', x === b))
+      })
+      bDesf.onclick = () => { borroes.pop(); desenhar() }
+      d.querySelector('[data-a=cancelar]').onclick = () => { clearTimeout(espera); fechar(null) }
+      bUsar.onclick = () => { clearTimeout(espera); fechar({ canvas: cv, quando }) }
+    }
     img.src = url
   })
+}
+
+/**
+ * Grava o CARIMBO na foto já reduzida e borrada — o mesmo dos anexos da peça
+ * (carimbo-foto.js, o clean de 07/12/2026): o brasão como marca d'água e, no
+ * canto, data e hora da foto, o local e a posição.
+ */
+async function carimbar(cv, quando) {
+  const brasao = await CarimboFoto.brasao(window.VG_BRASAO || null)
+  const x = cv.getContext('2d')
+  const p = R.gps || R.mapa
+  // O vínculo chega como "Qd. 3 · Lt. 10 — JARDIM EUROPA IV" (com ou sem
+  // a inscrição na frente); o carimbo clean lê "JARDIM EUROPA IV · Qd 3 Lt 10",
+  // como nos anexos da peça. Sem imóvel, o local digitado da vistoria.
+  const rotulo = R.v.vinculos.find(l => l.tipo === 'imovel')?.rotulo.replace(/^Inscrição [^·]+·\s*/, '')
+  const m = rotulo?.match(/^Qd\.?\s*(\S+)\s*·\s*Lt\.?\s*(\S+)\s*—\s*(.+)$/)
+  const imovel = m ? `${m[3].trim()} · Qd ${m[1]} Lt ${m[2]}` : rotulo
+  CarimboFoto.desenhar(x, cv.width, cv.height, {
+    quando, brasao,
+    local: imovel || R.v.local || null,
+    pos: p ? { lat: p.lat, lon: p.lng } : null,
+  })
+  return new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error('Não foi possível preparar a foto.')), 'image/jpeg', .85))
 }
 
 // ── itens livres ──
@@ -1033,7 +1132,7 @@ function renderFicha() {
     const arq = anexosV().find(x => x.anexo === a.id)
     return `<div class="anexo-slot ${arq ? 'tem' : a.obrig ? 'falta' : ''}">${ic('doc')}<div class="info"><b>${esc(a.nome)} <span class="tag-o ${a.obrig ? '' : 'opc'}">${a.obrig ? 'Obrigatório' : 'Opcional'}</span></b>
       <small>${arq ? esc(arq.nome_original || '') + ' · ' + kb(arq.tamanho) : 'Nenhum arquivo'}</small></div>
-      ${arq ? (removivel(arq) ? `<button class="btn sm" onclick="tirarAnexo2(${arq.id})">${ic('lixo')}Remover</button>` : '')
+      ${arq ? `<button class="btn sm" onclick="fecharFicha();abrirPdf(${arq.id})">${ic('doc')}Abrir</button>` + (removivel(arq) ? `<button class="ib" title="Remover" onclick="tirarAnexo2(${arq.id})">${ic('lixo')}</button>` : '')
         : ed ? `<button class="btn sm pri" onclick="escolherPdf('ficha:${a.id}')">${ic('mais')}Anexar</button>` : ''}</div>`
   }
   const extras = anexosV().filter(x => !x.anexo)
@@ -1058,7 +1157,7 @@ function renderFicha() {
       <section><h3>Anexos</h3>
         ${def.anexos.map(slot).join('')}
         ${extras.map(arq => `<div class="anexo-slot tem">${ic('doc')}<div class="info"><b>${esc(arq.nome)}</b><small>${kb(arq.tamanho)}${arq.depois ? ' · depois de concluída' : ''}</small></div>
-          ${removivel(arq) ? `<button class="btn sm" onclick="tirarAnexo2(${arq.id})">${ic('lixo')}Remover</button>` : ''}</div>`).join('')}
+          <button class="btn sm" onclick="fecharFicha();abrirPdf(${arq.id})">${ic('doc')}Abrir</button>${removivel(arq) ? `<button class="ib" title="Remover" onclick="tirarAnexo2(${arq.id})">${ic('lixo')}</button>` : ''}</div>`).join('')}
         ${ed ? `<div><button class="btn sm" onclick="escolherPdf('ficha:')">${ic('mais')}Outro PDF</button></div>` : ''}
         <p class="nada">Só quem anexou pode remover.</p></section>
       <section><h3>Relatório</h3><div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -1206,18 +1305,55 @@ function pdfZoomEm(f, cx, cy) {
 }
 function zoomPdf(f) { if (PV) pdfZoomEm(f, PV.view.clientWidth / 2, PV.view.clientHeight / 2) }
 function ajustarPdf() { if (!PV) return; PV.z = 1; pdfAplicar() }
+/**
+ * Deixa a página nítida no zoom atual, em duas camadas:
+ *
+ *   FOLHA    a página inteira, com teto de 4096 px no lado maior — é o que
+ *            cabe na memória do celular. Numa prancha A1 o teto chega por
+ *            volta de 200%; daí em diante ela só seria ampliada, e borrava
+ *            (pedido dele, 07/12/2026).
+ *   DETALHE  passando do teto, só o TRECHO À VISTA (com folga) é redesenhado
+ *            por cima, na resolução exata do zoom. Um trecho do tamanho da
+ *            tela custa pouco em qualquer zoom.
+ */
 async function pdfNitido() {
   if (!PV || !PV.view.isConnected) return
   const dpr = Math.min(window.devicePixelRatio || 1, 2)
-  // A resolução acompanha o zoom, com teto para não estourar a memória do celular.
-  const q = Math.min(PV.z * dpr, 4096 / Math.max(PV.w, PV.h))
-  if (Math.abs(q - PV.q) < 0.25 * dpr) return
-  const meu = PV, vp = PV.page.getViewport({ scale: PV.esc * q })
-  const cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height)
-  cv.style.width = PV.w + 'px'; cv.style.height = PV.h + 'px'
-  try { await PV.page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise } catch { return }
-  if (PV !== meu || !PV.palco.isConnected) return
-  PV.palco.innerHTML = ''; PV.palco.appendChild(cv); PV.q = q
+  const meu = PV
+  const alvo = PV.z * dpr
+  const teto = 4096 / Math.max(PV.w, PV.h)
+  PV.palco.style.position = 'relative'
+
+  // FOLHA
+  const q = Math.min(alvo, teto)
+  if (Math.abs(q - PV.q) >= 0.25 * dpr || !PV.folha) {
+    const vp = PV.page.getViewport({ scale: PV.esc * q })
+    const cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height)
+    cv.style.width = PV.w + 'px'; cv.style.height = PV.h + 'px'; cv.style.display = 'block'
+    try { await PV.page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise } catch { return }
+    if (PV !== meu || !PV.palco.isConnected) return
+    PV.folha?.remove(); PV.palco.querySelector('.pdf-carregando')?.remove()
+    PV.palco.prepend(cv); PV.folha = cv; PV.q = q
+  }
+
+  // DETALHE: só quando a folha não alcança o zoom.
+  PV.tarefa?.cancel?.()
+  if (alvo <= PV.q * 1.05) { PV.detalhe?.remove(); PV.detalhe = null; return }
+  const v = PV.view, folga = 0.25
+  const vw = v.clientWidth / PV.z, vh = v.clientHeight / PV.z
+  const esq = Math.max(0, -PV.x / PV.z - vw * folga), topo = Math.max(0, -PV.y / PV.z - vh * folga)
+  const dir = Math.min(PV.w, -PV.x / PV.z + vw * (1 + folga)), base = Math.min(PV.h, -PV.y / PV.z + vh * (1 + folga))
+  if (dir <= esq || base <= topo) return
+  const s = alvo
+  const cv = document.createElement('canvas')
+  cv.width = Math.round((dir - esq) * s); cv.height = Math.round((base - topo) * s)
+  Object.assign(cv.style, { position: 'absolute', left: esq + 'px', top: topo + 'px', width: (dir - esq) + 'px', height: (base - topo) + 'px' })
+  const vp = PV.page.getViewport({ scale: PV.esc * s })
+  const tarefa = PV.page.render({ canvasContext: cv.getContext('2d'), viewport: vp, transform: [1, 0, 0, 1, -esq * s, -topo * s] })
+  PV.tarefa = tarefa
+  try { await tarefa.promise } catch { return }   // cancelada: veio um gesto novo
+  if (PV !== meu || !PV.palco.isConnected || PV.tarefa !== tarefa) return
+  PV.detalhe?.remove(); PV.palco.appendChild(cv); PV.detalhe = cv
 }
 function pdfGestos(view) {
   const toques = new Map()
