@@ -4789,5 +4789,7 @@ window.SATELITE_ALT = {{ Js::from($sateliteAlt) }}
   <script src="@assetv('js/cadastro-municipal.js')"></script>
 @endif
 <script src="@assetv('js/app.js')"></script>
+{{-- Por último: envolve funções dos outros (voltar de onde parou, 07/12/2026). --}}
+<script src="@assetv('js/retorno.js')"></script>
 </body>
 </html>

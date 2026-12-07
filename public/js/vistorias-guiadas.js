@@ -498,6 +498,8 @@ async function abrirVistoria(id) {
     else if (v.iniciada_em) { R.max = def.etapas.length; if (def.etapas.length) { R.fase = 'etapa'; entrarEtapa() } else R.fase = 'final' }
     else R.fase = 'portao'
     $('#exec').hidden = false; document.body.style.overflow = 'hidden'
+    // No mapa (janela embutida), o "voltar de onde parou" guarda qual vistoria está aberta (retorno.js).
+    if (EMB) { try { window.parent.Retorno?.vistoria(id) } catch { /* outra origem: sem retorno */ } }
     renderExec()
   } catch (e) { toast(e.message, true) } finally { fim() }
 }

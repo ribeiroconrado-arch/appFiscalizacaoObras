@@ -515,3 +515,12 @@ body.vgj-marcando .leaflet-container{cursor:crosshair}
 .vgj-marcar-txt b{font-size:14px}
 .vgj-marcar-txt span{font-size:12.5px;color:var(--tx2)}
 .vgj-marcar-bts{display:flex;gap:6px;flex-wrap:wrap}
+
+/* Voltar de onde parou (retorno.js, 07/12/2026): o aviso ao recarregar. */
+.retorno-aviso{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:10060;
+  display:flex;align-items:center;gap:10px;max-width:min(520px,calc(100vw - 24px));padding:9px 10px 9px 14px;
+  background:var(--sur,#fff);color:var(--tx,#1a1a1a);border:1px solid var(--bord,#d8ddd8);border-left:4px solid var(--gd,#004D1C);
+  border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.18);font-size:13px}
+.retorno-aviso > span{flex:1;min-width:0}
+.retorno-aviso .btn{padding:5px 10px;font-size:12.5px;white-space:nowrap}
+.retorno-x{border:0;background:none;color:var(--tx3,#777);font-size:20px;line-height:1;cursor:pointer;padding:0 4px}
