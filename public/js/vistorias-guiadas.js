@@ -837,8 +837,8 @@ function verFoto(url) {
 }
 /**
  * Reduz para 1600 px e grava o CARIMBO na própria imagem — o mesmo dos anexos
- * da peça (carimbo-foto.js): data e hora da foto, posição, quadra e lote, o
- * número da vistoria e a fiscalização.
+ * da peça (carimbo-foto.js, o clean de 07/12/2026): o brasão como marca
+ * d'água e, no canto, data e hora da foto, o local e a posição.
  *
  * A hora é a da FOTO: `lastModified` é o instante em que a câmera gravou o
  * arquivo (da galeria, quando foi tirada); sem ele, agora.
@@ -853,16 +853,16 @@ async function carimbar(arquivo) {
       const x = cv.getContext('2d'); x.drawImage(img, 0, 0, cv.width, cv.height)
       const p = R.gps || R.mapa
       const quando = arquivo.lastModified ? new Date(arquivo.lastModified) : new Date()
-      // "Qd. 3 · Lt. 10 — JARDIM EUROPA IV", sem a inscrição na frente.
-      const imovel = R.v.vinculos.find(l => l.tipo === 'imovel')?.rotulo.replace(/^Inscrição [^·]+·\s*/, '')
+      // O vínculo chega como "Qd. 3 · Lt. 10 — JARDIM EUROPA IV" (com ou sem
+      // a inscrição na frente); o carimbo clean lê "JARDIM EUROPA IV · Qd 3 Lt 10",
+      // como nos anexos da peça. Sem imóvel, o local digitado da vistoria.
+      const rotulo = R.v.vinculos.find(l => l.tipo === 'imovel')?.rotulo.replace(/^Inscrição [^·]+·\s*/, '')
+      const m = rotulo?.match(/^Qd\.?\s*(\S+)\s*·\s*Lt\.?\s*(\S+)\s*—\s*(.+)$/)
+      const imovel = m ? `${m[3].trim()} · Qd ${m[1]} Lt ${m[2]}` : rotulo
       CarimboFoto.desenhar(x, cv.width, cv.height, {
         quando, brasao,
-        linhas: [
-          p && 'Lat  ' + p.lat.toFixed(6), p && 'Lon  ' + p.lng.toFixed(6),
-          imovel || R.v.local || null,
-          R.v.numero,
-          'Fiscalização de ' + (MODULOS[R.v.modulo] || 'Obras'),
-        ],
+        local: imovel || R.v.local || null,
+        pos: p ? { lat: p.lat, lon: p.lng } : null,
       })
       URL.revokeObjectURL(url)
       cv.toBlob(b => b ? res(b) : rej(new Error('Não foi possível preparar a foto.')), 'image/jpeg', .85)
