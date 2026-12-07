@@ -1312,48 +1312,74 @@ function ajustarPdf() { if (!PV) return; PV.z = 1; pdfAplicar() }
  *            cabe na memória do celular. Numa prancha A1 o teto chega por
  *            volta de 200%; daí em diante ela só seria ampliada, e borrava
  *            (pedido dele, 07/12/2026).
- *   DETALHE  passando do teto, só o TRECHO À VISTA (com folga) é redesenhado
- *            por cima, na resolução exata do zoom. Um trecho do tamanho da
- *            tela custa pouco em qualquer zoom.
+ *   DETALHE  passando do que a folha alcança, só o TRECHO À VISTA (com
+ *            folga) é redesenhado por cima, na resolução exata do zoom.
+ *
+ * A ORDEM importa no tablet: um projeto tem dezenas de milhares de traços, e
+ * a folha inteira leva segundos para redesenhar. O trecho à vista vem
+ * PRIMEIRO; a folha melhor, depois. E é um redesenho por vez: um gesto no
+ * meio cancela o que está em andamento e o próximo parte da posição nova —
+ * antes, cada gesto recomeçava pela folha e o trecho nítido não chegava.
  */
-async function pdfNitido() {
+let _nitidoEmCurso = null, _nitidoDeNovo = false
+function pdfNitido() {
+  if (_nitidoEmCurso) { _nitidoDeNovo = true; PV?.tarefa?.cancel?.(); return _nitidoEmCurso }
+  _nitidoEmCurso = (async () => {
+    try { do { _nitidoDeNovo = false; await _pdfNitido() } while (_nitidoDeNovo && PV) }
+    finally { _nitidoEmCurso = null }
+  })()
+  return _nitidoEmCurso
+}
+async function _pdfNitido() {
   if (!PV || !PV.view.isConnected) return
-  const dpr = Math.min(window.devicePixelRatio || 1, 2)
   const meu = PV
+  const dpr = Math.min(window.devicePixelRatio || 1, 2)
   const alvo = PV.z * dpr
   const teto = 4096 / Math.max(PV.w, PV.h)
   PV.palco.style.position = 'relative'
 
-  // FOLHA
-  const q = Math.min(alvo, teto)
-  if (Math.abs(q - PV.q) >= 0.25 * dpr || !PV.folha) {
-    const vp = PV.page.getViewport({ scale: PV.esc * q })
-    const cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height)
-    cv.style.width = PV.w + 'px'; cv.style.height = PV.h + 'px'; cv.style.display = 'block'
-    try { await PV.page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise } catch { return }
-    if (PV !== meu || !PV.palco.isConnected) return
-    PV.folha?.remove(); PV.palco.querySelector('.pdf-carregando')?.remove()
-    PV.palco.prepend(cv); PV.folha = cv; PV.q = q
+  /** Desenha; false se foi cancelado, se a página mudou ou se já há gesto novo. */
+  const desenhar = async (cv, escala, transform) => {
+    const t = meu.page.render({ canvasContext: cv.getContext('2d'), viewport: meu.page.getViewport({ scale: meu.esc * escala }), transform })
+    meu.tarefa = t
+    try { await t.promise } catch { return false }
+    return PV === meu && meu.palco.isConnected && !_nitidoDeNovo
+  }
+  const folhaNova = async q => {
+    const cv = document.createElement('canvas')
+    cv.width = Math.round(meu.w * q); cv.height = Math.round(meu.h * q)
+    cv.style.width = meu.w + 'px'; cv.style.height = meu.h + 'px'; cv.style.display = 'block'
+    if (!(await desenhar(cv, q))) return false
+    meu.folha?.remove(); meu.palco.querySelector('.pdf-carregando')?.remove()
+    meu.palco.prepend(cv); meu.folha = cv; meu.q = q
+    return true
   }
 
-  // DETALHE: só quando a folha não alcança o zoom.
-  PV.tarefa?.cancel?.()
-  if (alvo <= PV.q * 1.05) { PV.detalhe?.remove(); PV.detalhe = null; return }
-  const v = PV.view, folga = 0.25
-  const vw = v.clientWidth / PV.z, vh = v.clientHeight / PV.z
-  const esq = Math.max(0, -PV.x / PV.z - vw * folga), topo = Math.max(0, -PV.y / PV.z - vh * folga)
-  const dir = Math.min(PV.w, -PV.x / PV.z + vw * (1 + folga)), base = Math.min(PV.h, -PV.y / PV.z + vh * (1 + folga))
-  if (dir <= esq || base <= topo) return
-  const s = alvo
-  const cv = document.createElement('canvas')
-  cv.width = Math.round((dir - esq) * s); cv.height = Math.round((base - topo) * s)
-  Object.assign(cv.style, { position: 'absolute', left: esq + 'px', top: topo + 'px', width: (dir - esq) + 'px', height: (base - topo) + 'px' })
-  const vp = PV.page.getViewport({ scale: PV.esc * s })
-  const tarefa = PV.page.render({ canvasContext: cv.getContext('2d'), viewport: vp, transform: [1, 0, 0, 1, -esq * s, -topo * s] })
-  PV.tarefa = tarefa
-  try { await tarefa.promise } catch { return }   // cancelada: veio um gesto novo
-  if (PV !== meu || !PV.palco.isConnected || PV.tarefa !== tarefa) return
-  PV.detalhe?.remove(); PV.palco.appendChild(cv); PV.detalhe = cv
+  // 1. Abrindo: a folha antes de tudo.
+  if (!PV.folha && !(await folhaNova(Math.min(alvo, teto)))) return
+
+  // 2. O TRECHO À VISTA, quando a folha não alcança o zoom.
+  if (alvo > PV.q * 1.05) {
+    const v = PV.view, folga = 0.15
+    const vw = v.clientWidth / PV.z, vh = v.clientHeight / PV.z
+    const esq = Math.max(0, -PV.x / PV.z - vw * folga), topo = Math.max(0, -PV.y / PV.z - vh * folga)
+    const dir = Math.min(PV.w, -PV.x / PV.z + vw * (1 + folga)), base = Math.min(PV.h, -PV.y / PV.z + vh * (1 + folga))
+    if (dir > esq && base > topo) {
+      const cv = document.createElement('canvas')
+      cv.width = Math.round((dir - esq) * alvo); cv.height = Math.round((base - topo) * alvo)
+      Object.assign(cv.style, { position: 'absolute', left: esq + 'px', top: topo + 'px', width: (dir - esq) + 'px', height: (base - topo) + 'px' })
+      if (!(await desenhar(cv, alvo, [1, 0, 0, 1, -esq * alvo, -topo * alvo]))) return
+      PV.detalhe?.remove(); PV.palco.appendChild(cv); PV.detalhe = cv
+    }
+  }
+
+  // 3. A folha na resolução que este zoom pede (para arrastar sem borrão,
+  // ou menor, ao afastar, para soltar memória). Por último: é a mais lenta.
+  const q = Math.min(alvo, teto)
+  if (Math.abs(q - PV.q) >= 0.25 * dpr) {
+    if (!(await folhaNova(q))) return
+  }
+  if (alvo <= PV.q * 1.05) { PV.detalhe?.remove(); PV.detalhe = null }
 }
 function pdfGestos(view) {
   const toques = new Map()
