@@ -782,72 +782,84 @@ function desenharFotoAnexo() {
   carimbarFotoAnexo(ctx, f)
 }
 
-/** Quanto do quadro do carimbo é branco: o resto deixa a foto aparecer. */
-const ANX_CARIMBO_FUNDO = 0.45
-
 /**
- * CARIMBO da foto: uma etiqueta no canto inferior direito, com o brasão em
- * cinza à esquerda e, à direita, a data e a hora em destaque, a latitude e a
- * longitude (quando há), a quadra e o lote do documento e o nome do órgão.
+ * CARIMBO da foto (07/12/2026, proposta "texto solto no canto"): sem quadro
+ * e sem brasão — a marca d'água do brasão no centro já diz de quem é a foto.
+ * Só o texto, branco, alinhado à direita no canto inferior, com uma sombra
+ * escura suave que segura a leitura sobre céu, parede clara ou foto escura.
  *
- * O quadro é meio transparente; por isso cada letra leva um contorno claro
- * fino, que segura a leitura sobre foto escura.
+ *   06/11/2026 14:32                  data e hora, em destaque
+ *   Lot Belvedere · Qd 11 Lt 203      o local (ver localDoCarimboAnexo)
+ *   -15.553412, -54.297811            a posição, quando há
  *
  * @param {CanvasRenderingContext2D} ctx
  * @param {{w:number, h:number, quando:Date, pos:{lat:number,lon:number}|null}} f
  */
 function carimbarFotoAnexo(ctx, f) {
   const base = Math.min(f.w, f.h)
-  const corpoG = Math.max(15, Math.round(base * 0.04)), corpoP = Math.max(11, Math.round(base * 0.024))
-  const passo = corpoP * 1.38, p = Math.round(base * 0.022), margem = Math.round(base * 0.025)
+  const corpoG = Math.max(16, Math.round(base * 0.046))
+  const corpoP = Math.max(11, Math.round(base * 0.028))
+  const corpoC = Math.max(10, Math.round(base * 0.025))
+  const margem = Math.round(base * 0.03), x = f.w - margem
+  // Linha de local mais comprida que isto ganha reticências: o carimbo não
+  // atravessa a foto.
+  const maxLarg = f.w * 2 / 3
 
-  const titulo = f.quando.toLocaleDateString('pt-BR') + '  '
+  const titulo = f.quando.toLocaleDateString('pt-BR') + ' '
     + f.quando.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
-  const linhas = []
-  if (f.pos) linhas.push('Lat  ' + f.pos.lat.toFixed(6), 'Lon  ' + f.pos.lon.toFixed(6))
-  const quadra = document.getElementById('nd-im-quadra')?.value.trim()
-  const lote = document.getElementById('nd-im-lote')?.value.trim()
-  if (quadra || lote) linhas.push([quadra && 'Qd. ' + quadra, lote && 'Lt. ' + lote].filter(Boolean).join(' · '))
-  // O carimbo diz de qual fiscalização é a foto (o título do módulo, no <h1>).
-  linhas.push(document.querySelector('.topo-tit h1')?.textContent.trim() || 'Fiscalização municipal')
+  const linhas = [{ txt: titulo, corpo: corpoG, peso: 700 }]
+  const local = localDoCarimboAnexo()
+  if (local) linhas.push({ txt: local, corpo: corpoP, peso: 600 })
+  if (f.pos) linhas.push({ txt: f.pos.lat.toFixed(6) + ', ' + f.pos.lon.toFixed(6), corpo: corpoC, peso: 400 })
 
-  // O quadro tem a largura do texto mais comprido, sem passar da foto.
-  ctx.font = `700 ${corpoG}px Arial, sans-serif`
-  let larguraTexto = ctx.measureText(titulo).width
-  ctx.font = `600 ${corpoP}px Arial, sans-serif`
-  for (const l of linhas) larguraTexto = Math.max(larguraTexto, ctx.measureText(l).width)
-
-  const alt = corpoG * 1.5 + linhas.length * passo + p * 1.4
-  const brasao = anxState.brasao || null
-  const bh = brasao ? Math.min(alt - p * 1.6, base * 0.15) : 0
-  const bw = brasao ? bh * brasao.width / brasao.height : 0
-  const larg = Math.min(f.w - margem * 2, p * (brasao ? 3 : 2) + bw + larguraTexto)
-  const x = f.w - larg - margem, y = f.h - alt - margem, raio = Math.round(base * 0.015)
-
-  const quadro = () => {
-    ctx.beginPath()
-    ctx.moveTo(x + raio, y)
-    ctx.arcTo(x + larg, y, x + larg, y + alt, raio); ctx.arcTo(x + larg, y + alt, x, y + alt, raio)
-    ctx.arcTo(x, y + alt, x, y, raio); ctx.arcTo(x, y, x + larg, y, raio)
-    ctx.closePath()
-  }
   ctx.save()
-  ctx.fillStyle = `rgba(255,255,255,${ANX_CARIMBO_FUNDO})`; quadro(); ctx.fill()
-  ctx.strokeStyle = 'rgba(30,40,36,.2)'; ctx.lineWidth = Math.max(1, base * 0.002); quadro(); ctx.stroke()
-  if (brasao) ctx.drawImage(brasao, x + p, y + (alt - bh) / 2, bw, bh)
-
-  const tx = x + p * (brasao ? 2 : 1) + bw
-  ctx.textBaseline = 'alphabetic'; ctx.lineJoin = 'round'
-  const escreve = (txt, ty, corpo, peso, cor) => {
-    ctx.font = `${peso} ${corpo}px Arial, sans-serif`
-    ctx.strokeStyle = 'rgba(255,255,255,.62)'; ctx.lineWidth = Math.max(2, corpo * 0.14); ctx.strokeText(txt, tx, ty)
-    ctx.fillStyle = cor; ctx.fillText(txt, tx, ty)
+  ctx.textAlign = 'right'; ctx.textBaseline = 'alphabetic'
+  let y = f.h - margem
+  for (let i = linhas.length - 1; i >= 0; i--) {
+    const l = linhas[i]
+    ctx.font = `${l.peso} ${l.corpo}px Arial, sans-serif`
+    const txt = cortarNaLarguraAnexo(ctx, l.txt, maxLarg)
+    // Duas passadas de sombra: a larga desenha o halo, a curta firma a borda.
+    ctx.fillStyle = '#fff'
+    ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = l.corpo * 0.5; ctx.shadowOffsetY = 0
+    ctx.fillText(txt, x, y)
+    ctx.shadowColor = 'rgba(0,0,0,.7)'; ctx.shadowBlur = Math.max(2, l.corpo * 0.12); ctx.shadowOffsetY = Math.max(1, l.corpo * 0.05)
+    ctx.fillText(txt, x, y)
+    y -= l.corpo * (i === 1 ? 1.32 : 1.28)
   }
-  let ty = y + p * 0.7 + corpoG
-  escreve(titulo, ty, corpoG, '700', '#14201D')
-  ty += corpoG * 0.5
-  for (const l of linhas) { ty += passo; escreve(l, ty, corpoP, '600', '#24322F') }
   ctx.restore()
+}
+
+/**
+ * A linha de LOCAL do carimbo: o que identifica onde a foto foi feita naquele
+ * formulário.
+ *
+ *   com quadra/lote     bairro · Qd · Lt (a peça de Obras ligada a imóvel;
+ *                       quadra e lote sozinhos se repetem entre bairros)
+ *   sem quadra/lote     logradouro, número · bairro (o "Local da infração"
+ *                       de Posturas, que nem sempre tem imóvel)
+ *   nada preenchido     sem a linha: nada é inventado
+ *
+ * Lida na hora de desenhar: preencher o endereço com a foto ainda no
+ * preparo atualiza o carimbo no próximo redesenho.
+ * @returns {string}
+ */
+function localDoCarimboAnexo() {
+  const v = id => document.getElementById(id)?.value.trim() || ''
+  const bairro = v('nd-im-bairro'), quadra = v('nd-im-quadra'), lote = v('nd-im-lote')
+  if (quadra || lote) {
+    return [bairro, [quadra && 'Qd ' + quadra, lote && 'Lt ' + lote].filter(Boolean).join(' ')].filter(Boolean).join(' · ')
+  }
+  const rua = [v('nd-im-logradouro'), v('nd-im-numero')].filter(Boolean).join(', ')
+  return [rua, bairro].filter(Boolean).join(' · ')
+}
+
+/** O texto cabe em `max` px? Senão, corta com reticências. */
+function cortarNaLarguraAnexo(ctx, txt, max) {
+  if (ctx.measureText(txt).width <= max) return txt
+  let s = txt
+  while (s.length > 1 && ctx.measureText(s + '…').width > max) s = s.slice(0, -1)
+  return s.trimEnd() + '…'
 }
 
 // ── ONDE A FOTO FOI FEITA ────────────────────────────────────

@@ -50,7 +50,7 @@ function janelaVistoria(q) {
   const fundo = document.createElement('div')
   fundo.className = 'vgj-fundo'
   fundo.innerHTML = `<div class="vgj" role="dialog" aria-modal="true" aria-label="Vistoria">
-      <iframe src="/vistorias-guiadas?${q.toString()}" title="Vistoria" allow="geolocation; camera; microphone; fullscreen" allowfullscreen></iframe>
+      <iframe src="/vistorias-guiadas?${q.toString()}" title="Vistoria" allow="geolocation; camera; microphone"></iframe>
     </div>`
   document.body.appendChild(fundo)
   document.body.classList.add('vgj-aberta')
@@ -60,6 +60,7 @@ function janelaVistoria(q) {
 
 /** @param {boolean} [semAtualizar] ao trocar uma janela por outra */
 function fecharJanelaVistoria(semAtualizar) {
+  _vgMarca?.encerrar(false)
   if (!_vgJanela) return
   _vgJanela.remove()
   _vgJanela = null
@@ -77,9 +78,81 @@ function atualizarDepoisDaVistoria() {
   if (typeof recarregarSinalizacoes === 'function') recarregarSinalizacoes()
 }
 
+// ── Marcar o ponto da vistoria NO MAPA DO SISTEMA (06/12/2026) ──
+// A janela se recolhe (sem fechar: a vistoria continua carregada nela), o mapa
+// vai ao imóvel ligado — ou ao ponto já marcado —, e uma barra no pé pede o
+// toque. Enquanto marca, os lotes não abrem balão: o toque é só o ponto.
+let _vgMarca = null
+function marcarPontoDaVistoria(d) {
+  if (!_vgJanela || !mapaState?.obj) return
+  _vgJanela.hidden = true
+  document.body.classList.remove('vgj-aberta')
+  const m = mapaState.obj
+  if (d.ponto) { if (typeof irPara === 'function') irPara('mapa'); setTimeout(() => { m.invalidateSize(); m.setView([d.ponto.lat, d.ponto.lng], ZOOM_DO_LOTE) }, 150) }
+  else if (d.lote) irAoLoteNoMapa(d.lote)
+  else if (typeof irPara === 'function') irPara('mapa')
+  setTimeout(() => m.invalidateSize(), 200)
+
+  const st = { marcador: d.ponto ? L.marker([d.ponto.lat, d.ponto.lng]).addTo(m) : null, precisao: null }
+  const barra = document.createElement('div')
+  barra.className = 'vgj-marcar'
+  barra.innerHTML = `<div class="vgj-marcar-txt"><b>Ponto da vistoria</b><span id="vgj-marcar-dica">${st.marcador ? 'Toque no mapa para mudar o ponto, ou confirme.' : 'Toque no mapa onde está o imóvel.'}</span></div>
+    <div class="vgj-marcar-bts">
+      <button type="button" class="btn" id="vgj-gps">Usar meu GPS</button>
+      <button type="button" class="btn" id="vgj-cancelar">Cancelar</button>
+      <button type="button" class="btn primary" id="vgj-ok" ${st.marcador ? '' : 'disabled'}>Confirmar ponto</button>
+    </div>`
+  document.body.appendChild(barra)
+  document.body.classList.add('vgj-marcando')
+
+  const por = (lat, lng) => {
+    if (st.marcador) st.marcador.setLatLng([lat, lng]); else st.marcador = L.marker([lat, lng]).addTo(m)
+    barra.querySelector('#vgj-ok').disabled = false
+    barra.querySelector('#vgj-marcar-dica').textContent = 'Toque de novo para ajustar, ou confirme.'
+  }
+  const aoTocar = ev => { st.tipo = 'mapa'; st.prec = null; st.precisao?.remove(); st.precisao = null; por(ev.latlng.lat, ev.latlng.lng) }
+  m.on('click', aoTocar)
+  // Os lotes são desenhados em canvas: o toque neles abre o balão do lote, e
+  // nenhum CSS impede. Enquanto marca, todo balão que abrir fecha na hora.
+  const semBalao = () => setTimeout(() => m.closePopup(), 0)
+  m.closePopup()
+  m.on('popupopen', semBalao)
+
+  barra.querySelector('#vgj-gps').onclick = () => {
+    if (!navigator.geolocation) { toast('Este aparelho não informa a posição.', 'err'); return }
+    const b = barra.querySelector('#vgj-gps'); b.disabled = true; b.textContent = 'Procurando satélites…'
+    navigator.geolocation.getCurrentPosition(p => {
+      b.disabled = false; b.textContent = 'Usar meu GPS'
+      st.tipo = 'gps'; st.prec = p.coords.accuracy
+      por(p.coords.latitude, p.coords.longitude)
+      st.precisao?.remove()
+      st.precisao = L.circle([p.coords.latitude, p.coords.longitude], { radius: Math.max(p.coords.accuracy, 5), color: '#1D4ED8', weight: 1, fillOpacity: .12, interactive: false }).addTo(m)
+      m.setView([p.coords.latitude, p.coords.longitude], Math.max(m.getZoom(), ZOOM_DO_LOTE))
+    }, e => {
+      b.disabled = false; b.textContent = 'Usar meu GPS'
+      toast(e.code === 1 ? 'A permissão de localização foi negada.' : 'Não foi possível obter a posição. Tente em área aberta.', 'err')
+    }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 })
+  }
+  const encerrar = enviar => {
+    m.off('click', aoTocar); m.off('popupopen', semBalao)
+    if (enviar && st.marcador) {
+      const p = st.marcador.getLatLng()
+      _vgJanela?.querySelector('iframe')?.contentWindow.postMessage({ vg: 'ponto', tipo: st.tipo || 'mapa', lat: p.lat, lng: p.lng, prec: st.prec || null }, location.origin)
+    }
+    st.marcador?.remove(); st.precisao?.remove(); barra.remove()
+    document.body.classList.remove('vgj-marcando')
+    if (_vgJanela) { _vgJanela.hidden = false; document.body.classList.add('vgj-aberta') }
+    _vgMarca = null
+  }
+  barra.querySelector('#vgj-cancelar').onclick = () => encerrar(false)
+  barra.querySelector('#vgj-ok').onclick = () => encerrar(true)
+  _vgMarca = { encerrar }
+}
+
 window.addEventListener('message', ev => {
   if (ev.origin !== location.origin || !ev.data || typeof ev.data.vg !== 'string') return
   if (ev.data.vg === 'mudou') { _vgMudou = true; return }
+  if (ev.data.vg === 'marcar') { marcarPontoDaVistoria(ev.data); return }
   if (ev.data.vg === 'fechar') { fecharJanelaVistoria(); return }
   if (ev.data.vg === 'doc' && ev.data.id) {
     _vgMudou = true

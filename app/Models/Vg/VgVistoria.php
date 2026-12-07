@@ -187,6 +187,8 @@ class VgVistoria extends Model
      */
     public function situacao(): string
     {
+        // Criada e ainda não iniciada no local: é DEMANDA do fiscal (06/12/2026).
+        if ($this->estado === 'pendente') { return 'pendente'; }
         if (! $this->concluida()) { return 'em_andamento'; }
         $c = Str::of((string) $this->conclusao)->ascii()->lower()->squish()->value();
         return match (true) {
@@ -202,6 +204,7 @@ class VgVistoria extends Model
         'regular' => ['Regular', 'bd-ok'], 'irregular' => ['Irregular', 'bd-er'],
         'em_acompanhamento' => ['Em acompanhamento', 'bd-pe'], 'nao_localizado' => ['Não localizado', 'bd-pe'],
         'em_andamento' => ['Em andamento', 'bd-pe'],
+        'pendente' => ['A fazer', 'bd-in'],
     ];
 
     /** [texto, classe] para a etiqueta — o texto é a conclusão escrita no modelo. */

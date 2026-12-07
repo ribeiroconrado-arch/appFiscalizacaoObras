@@ -501,3 +501,17 @@ body.vgj-aberta{overflow:hidden}
 /* Parâmetros › Vistorias: o montador de modelos num quadro que ocupa o painel. */
 #par-vistorias.at{overflow:hidden;padding:0}
 .par-quadro{width:100%;height:min(calc(100vh - 215px),842px);border:0;display:block;border-radius:12px;background:var(--bg)}
+
+/* Marcar o ponto da vistoria no mapa do sistema (vistoria-guiada-ponte.js):
+   a janela da vistoria se recolhe e esta barra pede o toque. Enquanto marca,
+   os lotes não recebem toque (não abrem balão): o toque é o ponto. */
+.vgj-fundo[hidden]{display:none}
+body.vgj-marcando #mapa .leaflet-interactive,body.vgj-marcando .leaflet-overlay-pane .leaflet-interactive{pointer-events:none}
+body.vgj-marcando .leaflet-container{cursor:crosshair}
+.vgj-marcar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom));z-index:2300;
+  width:min(640px,calc(100vw - 24px));background:var(--sur);border:1px solid var(--bord);border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.22);
+  padding:10px 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.vgj-marcar-txt{flex:1;min-width:170px;display:flex;flex-direction:column;gap:1px}
+.vgj-marcar-txt b{font-size:14px}
+.vgj-marcar-txt span{font-size:12.5px;color:var(--tx2)}
+.vgj-marcar-bts{display:flex;gap:6px;flex-wrap:wrap}

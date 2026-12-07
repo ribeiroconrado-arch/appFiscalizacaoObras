@@ -448,6 +448,8 @@ class ImportadorPosturas
             // Sem a etapa de usuários: casa pelo nome com quem já existe aqui.
             $this->agentes = User::pluck('id', 'name')->all();
         }
+        $mantidas = [];
+        $conflitos = [];
 
         foreach ($linhas as $d) {
             $quando = $this->dataLocal($d['data'] ?? null) ?? $this->local($d['criado_em'] ?? null);
@@ -467,7 +469,7 @@ class ImportadorPosturas
             $logs = is_array($d['logs'] ?? null) ? $d['logs'] : (json_decode((string) ($d['logs'] ?? '[]'), true) ?: []);
             $tratativa = trim((string) ($d['tratativa'] ?? '')) ?: null;
 
-            $this->gravar('denuncias', ['origem_id' => $d['id']], [
+            $dados = [
                 'protocolo' => $protocolo,
                 'data_hora' => $quando,
                 'agente_id' => $this->agentes[$agente] ?? null,
@@ -492,7 +494,21 @@ class ImportadorPosturas
                 'logs' => json_encode($logs, JSON_UNESCAPED_UNICODE),
                 'created_at' => $this->utc($d['criado_em'] ?? null) ?? now(),
                 'updated_at' => $this->utc($d['atualizado_em'] ?? null) ?? now(),
-            ], $r);
+            ];
+
+            $aqui = DB::table('denuncias')->where('origem_id', $d['id'])->first(['id', 'protocolo', 'logs', 'updated_at', 'agente_id']);
+            if (! $aqui) {
+                $this->gravar('denuncias', ['origem_id' => $d['id']], $dados, $r);
+                continue;
+            }
+            $this->atualizarDenuncia($aqui, $dados, $logs, $r, $mantidas, $conflitos);
+        }
+
+        if ($mantidas) {
+            $this->avisos[] = count($mantidas) . ' denúncia(s) já alteradas neste sistema ficaram como estão: ' . implode(', ', array_slice($mantidas, 0, 30)) . (count($mantidas) > 30 ? '…' : '') . '.';
+        }
+        foreach ($conflitos as $c) {
+            $this->avisos[] = "Denúncia {$c} foi alterada aqui E no Posturas — ficou a daqui; confira a de lá.";
         }
 
         $semAgente = collect($linhas)->pluck('agente')->filter()->unique()
@@ -502,6 +518,50 @@ class ImportadorPosturas
         }
 
         $this->fecharEtapa('denuncias', $r);
+    }
+
+    /**
+     * A denúncia que já veio numa importação anterior.
+     *
+     * Rodar de novo serve para trazer o que foi lançado no Posturas depois —
+     * mas sem apagar o que se fez aqui. Toda alteração feita neste sistema
+     * (edição, cancelamento) deixa uma entrada no histórico (`logs`); se a
+     * denúncia daqui tem entrada que a de lá não tem, ela foi mexida aqui e
+     * fica como está. Se a de lá também ganhou entrada nova, é conflito: fica
+     * a daqui e o relatório aponta, para conferir à mão.
+     *
+     * Não mexida aqui: recebe a versão de lá, se mudou (pela data de
+     * alteração). O agente ligado aqui não é desligado, e o lote apontado pelo
+     * mapa (`lote_id`) nem entra na conta — não vem de lá.
+     */
+    private function atualizarDenuncia(object $aqui, array $dados, array $logsDeLa, array &$r, array &$mantidas, array &$conflitos): void
+    {
+        $chave = fn ($l) => (is_array($l) ? ($l['ts'] ?? '') . '|' . ($l['acao'] ?? '') : '');
+        $logsAqui = json_decode((string) ($aqui->logs ?? '[]'), true) ?: [];
+        $la = array_map($chave, $logsDeLa);
+        $ca = array_map($chave, $logsAqui);
+        $nome = $aqui->protocolo ?: ('#' . $aqui->id);
+
+        if (array_diff($ca, $la)) {
+            array_diff($la, $ca) ? $conflitos[] = $nome : $mantidas[] = $nome;
+            $r['ignorados']++;
+
+            return;
+        }
+
+        $dados = $this->caber('denuncias', $dados);
+        if ((string) $aqui->updated_at === (string) $dados['updated_at'] && count($la) === count($ca)) {
+            $r['ignorados']++;
+
+            return;
+        }
+
+        unset($dados['created_at']);
+        if ($dados['agente_id'] === null) {
+            unset($dados['agente_id']);
+        }
+        DB::table('denuncias')->where('id', $aqui->id)->update($dados);
+        $r['atualizados']++;
     }
 
     /** O instante do cancelamento: o do log de CANCELAMENTO, ou a última alteração. */

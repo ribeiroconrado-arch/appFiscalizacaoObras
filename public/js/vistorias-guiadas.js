@@ -610,14 +610,49 @@ function portaoHtml() {
       ${R.v.vinculos.map(l => vinculoChip(l)).join('')}
       <div style="font-size:12.5px;color:var(--tx2)">${an.length ? `${an.length} anexo(s): ${esc(an.map(a => a.nome).join(', '))}` : 'Sem anexos'}</div>
       ${podeEditar() ? '' : `<div class="instr">${ic('info')}<span>Você não está entre os fiscais desta vistoria: pode ver e imprimir, mas não alterar.</span></div>`}</div>
-    ${L === 'nao' ? `<div class="instr">${ic('info')}<span>Este modelo não exige localização.</span></div>` : `<div class="instr">${ic('pin')}<span><b>${LOCAL[L].r}.</b> ${LOCAL[L].d}</span></div>`}
-    ${temGps ? `<div class="cartao"><div class="cab-sec"><span>Posição do aparelho</span>${precisaGps() ? '<span class="tag-o">Obrigatório</span>' : ''}</div>
+    ${L === 'nao' ? `<div class="instr">${ic('info')}<span>Este modelo não exige localização.</span></div>` : EMB ? localNaJanelaHtml(temGps, temMapa) : `<div class="instr">${ic('pin')}<span><b>${LOCAL[L].r}.</b> ${LOCAL[L].d}</span></div>`}
+    ${!EMB && temGps ? `<div class="cartao"><div class="cab-sec"><span>Posição do aparelho</span>${precisaGps() ? '<span class="tag-o">Obrigatório</span>' : ''}</div>
       ${R.gps ? `<div class="loc-ok">${ic('gps')}<div>Posição capturada<small>${R.gps.lat.toFixed(6)}, ${R.gps.lng.toFixed(6)} · ±${R.gps.prec ?? '?'} m</small></div></div>` : ''}
       <button class="btn ${R.gps ? '' : 'pri'}" id="bt-gps" style="justify-content:center;padding:11px" onclick="pegarGps()">${ic('gps')}${R.gps ? 'Capturar de novo' : 'Capturar posição'}</button></div>` : ''}
-    ${temMapa ? `<div class="cartao"><div class="cab-sec"><span>Toque no mapa onde fica o imóvel</span>${precisaMapa() ? '<span class="tag-o">Obrigatório</span>' : ''}</div>
+    ${!EMB && temMapa ? `<div class="cartao"><div class="cab-sec"><span>Toque no mapa onde fica o imóvel</span>${precisaMapa() ? '<span class="tag-o">Obrigatório</span>' : ''}</div>
       <div class="mapa-marcar" id="mapa-marcar"></div>
       ${R.mapa ? `<div class="loc-ok">${ic('pin')}<div>Ponto marcado<small>${R.mapa.lat.toFixed(6)}, ${R.mapa.lng.toFixed(6)}</small></div></div>` : ''}</div>` : ''}`
 }
+/**
+ * A LOCALIZAÇÃO NA JANELA DO MAPA (06/12/2026): informada ao INICIAR, no local
+ * — a vistoria pode ser criada antes, no escritório, como demanda. "Marcar no
+ * mapa" usa o MAPA DO SISTEMA (com os lotes, a ortofoto e os rótulos): a
+ * janela se recolhe, o mapa vai ao imóvel ligado, o fiscal toca o ponto e
+ * confirma (vistoria-guiada-ponte.js › marcarPontoDaVistoria).
+ */
+function localNaJanelaHtml(temGps, temMapa) {
+  const exige = { gps: 'a posição do aparelho', mapa: 'o ponto no mapa', gps_ou_mapa: 'a posição ou o ponto no mapa', gps_e_mapa: 'a posição e o ponto no mapa' }[R.def.local]
+  return `<div class="cartao"><div class="cab-sec"><span>Localização</span><span class="tag-o">Exige ${exige}</span></div>
+    ${R.gps ? `<div class="loc-ok">${ic('gps')}<div>Posição do aparelho<small>${R.gps.lat.toFixed(6)}, ${R.gps.lng.toFixed(6)}${R.gps.prec ? ' · ±' + R.gps.prec + ' m' : ''}</small></div></div>` : ''}
+    ${R.mapa ? `<div class="loc-ok">${ic('pin')}<div>Ponto marcado no mapa<small>${R.mapa.lat.toFixed(6)}, ${R.mapa.lng.toFixed(6)}</small></div></div>` : ''}
+    <div class="loc-bts">
+      ${temGps ? `<button class="btn ${R.gps || (R.def.local === 'gps_ou_mapa' && R.mapa) ? '' : 'pri'}" id="bt-gps" onclick="pegarGps()">${ic('gps')}${R.gps ? 'Capturar de novo' : 'Usar meu GPS'}</button>` : ''}
+      ${temMapa ? `<button class="btn ${R.mapa || (temGps && !R.gps) ? '' : 'pri'}" onclick="marcarNoMapaDoSistema()">${ic('mapa')}${R.mapa ? 'Mudar o ponto no mapa' : 'Marcar no mapa'}</button>` : ''}
+    </div></div>`
+}
+function marcarNoMapaDoSistema() {
+  avisarMapa('marcar', { lote: R.v.vinculos.find(l => l.tipo === 'imovel')?.ref_id || null, ponto: R.mapa || R.gps || null })
+}
+// O mapa devolve o ponto marcado (ou a posição do GPS tirada lá).
+window.addEventListener('message', async ev => {
+  if (ev.origin !== location.origin || ev.data?.vg !== 'ponto' || !R) return
+  const d = ev.data
+  try {
+    if (d.tipo === 'gps') {
+      R.gps = { lat: d.lat, lng: d.lng, prec: d.prec ? Math.round(d.prec) : null }
+      await api('PUT', `/${R.v.id}/andamento`, { gps_lat: d.lat, gps_lng: d.lng, gps_precisao: R.gps.prec })
+    } else {
+      R.mapa = { lat: d.lat, lng: d.lng }
+      await api('PUT', `/${R.v.id}/andamento`, { mapa_lat: d.lat, mapa_lng: d.lng })
+    }
+  } catch (e) { toast(e.message, true) }
+  renderCorpo(); renderRodape()
+})
 function pegarGps() {
   const b = $('#bt-gps'); b.disabled = true; b.innerHTML = ic('gps') + 'Procurando satélites…'
   if (!navigator.geolocation) { toast('Este aparelho não informa a posição.', true); renderCorpo(); return }
@@ -880,8 +915,11 @@ function renderRodape() {
   if (R.fase === 'portao') {
     const ok = localOk(), L = R.def.local
     msg = ok ? `<div class="falta-lista ok">${ic('ok')}Pronto. A hora de início fica gravada ao iniciar.</div>`
-      : `<div class="falta-lista">${ic('pin')}Falta: ${L === 'gps_e_mapa' ? [!R.gps && 'posição do aparelho', !R.mapa && 'ponto no mapa'].filter(Boolean).join(' e ') : LOCAL[L].r.toLowerCase()}</div>`
-    bts = `<button class="btn" onclick="fecharVistoria()">${ic('esq')}Voltar</button><button class="btn pri" ${ok && podeEditar() ? '' : 'disabled'} onclick="iniciar()">Iniciar${ic('dir')}</button>`
+      : `<div class="falta-lista">${ic('pin')}Falta: ${L === 'gps_e_mapa' ? [!R.gps && 'a posição do aparelho', !R.mapa && 'o ponto no mapa'].filter(Boolean).join(' e ')
+        : { gps: 'a posição do aparelho', mapa: 'o ponto no mapa', gps_ou_mapa: 'a posição do aparelho ou o ponto no mapa' }[L]}</div>`
+    // "Iniciar depois": a vistoria criada no escritório fica como demanda ("A
+    // fazer") e é iniciada no local, com a localização de lá.
+    bts = `<button class="btn" onclick="fecharVistoria()">${ic(EMB ? 'x' : 'esq')}${EMB ? 'Iniciar depois' : 'Voltar'}</button><button class="btn pri" ${ok && podeEditar() ? '' : 'disabled'} onclick="iniciar()">Iniciar${ic('dir')}</button>`
   } else if (R.fase === 'etapa') {
     const p = pendencias(etapa()), ult = R.i === R.def.etapas.length - 1
     msg = p.length ? `<div class="falta-lista">${ic('alerta')}<span>Falta: ${esc(p.slice(0, 3).join(' · '))}${p.length > 3 ? ` e mais ${p.length - 3}` : ''}</span></div>`
@@ -1068,30 +1106,33 @@ function carregarPdfjs() {
   return pdfjsP
 }
 const PDF_DOCS = new Map()
-// O PDF ABRE SEMPRE EM TELA CHEIA (decisão dele, 06/12/2026): o projeto é lido
-// de perto, e a janelinha flutuante ou o lado a lado não davam. Fechar devolve
-// o botão flutuante, que reabre na mesma página.
+// O PDF ABRE OCUPANDO A JANELA DA VISTORIA (decisões dele, 06/12/2026): só nos
+// limites da janela, sem a tela cheia do aparelho. MINIMIZAR e MAXIMIZAR são
+// os botões que mandam: minimizar só esconde o visualizador — o zoom, a
+// posição e a página ficam —, e o botão flutuante maximiza de volta no mesmo
+// ponto. Trocar de anexo ou de página é que redesenha.
 function abrirPdf(id) {
   if (!anexosV().length) return
   if (id) R.pdf.anexo = id
   R.pdf.sugerido = ''
   R.pdf.modo = 'cheio'
   renderPdf()
-  // A tela cheia DO APARELHO (some a barra do navegador no celular). Precisa
-  // vir do toque do fiscal — é o caso aqui, chamado direto do clique.
-  const el = $('#pdfw')
-  if (el?.requestFullscreen && !document.fullscreenElement) el.requestFullscreen().catch(() => {})
 }
-function fecharPdf() {
-  if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
-  R.pdf.modo = 'mini'; renderPdf()
-}
-/** Girou a tela, entrou ou saiu da tela cheia: a folha se reencaixa, sem refazer o visualizador. */
+function minimizarPdf() { R.pdf.modo = 'mini'; renderPdf() }
+const fecharPdf = minimizarPdf
+/**
+ * A área do PDF mudou de tamanho. Só reencaixa se o tamanho for OUTRO (girou o
+ * aparelho, redimensionou a janela): sumir ao minimizar e voltar ao maximizar
+ * não é mudança, e reencaixar ali perderia o zoom que ele deixou.
+ */
 function pdfReencaixar() {
   if (!PV || !PV.view.isConnected) return
-  const base = PV.page.getViewport({ scale: 1 }), v = PV.view
-  PV.esc = Math.min((v.clientWidth - 16) / base.width, (v.clientHeight - 16) / base.height)
-  PV.w = base.width * PV.esc; PV.h = base.height * PV.esc
+  const v = PV.view, vw = v.clientWidth, vh = v.clientHeight
+  if (!vw || !vh) return                                   // escondido (minimizado)
+  if (vw === PV.vw && vh === PV.vh) { pdfAplicar(); return } // voltou do mesmo tamanho
+  const base = PV.page.getViewport({ scale: 1 })
+  PV.esc = Math.min((vw - 16) / base.width, (vh - 16) / base.height)
+  PV.w = base.width * PV.esc; PV.h = base.height * PV.esc; PV.vw = vw; PV.vh = vh
   PV.palco.style.width = PV.w + 'px'; PV.palco.style.height = PV.h + 'px'
   PV.z = 1; PV.q = 0
   pdfAplicar()
@@ -1101,19 +1142,24 @@ const anexoAtual = () => anexosV().find(a => a.id === R.pdf.anexo) || anexosV()[
 function renderPdf() {
   const slot = $('#pdf-slot'), lado = $('#lado-slot')
   lado.hidden = true; lado.className = ''; lado.innerHTML = ''
-  if (!R || !anexosV().length || R.fase === 'portao') { slot.innerHTML = ''; slot.dataset.chave = ''; return }
+  if (!R || !anexosV().length || R.fase === 'portao') { slot.innerHTML = ''; slot.dataset.chave = ''; PV?.ro?.disconnect(); PV = null; return }
   const p = R.pdf, an = anexoAtual()
+  const chave = an.id + ':' + (p.pag[an.id] || 1)
+  let w = $('#pdfw'), mini = $('#pdf-mini-bt')
   if (p.modo !== 'cheio') {
-    slot.dataset.chave = ''
-    slot.innerHTML = `<button class="pdf-mini ${p.sugerido ? 'pulso' : ''}" onclick="abrirPdf()">${ic('doc')}${esc(an.nome.split(' ').slice(0, 2).join(' '))} <small>${p.sugerido ? 'indicado nesta etapa' : 'pág. ' + (p.pag[an.id] || 1)}</small></button>`
+    // Minimizado: o visualizador fica, escondido, com o zoom e a posição.
+    if (w) w.hidden = true
+    const rotulo = `${ic('max')}${esc(an.nome.split(' ').slice(0, 3).join(' '))} <small>${p.sugerido ? 'indicado nesta etapa' : 'pág. ' + (p.pag[an.id] || 1) + (PV && PV.z > 1.05 && slot.dataset.chave === chave ? ' · ' + Math.round(PV.z * 100) + '%' : '')}</small>`
+    if (!mini) { slot.insertAdjacentHTML('beforeend', `<button class="pdf-mini" id="pdf-mini-bt" onclick="abrirPdf()" title="Maximizar o anexo"></button>`); mini = $('#pdf-mini-bt') }
+    mini.className = 'pdf-mini' + (p.sugerido ? ' pulso' : ''); mini.innerHTML = rotulo
     return
   }
-  // Já aberto neste anexo e nesta página: não refaz — refazer perderia o zoom
-  // (renderExec chama renderPdf a cada resposta).
-  const chave = an.id + ':' + (p.pag[an.id] || 1)
-  if (slot.dataset.chave === chave && $('#pdfw')) return
+  mini?.remove()
+  // O mesmo anexo e a mesma página: só mostra de novo, no ponto em que estava.
+  if (w && slot.dataset.chave === chave) { w.hidden = false; return }
   slot.dataset.chave = chave
-  slot.innerHTML = `<div class="pdfw cheio" id="pdfw">${janelaPdfHtml(an)}</div>`
+  w?.remove()
+  slot.insertAdjacentHTML('afterbegin', `<div class="pdfw cheio" id="pdfw">${janelaPdfHtml(an)}</div>`)
   desenharPagina($('#pdfw'), an)
 }
 function janelaPdfHtml(an) {
@@ -1124,7 +1170,7 @@ function janelaPdfHtml(an) {
       <span class="pdf-pag"><button class="ib" onclick="pagPdf(-1)" title="Página anterior">${ic('esq')}</button><span id="pdf-num">…</span><button class="ib" onclick="pagPdf(1)" title="Próxima página">${ic('dir')}</button></span>
       <span class="zm"><button class="ib" onclick="zoomPdf(1/1.5)" title="Afastar">${ic('zmenos')}</button><button class="zm-n" id="pdf-zoom" onclick="ajustarPdf()" title="Ajustar à tela">100%</button><button class="ib" onclick="zoomPdf(1.5)" title="Aproximar">${ic('zmais')}</button></span>
       <a class="ib" href="${an.url}" target="_blank" rel="noopener" title="Abrir em outra aba">${ic('jan')}</a>
-      <button class="ib" title="Fechar" onclick="fecharPdf()">${ic('x')}</button></div>
+      <button class="btn pdf-minim" onclick="minimizarPdf()" title="Minimizar: o zoom e a posição ficam guardados">${ic('min')}Minimizar</button></div>
     <div class="pdf-view" id="pdf-view"><div class="pdf-palco" id="pdf-palco"><div class="pdf-carregando">Abrindo…</div></div></div>`
 }
 let totalPags = 1
@@ -1225,7 +1271,7 @@ async function desenharPagina(raiz, an) {
     // largura e na altura; o zoom é que aproxima.
     const base = page.getViewport({ scale: 1 })
     const esc = Math.min((view.clientWidth - 16) / base.width, (view.clientHeight - 16) / base.height)
-    PV = { page, an, esc, w: base.width * esc, h: base.height * esc, z: 1, x: 0, y: 0, q: 0, view, palco }
+    PV = { page, an, esc, w: base.width * esc, h: base.height * esc, z: 1, x: 0, y: 0, q: 0, view, palco, vw: view.clientWidth, vh: view.clientHeight }
     palco.style.width = PV.w + 'px'; palco.style.height = PV.h + 'px'
     palco.innerHTML = ''
     pdfGestos(view)
