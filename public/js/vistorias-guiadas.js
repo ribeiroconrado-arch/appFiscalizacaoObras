@@ -18,7 +18,9 @@ const novoId = p => p + Math.random().toString(36).slice(2, 10)
 const kb = b => b > 1048576 ? (b / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.round(b / 1024) + ' KB'
 const largo = () => window.matchMedia('(min-width: 900px)').matches
 
-function toast(t, erro) {
+/** @param {string} t @param {boolean|'err'|'aviso'} [tipo] — 'err'/'aviso' são os do mapa (ditado.js) */
+function toast(t, tipo) {
+  const erro = tipo === true || tipo === 'err'
   const d = document.createElement('div'); d.className = 'toast' + (erro ? ' erro' : ''); d.textContent = t
   document.body.appendChild(d); setTimeout(() => d.remove(), erro ? 5000 : 2600)
 }
@@ -504,11 +506,18 @@ async function fecharVistoria() {
   $('#ficha')?.remove()
   R = null; mapaMarcar = null
   $('#exec').hidden = true; document.body.style.overflow = ''
-  $('#pdf-slot').innerHTML = ''
+  $('#pdf-slot').innerHTML = ''; $('#pdf-slot').dataset.chave = ''; PV?.ro?.disconnect(); PV = null
   if (EMB) { avisarMapa('fechar'); return }
   carregarVistorias()
 }
-window.addEventListener('resize', () => { if (R && !$('#exec').hidden) { if (!largo() && R.pdf.modo === 'lado') R.pdf.modo = 'janela'; renderTrilho(); renderPdf() } })
+// Redimensionar: o trilho das etapas aparece ou some conforme a largura.
+window.addEventListener('resize', () => {
+  if (!R || $('#exec').hidden) return
+  renderTrilho()
+  pdfAjusteAdiado()   // reserva do observador da área do PDF
+})
+let tAjustePdf = null
+function pdfAjusteAdiado() { clearTimeout(tAjustePdf); tAjustePdf = setTimeout(pdfReencaixar, 150) }
 
 function renderExec() { renderCab(); renderCorpo(); renderRodape(); renderTrilho(); renderPdf() }
 const etapa = () => R.def.etapas[R.i]
@@ -552,11 +561,9 @@ function renderCab() {
   const v = R.v, def = R.def
   const pdfBt = (anexosV().length && R.fase !== 'portao' ? `<button class="btn-pdf" onclick="abrirPdf()">${ic('doc')}Anexos</button>` : '')
     + `<button class="btn-pdf" onclick="abrirFicha()">${ic('nota')}Ficha</button>`
-  let sub = `${v.numero} · ${v.modelo} v${v.versao}`, tit = nomeV(v)
-  if (R.fase === 'etapa') { sub = `${v.numero} · etapa ${R.i + 1} de ${def.etapas.length}`; tit = etapa().titulo }
-  if (R.fase === 'final') tit = def.etapas.length ? 'Conclusão' : 'Itens e conclusão'
-  if (R.fase === 'fim') tit = 'Vistoria concluída'
-  if (R.fase === 'complemento') tit = 'Complementar'
+  // O cabeçalho fino diz DE QUAL vistoria se trata; o título da etapa, grande,
+  // fica no topo do conteúdo (tituloFase) — antes os dois disputavam a linha.
+  const sub = `${v.numero} · ${v.modelo}`, tit = nomeV(v)
   const prog = ['portao', 'fim', 'complemento'].includes(R.fase) || !def.etapas.length ? '' :
     `<div class="prog">${def.etapas.map((_, k) => `<i class="${estadoEtapa(k)}"></i>`).join('')}<i class="${R.fase === 'final' ? 'at' : ''}"></i></div>`
   $('#cab').innerHTML = `<div class="l1"><button class="ib" title="Voltar à lista" onclick="fecharVistoria()">${ic('esq')}</button>
@@ -570,6 +577,16 @@ function renderTrilho() {
     return `<button class="${k === R.i && R.fase === 'etapa' ? 'at' : ''}" ${k > R.max || ['fim', 'complemento'].includes(R.fase) ? 'disabled' : ''} onclick="irEtapa(${k})">
       <span class="marca ${s}">${s === 'ok' ? ic('ok') : s === 'dv' ? '!' : k + 1}</span><span>${esc(e.titulo)}</span></button>` }).join('')
     + `<button class="${['final', 'fim', 'complemento'].includes(R.fase) ? 'at' : ''}" ${R.max < def.etapas.length || ['fim', 'complemento'].includes(R.fase) ? 'disabled' : ''} onclick="irFinal()"><span class="marca">${ic('ok')}</span><span>Conclusão</span></button>`
+}
+/**
+ * O TÍTULO DA FASE, no topo do conteúdo (06/12/2026, "título mais expressivo
+ * de cada etapa"): o número da etapa em destaque, "Etapa 2 de 4", o nome
+ * grande e a instrução do modelo logo abaixo — no lugar da caixinha de aviso.
+ * @param {string|number} marca  número da etapa ou ícone
+ */
+function tituloFase(marca, sobre, titulo, texto, classe = '') {
+  return `<header class="fase-tit"><span class="fase-n ${classe}">${marca}</span>
+    <div><small>${esc(sobre)}</small><h2>${esc(titulo)}</h2>${texto ? `<p>${esc(texto)}</p>` : ''}</div></header>`
 }
 function renderCorpo() {
   const c = $('#corpo'), topo = c.scrollTop
@@ -587,7 +604,9 @@ function localOk() { return { nao: true, gps: !!R.gps, mapa: !!R.mapa, gps_ou_ma
 function portaoHtml() {
   const L = R.def.local, temGps = L !== 'nao' && L !== 'mapa', temMapa = L !== 'nao' && L !== 'gps'
   const an = anexosV()
-  return `<div class="cartao"><div class="rot">${esc(nomeV(R.v))}</div>
+  return `${tituloFase(ic('pin'), 'Antes de começar', 'Abertura da vistoria',
+      L === 'nao' ? 'Confira o imóvel e os anexos e inicie.' : 'Registre onde você está. A hora de início fica gravada ao iniciar.')}
+    <div class="cartao"><div class="rot">${esc(nomeV(R.v))}</div>
       ${R.v.vinculos.map(l => vinculoChip(l)).join('')}
       <div style="font-size:12.5px;color:var(--tx2)">${an.length ? `${an.length} anexo(s): ${esc(an.map(a => a.nome).join(', '))}` : 'Sem anexos'}</div>
       ${podeEditar() ? '' : `<div class="instr">${ic('info')}<span>Você não está entre os fiscais desta vistoria: pode ver e imprimir, mas não alterar.</span></div>`}</div>
@@ -650,7 +669,7 @@ function etapaHtmlRun(et) {
   const an = anexosV().find(a => a.anexo === et.anexo)
   const consultar = an ? `<div class="consultar">${ic('doc')}<span>Consulte: <b>${esc(an.nome)}</b></span><button class="btn sm" onclick="abrirPdf(${an.id})">Abrir</button></div>`
     : et.anexo ? `<div class="instr">${ic('info')}<span>O modelo sugere consultar um anexo que não foi juntado a esta vistoria.</span></div>` : ''
-  return `${et.instrucao ? `<div class="instr">${ic('info')}<span>${esc(et.instrucao)}</span></div>` : ''}${consultar}
+  return `${tituloFase(R.i + 1, `Etapa ${R.i + 1} de ${R.def.etapas.length}`, et.titulo, et.instrucao)}${consultar}
     ${et.itens.map(itemHtmlRun).join('')}
     ${et.foto !== 'nao' ? `<div class="cartao ${faltaFoto ? 'falta' : ''}">
       <div class="cab-sec"><span>Fotos${et.foto_dica ? ' · ' + esc(et.foto_dica) : ''}</span><span class="tag-o ${et.foto === 'opcional' ? 'opc' : ''}">${et.foto === 'obrigatoria' ? `${fotos.length}/${et.foto_min} obrigatórias` : 'Opcional'}</span></div>
@@ -781,20 +800,35 @@ function verFoto(url) {
   d.innerHTML = `<img src="${url}" alt=""><button title="Fechar">${ic('x')}</button>`
   d.onclick = () => d.remove(); document.body.appendChild(d)
 }
-/** Reduz para 1600 px e grava data, hora e posição na própria imagem. */
-function carimbar(arquivo) {
+/**
+ * Reduz para 1600 px e grava o CARIMBO na própria imagem — o mesmo dos anexos
+ * da peça (carimbo-foto.js): data e hora da foto, posição, quadra e lote, o
+ * número da vistoria e a fiscalização.
+ *
+ * A hora é a da FOTO: `lastModified` é o instante em que a câmera gravou o
+ * arquivo (da galeria, quando foi tirada); sem ele, agora.
+ */
+async function carimbar(arquivo) {
+  const brasao = await CarimboFoto.brasao(window.VG_BRASAO || null)
   return new Promise((res, rej) => {
     const url = URL.createObjectURL(arquivo), img = new Image()
     img.onload = () => {
       const s = Math.min(1, 1600 / Math.max(img.width, img.height))
       const cv = document.createElement('canvas'); cv.width = Math.round(img.width * s); cv.height = Math.round(img.height * s)
       const x = cv.getContext('2d'); x.drawImage(img, 0, 0, cv.width, cv.height)
-      const agora = new Date(), h = Math.max(30, cv.height * .055)
       const p = R.gps || R.mapa
-      const pos = p ? `${p.lat.toFixed(6)}, ${p.lng.toFixed(6)}${R.gps?.prec ? ' ±' + R.gps.prec + ' m' : ' (mapa)'}` : 'sem localização'
-      x.fillStyle = 'rgba(0,0,0,.6)'; x.fillRect(0, cv.height - h, cv.width, h)
-      x.fillStyle = '#fff'; x.font = `600 ${Math.round(h * .38)}px Inter, sans-serif`; x.textBaseline = 'middle'
-      x.fillText(`${agora.toLocaleDateString('pt-BR')} ${agora.toLocaleTimeString('pt-BR')} · ${pos}`, h * .3, cv.height - h / 2)
+      const quando = arquivo.lastModified ? new Date(arquivo.lastModified) : new Date()
+      // "Qd. 3 · Lt. 10 — JARDIM EUROPA IV", sem a inscrição na frente.
+      const imovel = R.v.vinculos.find(l => l.tipo === 'imovel')?.rotulo.replace(/^Inscrição [^·]+·\s*/, '')
+      CarimboFoto.desenhar(x, cv.width, cv.height, {
+        quando, brasao,
+        linhas: [
+          p && 'Lat  ' + p.lat.toFixed(6), p && 'Lon  ' + p.lng.toFixed(6),
+          imovel || R.v.local || null,
+          R.v.numero,
+          'Fiscalização de ' + (MODULOS[R.v.modulo] || 'Obras'),
+        ],
+      })
       URL.revokeObjectURL(url)
       cv.toBlob(b => b ? res(b) : rej(new Error('Não foi possível preparar a foto.')), 'image/jpeg', .85)
     }
@@ -893,28 +927,36 @@ async function concluir() {
   } catch (e) { toast(e.message, true) }
 }
 
+/** "Confere" em cinza; "2 não confere" em vermelho — a única cor que diz algo. */
+const resultadoEtapa = d => d ? `<span class="res-nao">${d} não confere</span>` : '<span class="res-ok">confere</span>'
 function finalHtml() {
   const def = R.def
-  const linhas = def.etapas.map(e => { const d = nNao(e), nf = fotosEtapa(e.id).length
-    return `<tr><td>${esc(e.titulo)}<div style="font-size:11.5px;color:var(--tx3)">${nf} foto(s)</div></td><td>${d ? `<span class="chip am">${d} não confere</span>` : '<span class="chip vd">confere</span>'}</td></tr>` }).join('')
-  return `${def.etapas.length ? `<div class="cartao"><div class="cab-sec">Resumo</div><table class="tab-res"><tbody>${linhas}</tbody></table></div>` : ''}
+  const linhas = def.etapas.map((e, k) => { const d = nNao(e), nf = fotosEtapa(e.id).length
+    return `<tr><td><span class="res-n">${k + 1}</span>${esc(e.titulo)}<div class="res-sub">${nf} foto(s)</div></td><td>${resultadoEtapa(d)}</td></tr>` }).join('')
+  return `${tituloFase(ic('ok'), def.etapas.length ? `Etapa final · depois de ${def.etapas.length} etapa${def.etapas.length > 1 ? 's' : ''}` : 'Etapa única',
+      def.etapas.length ? 'Conclusão' : 'Itens e conclusão', 'Confira o resumo, acrescente o que o roteiro não perguntou e escolha a conclusão.')}
+    ${def.etapas.length ? `<div class="cartao"><div class="cab-sec">Resumo</div><table class="tab-res"><tbody>${linhas}</tbody></table></div>` : ''}
     ${livresHtml('fim')}
     <div class="cartao ${R.conclusao ? '' : 'falta'}"><div class="rot"><span>Conclusão da vistoria</span></div>
       <div class="ops livre">${def.conclusoes.map(c => `<button class="op ${R.conclusao === c ? 'on' : ''}" style="padding-inline:14px" data-v="${esc(c)}" ${podeEditar() ? '' : 'disabled'} onclick="R.conclusao=this.dataset.v;renderCorpo();renderRodape()">${esc(c)}</button>`).join('')}</div></div>`
 }
 function complementoHtml() {
-  return `<div class="instr">${ic('info')}<span>Vistoria concluída como <b>${esc(R.v.conclusao)}</b> em ${esc(R.v.concluida_em)}. O que for acrescentado agora fica marcado; o que já estava não muda.</span></div>
+  return `${tituloFase(ic('mais'), `Concluída como ${R.v.conclusao} em ${R.v.concluida_em}`, 'Complementar',
+      'O que for acrescentado agora fica marcado como posterior; o que já estava não muda.')}
     ${livresHtml('depois')}`
 }
 function fimHtml() {
   const def = R.def, v = R.v
   const nf = v.arquivos.filter(a => a.papel === 'foto').length, nd = def.etapas.reduce((s, e) => s + nNao(e), 0), nDep = v.livres.filter(l => l.depois).length
-  const linhas = def.etapas.map(e => { const d = nNao(e); return `<tr><td>${esc(e.titulo)}</td><td>${d ? `<span class="chip am">${d} não confere</span>` : '<span class="chip vd">confere</span>'}</td></tr>` }).join('')
-  return `<div class="recibo"><div class="selo">${ic('ok')}</div>
-      <h2 style="font:800 20px var(--f-tit);margin:0">${esc(v.conclusao)}</h2>
-      <div style="color:var(--tx2);font-size:13px">${def.etapas.length ? `${def.etapas.length} etapas · ${nd} não confere · ` : ''}${nf} foto(s) · ${v.livres.length} item(ns) livre(s)${nDep ? ` (${nDep} depois)` : ''}</div>
-      <code>${esc(v.modelo)} v${v.versao} · iniciada ${esc(v.iniciada_em)} · concluída ${esc(v.concluida_em)}</code>
-      <div style="font-size:12px;color:var(--tx3)">${v.gps ? `GPS ${v.gps.lat.toFixed(5)}, ${v.gps.lng.toFixed(5)} ±${v.gps.prec} m` : ''}${v.gps && v.mapa ? ' · ' : ''}${v.mapa ? `Mapa ${v.mapa.lat.toFixed(5)}, ${v.mapa.lng.toFixed(5)}` : ''}</div></div>
+  const linhas = def.etapas.map((e, k) => `<tr><td><span class="res-n">${k + 1}</span>${esc(e.titulo)}</td><td>${resultadoEtapa(nNao(e))}</td></tr>`).join('')
+  const pos = [v.gps && `GPS ${v.gps.lat.toFixed(5)}, ${v.gps.lng.toFixed(5)} ±${v.gps.prec} m`, v.mapa && `Mapa ${v.mapa.lat.toFixed(5)}, ${v.mapa.lng.toFixed(5)}`].filter(Boolean).join(' · ')
+  // Conclusão de irregularidade (a mesma leitura de VgVistoria::situacao): o círculo fica vermelho.
+  const ruim = /irregular|^n[aã]o apto|^procedente$/i.test((v.conclusao || '').trim())
+  return `${tituloFase(ruim ? ic('alerta') : ic('ok'), `Vistoria concluída em ${v.concluida_em}`, v.conclusao,
+      [def.etapas.length && `${def.etapas.length} etapas · ${nd} não confere`, `${nf} foto(s)`, `${v.livres.length} item(ns) livre(s)${nDep ? ` (${nDep} depois)` : ''}`].filter(Boolean).join(' · '),
+      ruim ? 'ruim' : '')}
+    <div class="cartao recibo-l"><div><small>Modelo</small>${esc(v.modelo)} v${v.versao}</div><div><small>Início</small>${esc(v.iniciada_em || '—')}</div>
+      <div><small>Conclusão</small>${esc(v.concluida_em || '—')}</div>${pos ? `<div><small>Local</small>${esc(pos)}</div>` : ''}</div>
     ${assinaturasHtml()}
     ${def.etapas.length ? `<div class="cartao"><div class="cab-sec">Etapas</div><table class="tab-res"><tbody>${linhas}</tbody></table></div>` : ''}
     ${v.livres.length ? livresHtml('fim') : ''}`
@@ -1026,58 +1068,151 @@ function carregarPdfjs() {
   return pdfjsP
 }
 const PDF_DOCS = new Map()
+// O PDF ABRE SEMPRE EM TELA CHEIA (decisão dele, 06/12/2026): o projeto é lido
+// de perto, e a janelinha flutuante ou o lado a lado não davam. Fechar devolve
+// o botão flutuante, que reabre na mesma página.
 function abrirPdf(id) {
   if (!anexosV().length) return
   if (id) R.pdf.anexo = id
   R.pdf.sugerido = ''
-  if (R.pdf.modo === 'mini') R.pdf.modo = largo() ? 'lado' : 'janela'
+  R.pdf.modo = 'cheio'
   renderPdf()
+  // A tela cheia DO APARELHO (some a barra do navegador no celular). Precisa
+  // vir do toque do fiscal — é o caso aqui, chamado direto do clique.
+  const el = $('#pdfw')
+  if (el?.requestFullscreen && !document.fullscreenElement) el.requestFullscreen().catch(() => {})
 }
-function modoPdf(m) { R.pdf.modo = m; renderPdf() }
+function fecharPdf() {
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
+  R.pdf.modo = 'mini'; renderPdf()
+}
+/** Girou a tela, entrou ou saiu da tela cheia: a folha se reencaixa, sem refazer o visualizador. */
+function pdfReencaixar() {
+  if (!PV || !PV.view.isConnected) return
+  const base = PV.page.getViewport({ scale: 1 }), v = PV.view
+  PV.esc = Math.min((v.clientWidth - 16) / base.width, (v.clientHeight - 16) / base.height)
+  PV.w = base.width * PV.esc; PV.h = base.height * PV.esc
+  PV.palco.style.width = PV.w + 'px'; PV.palco.style.height = PV.h + 'px'
+  PV.z = 1; PV.q = 0
+  pdfAplicar()
+}
+function modoPdf(m) { R.pdf.modo = m === 'mini' ? 'mini' : 'cheio'; renderPdf() }
 const anexoAtual = () => anexosV().find(a => a.id === R.pdf.anexo) || anexosV()[0]
 function renderPdf() {
   const slot = $('#pdf-slot'), lado = $('#lado-slot')
-  slot.innerHTML = ''; lado.hidden = true; lado.className = ''; lado.innerHTML = ''
-  if (!R || !anexosV().length || R.fase === 'portao') return
+  lado.hidden = true; lado.className = ''; lado.innerHTML = ''
+  if (!R || !anexosV().length || R.fase === 'portao') { slot.innerHTML = ''; slot.dataset.chave = ''; return }
   const p = R.pdf, an = anexoAtual()
-  if (p.modo === 'mini') {
+  if (p.modo !== 'cheio') {
+    slot.dataset.chave = ''
     slot.innerHTML = `<button class="pdf-mini ${p.sugerido ? 'pulso' : ''}" onclick="abrirPdf()">${ic('doc')}${esc(an.nome.split(' ').slice(0, 2).join(' '))} <small>${p.sugerido ? 'indicado nesta etapa' : 'pág. ' + (p.pag[an.id] || 1)}</small></button>`
     return
   }
-  const html = janelaPdfHtml(an)
-  let raiz
-  if (p.modo === 'lado') { lado.hidden = false; lado.className = 'pdf-lado'; lado.innerHTML = html; raiz = lado }
-  else {
-    const w = Math.min(window.innerWidth - 16, largo() ? 520 : 360), h = Math.min(window.innerHeight - 120, largo() ? 440 : 340)
-    p.x = Math.min(p.x, window.innerWidth - w); p.y = Math.min(p.y, window.innerHeight - h)
-    slot.innerHTML = `<div class="pdfw ${p.modo}" id="pdfw" style="${p.modo === 'cheio' ? '' : `left:${p.x}px;top:${p.y}px;width:${w}px;height:${h}px`}">${html}</div>`
-    raiz = $('#pdfw'); if (p.modo === 'janela') arrastavel(raiz)
-  }
-  desenharPagina(raiz, an)
+  // Já aberto neste anexo e nesta página: não refaz — refazer perderia o zoom
+  // (renderExec chama renderPdf a cada resposta).
+  const chave = an.id + ':' + (p.pag[an.id] || 1)
+  if (slot.dataset.chave === chave && $('#pdfw')) return
+  slot.dataset.chave = chave
+  slot.innerHTML = `<div class="pdfw cheio" id="pdfw">${janelaPdfHtml(an)}</div>`
+  desenharPagina($('#pdfw'), an)
 }
 function janelaPdfHtml(an) {
-  const p = R.pdf, m = p.modo, lista = anexosV()
+  const lista = anexosV()
   return `<div class="pdf-barra">
-      <span class="nm">${esc(an.nome)} <small>${esc(an.nome_original || '')}</small></span>
-      <a class="ib" href="${an.url}" target="_blank" rel="noopener" title="Abrir em outra aba">${ic('jan')}</a>
-      <button class="ib" title="Minimizar" onclick="modoPdf('mini')">${ic('min')}</button>
-      ${m !== 'janela' ? `<button class="ib" title="Janela flutuante" onclick="modoPdf('janela')">${ic('jan')}</button>` : ''}
-      ${largo() && m !== 'lado' ? `<button class="ib" title="Lado a lado" onclick="modoPdf('lado')">${ic('lado')}</button>` : ''}
-      ${m !== 'cheio' ? `<button class="ib" title="Tela cheia" onclick="modoPdf('cheio')">${ic('max')}</button>` : `<button class="ib" title="Sair da tela cheia" onclick="modoPdf(largo()?'lado':'janela')">${ic('x')}</button>`}</div>
-    <div class="pdf-folhas">
+      <span class="nm">${esc(an.nome)}</span>
       ${lista.length > 1 ? `<select id="pdf-qual" onchange="R.pdf.anexo=+this.value;renderPdf()" aria-label="Anexo">${lista.map(a => `<option value="${a.id}" ${a.id === an.id ? 'selected' : ''}>${esc(a.nome)}</option>`).join('')}</select>` : ''}
       <span class="pdf-pag"><button class="ib" onclick="pagPdf(-1)" title="Página anterior">${ic('esq')}</button><span id="pdf-num">…</span><button class="ib" onclick="pagPdf(1)" title="Próxima página">${ic('dir')}</button></span>
-      <span class="zm"><button class="ib" onclick="zoomPdf(-1)" ${p.zoom <= 1 ? 'disabled' : ''} title="Afastar">${ic('zmenos')}</button>${Math.round(p.zoom * 100)}%<button class="ib" onclick="zoomPdf(1)" ${p.zoom >= 4 ? 'disabled' : ''} title="Aproximar">${ic('zmais')}</button></span></div>
-    <div class="pdf-view" id="pdf-view"><div class="pdf-carregando">Abrindo…</div></div>`
+      <span class="zm"><button class="ib" onclick="zoomPdf(1/1.5)" title="Afastar">${ic('zmenos')}</button><button class="zm-n" id="pdf-zoom" onclick="ajustarPdf()" title="Ajustar à tela">100%</button><button class="ib" onclick="zoomPdf(1.5)" title="Aproximar">${ic('zmais')}</button></span>
+      <a class="ib" href="${an.url}" target="_blank" rel="noopener" title="Abrir em outra aba">${ic('jan')}</a>
+      <button class="ib" title="Fechar" onclick="fecharPdf()">${ic('x')}</button></div>
+    <div class="pdf-view" id="pdf-view"><div class="pdf-palco" id="pdf-palco"><div class="pdf-carregando">Abrindo…</div></div></div>`
 }
 let totalPags = 1
 function pagPdf(d) { const an = anexoAtual(), atual = R.pdf.pag[an.id] || 1, n = Math.min(totalPags, Math.max(1, atual + d)); if (n !== atual) { R.pdf.pag[an.id] = n; renderPdf() } }
-function zoomPdf(d) { R.pdf.zoom = Math.min(4, Math.max(1, R.pdf.zoom + d * .5)); renderPdf() }
+
+// ── ZOOM E ARRASTO, com os gestos de sempre ──
+// Pinça com dois dedos; Ctrl + rolagem (e a pinça do touchpad, que chega como
+// ela); toque duplo ou duplo clique alterna entre a folha inteira e 2,5×; um
+// dedo (ou o mouse) arrasta. Durante o gesto só se aplica transform (rápido);
+// parado, a página é redesenhada na resolução do zoom, para ler nítido.
+const PDF_ZMAX = 8
+let PV = null   // { page, an, w, h, z, x, y, q, view, palco }
+function pdfLimitar() {
+  const v = PV.view, vw = v.clientWidth, vh = v.clientHeight, cw = PV.w * PV.z, ch = PV.h * PV.z
+  PV.x = cw <= vw ? (vw - cw) / 2 : Math.min(0, Math.max(vw - cw, PV.x))
+  PV.y = ch <= vh ? (vh - ch) / 2 : Math.min(0, Math.max(vh - ch, PV.y))
+}
+function pdfAplicar() {
+  pdfLimitar()
+  PV.palco.style.transform = `translate(${PV.x}px,${PV.y}px) scale(${PV.z})`
+  const n = $('#pdf-zoom'); if (n) n.textContent = Math.round(PV.z * 100) + '%'
+  clearTimeout(PV.tNitido); PV.tNitido = setTimeout(pdfNitido, 220)
+}
+/** Zoom em torno de um ponto da tela (cx, cy relativos à área do PDF). */
+function pdfZoomEm(f, cx, cy) {
+  if (!PV) return
+  const z = Math.min(PDF_ZMAX, Math.max(1, PV.z * f))
+  const k = z / PV.z
+  PV.x = cx - (cx - PV.x) * k; PV.y = cy - (cy - PV.y) * k; PV.z = z
+  pdfAplicar()
+}
+function zoomPdf(f) { if (PV) pdfZoomEm(f, PV.view.clientWidth / 2, PV.view.clientHeight / 2) }
+function ajustarPdf() { if (!PV) return; PV.z = 1; pdfAplicar() }
+async function pdfNitido() {
+  if (!PV || !PV.view.isConnected) return
+  const dpr = Math.min(window.devicePixelRatio || 1, 2)
+  // A resolução acompanha o zoom, com teto para não estourar a memória do celular.
+  const q = Math.min(PV.z * dpr, 4096 / Math.max(PV.w, PV.h))
+  if (Math.abs(q - PV.q) < 0.25 * dpr) return
+  const meu = PV, vp = PV.page.getViewport({ scale: PV.esc * q })
+  const cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height)
+  cv.style.width = PV.w + 'px'; cv.style.height = PV.h + 'px'
+  try { await PV.page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise } catch { return }
+  if (PV !== meu || !PV.palco.isConnected) return
+  PV.palco.innerHTML = ''; PV.palco.appendChild(cv); PV.q = q
+}
+function pdfGestos(view) {
+  const toques = new Map()
+  let ini = null, ultimoToque = 0
+  const pos = e => { const r = view.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top } }
+  view.addEventListener('pointerdown', e => {
+    view.setPointerCapture(e.pointerId)
+    toques.set(e.pointerId, pos(e))
+    if (toques.size === 1) {
+      // toque duplo (dedo) — o duplo clique do mouse vem pelo dblclick
+      if (e.pointerType === 'touch' && Date.now() - ultimoToque < 300) { const p = pos(e); pdfZoomEm(PV.z > 1.2 ? 1 / PV.z : 2.5, p.x, p.y); ultimoToque = 0 }
+      else ultimoToque = Date.now()
+    }
+    ini = null
+  })
+  view.addEventListener('pointermove', e => {
+    if (!PV || !toques.has(e.pointerId)) return
+    const ant = toques.get(e.pointerId), agora = pos(e)
+    toques.set(e.pointerId, agora)
+    if (toques.size === 1) { PV.x += agora.x - ant.x; PV.y += agora.y - ant.y; pdfAplicar(); return }
+    const [a, b] = [...toques.values()]
+    const d = Math.hypot(a.x - b.x, a.y - b.y), m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+    if (ini) { pdfZoomEm(d / ini.d, m.x, m.y); PV.x += m.x - ini.m.x; PV.y += m.y - ini.m.y; pdfAplicar() }
+    ini = { d, m }
+  })
+  const solta = e => { toques.delete(e.pointerId); ini = null }
+  view.addEventListener('pointerup', solta); view.addEventListener('pointercancel', solta)
+  view.addEventListener('dblclick', e => { const p = pos(e); pdfZoomEm(PV.z > 1.2 ? 1 / PV.z : 2.5, p.x, p.y) })
+  view.addEventListener('wheel', e => {
+    if (!PV) return
+    e.preventDefault()
+    const p = pos(e)
+    if (e.ctrlKey || e.metaKey) pdfZoomEm(Math.exp(-e.deltaY * 0.0025), p.x, p.y)   // Ctrl + rolagem e pinça do touchpad
+    else { PV.x -= e.deltaX; PV.y -= e.deltaY; pdfAplicar() }                     // rolagem comum: anda pela folha
+  }, { passive: false })
+}
+
 let vezPdf = 0
 async function desenharPagina(raiz, an) {
   const vez = ++vezPdf
-  const view = raiz.querySelector('#pdf-view'), num = raiz.querySelector('#pdf-num')
+  const view = raiz.querySelector('#pdf-view'), palco = raiz.querySelector('#pdf-palco'), num = raiz.querySelector('#pdf-num')
   const pag = R.pdf.pag[an.id] || 1
+  PV?.ro?.disconnect(); PV = null
   try {
     const lib = await carregarPdfjs()
     if (!PDF_DOCS.has(an.id)) PDF_DOCS.set(an.id, lib.getDocument({ url: an.url, withCredentials: true }).promise)
@@ -1085,33 +1220,32 @@ async function desenharPagina(raiz, an) {
     if (vez !== vezPdf) return
     totalPags = doc.numPages; num.textContent = `${pag} / ${totalPags}`
     const page = await doc.getPage(pag)
-    const largura = Math.max(200, view.clientWidth - 20) * R.pdf.zoom
-    const base = page.getViewport({ scale: 1 }), dpr = Math.min(window.devicePixelRatio || 1, 2)
-    const vp = page.getViewport({ scale: (largura / base.width) * dpr })
-    const cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height
-    cv.style.width = largura + 'px'; cv.style.height = (vp.height / dpr) + 'px'
-    await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise
     if (vez !== vezPdf || !view.isConnected) return
-    view.innerHTML = ''; view.appendChild(cv)
+    // A folha INTEIRA na tela (o projeto costuma ser A1 deitado): cabe na
+    // largura e na altura; o zoom é que aproxima.
+    const base = page.getViewport({ scale: 1 })
+    const esc = Math.min((view.clientWidth - 16) / base.width, (view.clientHeight - 16) / base.height)
+    PV = { page, an, esc, w: base.width * esc, h: base.height * esc, z: 1, x: 0, y: 0, q: 0, view, palco }
+    palco.style.width = PV.w + 'px'; palco.style.height = PV.h + 'px'
+    palco.innerHTML = ''
+    pdfGestos(view)
+    // A área do PDF mudou de tamanho (girou o aparelho, entrou ou saiu da tela
+    // cheia, a janela foi redimensionada): a folha se reencaixa. Observar a
+    // própria área é mais certo do que o "resize" da janela, que nem sempre
+    // chega dentro do quadro embutido.
+    // Guardado em PV: observador sem referência pode ser descartado pelo navegador.
+    let primeiro = true
+    PV.ro = new ResizeObserver(() => {
+      if (primeiro) { primeiro = false; return }
+      pdfAjusteAdiado()
+    })
+    PV.ro.observe(view)
+    pdfAplicar()
+    await pdfNitido()
   } catch (e) {
     console.warn('PDF', e); PDF_DOCS.delete(an.id)
-    if (view.isConnected) view.innerHTML = `<div class="pdf-carregando">Não foi possível abrir este PDF aqui. Use o botão de abrir em outra aba.</div>`
+    if (view.isConnected) palco.innerHTML = `<div class="pdf-carregando">Não foi possível abrir este PDF aqui. Use o botão de abrir em outra aba.</div>`
   }
-}
-function arrastavel(w) {
-  const barra = w.querySelector('.pdf-barra')
-  barra.addEventListener('pointerdown', ev => {
-    if (ev.target.closest('button,select,a')) return
-    barra.setPointerCapture(ev.pointerId)
-    const ox = ev.clientX - w.offsetLeft, oy = ev.clientY - w.offsetTop
-    const mover = e => {
-      R.pdf.x = Math.max(0, Math.min(window.innerWidth - w.offsetWidth, e.clientX - ox))
-      R.pdf.y = Math.max(0, Math.min(window.innerHeight - w.offsetHeight, e.clientY - oy))
-      w.style.left = R.pdf.x + 'px'; w.style.top = R.pdf.y + 'px'
-    }
-    const soltar = () => { barra.removeEventListener('pointermove', mover); barra.removeEventListener('pointerup', soltar) }
-    barra.addEventListener('pointermove', mover); barra.addEventListener('pointerup', soltar)
-  })
 }
 
 // ══════════════ ABERTURA PELO ENDEREÇO ══════════════

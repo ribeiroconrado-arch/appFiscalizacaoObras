@@ -170,7 +170,7 @@ class DenunciaController extends Controller
                 ->map(fn ($v) => [
                     'id' => $v->id, 'numero' => $v->numeroFormatado(), 'modelo' => $v->versao?->nome,
                     'conclusao' => $v->concluida() ? $v->conclusao : null,
-                    'quando' => ($v->concluida_em ?? $v->dataHora())?->format('d/m/Y H:i'),
+                    'quando' => \App\Models\Vg\VgVistoria::local($v->concluida_em ?? $v->dataHora()),
                     'classe' => $v->situacaoBadge()[1],
                 ])->values(),
             'pode_editar'   => $denuncia->podeEditar($r->user()),

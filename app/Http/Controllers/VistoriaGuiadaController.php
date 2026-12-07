@@ -323,7 +323,7 @@ class VistoriaGuiadaController extends Controller
             'vinculos' => $v->vinculos->map(fn ($l) => ['tipo' => $l->tipo, 'rotulo' => $l->rotulo])->values(),
             'fiscais' => $v->fiscais->map(fn ($f) => $f->usuario?->name)->filter()->values(),
             'minha' => $v->relacionado($eu),
-            'anexos' => $v->anexos_count, 'criada_em' => $v->created_at->format('d/m/Y H:i'),
+            'anexos' => $v->anexos_count, 'criada_em' => \App\Models\Vg\VgVistoria::local($v->created_at, 'd/m/Y H:i'),
             'conclusao' => $v->conclusao,
         ])]);
     }
@@ -720,52 +720,83 @@ class VistoriaGuiadaController extends Controller
             return $d->exists($a->caminho) ? 'data:' . $a->mime . ';base64,' . base64_encode($d->get($a->caminho)) : null;
         };
         $fotos = $v->arquivos->where('papel', 'foto');
-        $livreItem = fn (VgLivre $l) => [
-            'livre' => true, 'rotulo' => $l->titulo, 'resp' => null, 'obs' => $l->observacao,
-            'nota' => $l->depois ? 'Acrescentado depois da conclusão, em ' . $l->created_at->format('d/m/Y H:i') . ($l->autor ? ' por ' . $l->autor->name : '') : null,
-            'fotos' => $fotos->where('livre_id', $l->id)->map($img)->filter()->values()->all(),
-        ];
+
+        // O REGISTRO FOTOGRÁFICO: todas as fotos numeradas 1, 2, 3…, na ordem
+        // do roteiro, cada uma com a legenda do que prova. O item cita a foto
+        // pelo número ("fotos 3 e 4") em vez de carregar a imagem na linha —
+        // é o que deixa a tabela dos itens legível e o papel organizado.
+        $registro = [];
+        $numerar = function ($lista, string $legenda) use (&$registro, $img) {
+            $ns = [];
+            foreach ($lista as $a) {
+                $src = $img($a); if (! $src) { continue; }
+                $registro[] = ['n' => $ns[] = count($registro) + 1, 'src' => $src, 'legenda' => $legenda,
+                    'quando' => \App\Models\Vg\VgVistoria::local($a->created_at, 'd/m/Y H:i')];
+            }
+            return $ns;
+        };
 
         $artigos = VgItem::rotulosArtigos(VgItem::artigosCitados($r));
         $n = 0;
         $grupos = [];
-        foreach ($def['etapas'] as $e) {
+        // Função comum (não de seta): a de seta copiaria $n, e a numeração dos
+        // itens livres não andaria junto com a dos itens do roteiro.
+        $livreItem = function (VgLivre $l, string $onde) use (&$n, $numerar, $fotos) {
+            $num = ++$n;
+            return ['n' => $num, 'livre' => true, 'rotulo' => $l->titulo, 'tipo' => 'livre',
+                'res' => 'Constatado', 'classe' => 'livre', 'obs' => $l->observacao, 'artigos' => [], 'exig' => null, 'prazo' => null,
+                'nota' => $l->depois ? 'Acrescentado depois da conclusão, em ' . \App\Models\Vg\VgVistoria::local($l->created_at, 'd/m/Y H:i') . ($l->autor ? ' por ' . $l->autor->name : '') : null,
+                'fotos' => $numerar($fotos->where('livre_id', $l->id), 'Item ' . $num . ' — ' . $l->titulo . $onde)];
+        };
+        foreach ($def['etapas'] as $k => $e) {
+            $onde = ' (' . $e['titulo'] . ')';
+            // As fotos da etapa (a fachada, a obra inteira) vêm antes das dos itens.
+            $fotosEtapa = $numerar($fotos->where('etapa_chave', $e['id'])->whereNull('item_chave')->whereNull('livre_id'),
+                'Etapa ' . ($k + 1) . ' — ' . $e['titulo'] . ($e['foto_dica'] ? ': ' . $e['foto_dica'] : ''));
             $itens = [];
+            $conta = ['confere' => 0, 'nao' => 0, 'na' => 0, 'aferidos' => 0, 'sem' => 0];
             foreach ($e['itens'] as $i) {
                 $i = VgItem::normalizar($i);
                 $x = $r[$i['id']] ?? null;
                 $t = VgItem::textoResposta($i, $x);
-                $itens[] = ['n' => ++$n, 'livre' => false, 'rotulo' => $i['rotulo'], 'tipo' => $i['tipo'],
-                    // `v` só existe no confere: é a cor da marca no papel.
-                    'resp' => $t !== null ? ['v' => $i['tipo'] === 'confere' ? $x['v'] : 'valor', 't' => $t] : null,
+                $classe = $t === null ? 'vazio' : ($i['tipo'] === 'confere' ? ['sim' => 'ok', 'nao' => 'nao', 'na' => 'na'][$x['v']] : 'valor');
+                match ($classe) { 'ok' => $conta['confere']++, 'nao' => $conta['nao']++, 'na' => $conta['na']++, 'valor' => $conta['aferidos']++, default => $conta['sem']++ };
+                $num = ++$n;
+                $itens[] = ['n' => $num, 'livre' => false, 'rotulo' => $i['rotulo'], 'tipo' => $i['tipo'],
+                    'res' => $t ?? 'Sem resposta', 'classe' => $classe,
                     'obs' => $x['obs'] ?? null, 'nota' => null,
                     'artigos' => array_values(array_filter(array_map(fn ($id) => $artigos[$id] ?? null, $x['art'] ?? []))),
                     'exig' => $x['exig'] ?? null, 'prazo' => $x['prazo'] ?? null,
-                    'fotos' => $fotos->where('item_chave', $i['id'])->map($img)->filter()->values()->all()];
+                    'fotos' => $numerar($fotos->where('item_chave', $i['id']), 'Item ' . $num . ' — ' . $i['rotulo'] . $onde)];
             }
             foreach ($v->livres->where('etapa_chave', $e['id'])->where('depois', false) as $l) {
-                $itens[] = ['n' => ++$n] + $livreItem($l);
+                $itens[] = $livreItem($l, $onde);
             }
-            $grupos[] = ['titulo' => $e['titulo'], 'itens' => $itens,
-                'fotos' => $fotos->where('etapa_chave', $e['id'])->whereNull('item_chave')->whereNull('livre_id')->map($img)->filter()->values()->all()];
+            $grupos[] = ['n' => $k + 1, 'titulo' => $e['titulo'], 'itens' => $itens, 'fotos' => $fotosEtapa, 'conta' => $conta];
         }
         $outros = $v->livres->filter(fn ($l) => $l->depois || ! $l->etapa_chave || ! collect($def['etapas'])->contains('id', $l->etapa_chave));
         if ($outros->isNotEmpty()) {
-            $grupos[] = ['titulo' => $def['etapas'] ? 'Outros itens constatados' : null,
-                'itens' => $outros->values()->map(fn ($l) => ['n' => ++$n] + $livreItem($l))->all(), 'fotos' => []];
+            $grupos[] = ['n' => count($grupos) + 1, 'titulo' => $def['etapas'] ? 'Outros itens constatados' : 'Itens constatados',
+                'itens' => $outros->values()->map(fn ($l) => $livreItem($l, ''))->all(), 'fotos' => [], 'conta' => null];
         }
+
+        // Constatações e exigências, juntas: o que a notificação vai cobrar.
+        $constatacoes = collect($grupos)->flatMap(fn ($g) => $g['itens'])
+            ->filter(fn ($i) => $i['classe'] === 'nao' || ($i['livre'] && ($i['obs'] || $i['exig'])))->values()->all();
 
         $cab = app(CabecalhoOficial::class);
         return [
             'v' => $v, 'def' => $def,
-            'titulo' => 'RELATÓRIO DE VISTORIA', 'numero' => $v->numeroFormatado(),
+            'titulo' => 'RELATÓRIO DE VISTORIA', 'numero' => sprintf('%d/%04d', $v->exercicio, $v->numero),
             'orgao' => $cab->orgao($v->modulo), 'rodape' => $cab->rodape(), 'brasao' => $cab->brasao($paraPdf),
+            'registro' => $registro, 'constatacoes' => $constatacoes,
+            'area' => $v->areaDaMulta(),
             'vinculos' => $v->vinculos->groupBy('tipo')->map(fn ($g, $t) => ['rotulo' => VgVinculo::TIPOS[$t], 'itens' => $g->pluck('rotulo')->all()])
                 ->sortBy(fn ($x, $t) => array_search($t, array_keys(VgVinculo::TIPOS)))->values()->all(),
             'grupos' => $grupos,
             'anexos' => $v->arquivos->where('papel', 'anexo')->values(),
             'fiscais' => $v->fiscais->map(fn (VgFiscal $f) => ['nome' => $f->usuario?->name, 'matricula' => $f->usuario?->matricula,
-                'assinatura' => $f->assinatura, 'em' => $f->assinada_em?->format('d/m/Y H:i')])->all(),
+                'assinatura' => $f->assinatura, 'em' => \App\Models\Vg\VgVistoria::local($f->assinada_em, 'd/m/Y H:i')])->all(),
         ];
     }
 
@@ -912,7 +943,7 @@ class VistoriaGuiadaController extends Controller
     {
         return [
             'id' => $l->id, 'etapa' => $l->etapa_chave, 'titulo' => $l->titulo, 'observacao' => $l->observacao,
-            'depois' => $l->depois, 'quando' => $l->created_at->format('d/m/Y H:i'), 'autor' => $l->autor?->name,
+            'depois' => $l->depois, 'quando' => \App\Models\Vg\VgVistoria::local($l->created_at, 'd/m/Y H:i'), 'autor' => $l->autor?->name,
             'meu' => $eu && $l->user_id === $eu->id,
         ];
     }
@@ -926,7 +957,7 @@ class VistoriaGuiadaController extends Controller
     {
         return $v->fiscais->map(fn (VgFiscal $f) => [
             'id' => $f->user_id, 'nome' => $f->usuario?->name, 'matricula' => $f->usuario?->matricula,
-            'assinada_em' => $f->assinada_em?->format('d/m/Y H:i'), 'eu' => $eu && $f->user_id === $eu->id,
+            'assinada_em' => \App\Models\Vg\VgVistoria::local($f->assinada_em, 'd/m/Y H:i'), 'eu' => $eu && $f->user_id === $eu->id,
         ])->values()->all();
     }
 
@@ -942,7 +973,7 @@ class VistoriaGuiadaController extends Controller
             'respostas' => (object) ($v->respostas ?? []), 'conclusao' => $v->conclusao,
             // Os artigos citados, para a tela mostrar o rótulo sem nova busca.
             'artigos' => (object) VgItem::rotulosArtigos(VgItem::artigosCitados($v->respostas ?? [])),
-            'iniciada_em' => $v->iniciada_em?->format('d/m/Y H:i'), 'concluida_em' => $v->concluida_em?->format('d/m/Y H:i'),
+            'iniciada_em' => \App\Models\Vg\VgVistoria::local($v->iniciada_em, 'd/m/Y H:i'), 'concluida_em' => \App\Models\Vg\VgVistoria::local($v->concluida_em, 'd/m/Y H:i'),
             'autor' => $v->autor?->name,
             'relacionado' => $v->relacionado($eu),
             'vinculos' => $v->vinculos->map(fn ($l) => $this->vinculoJson($l))->values(),

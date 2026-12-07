@@ -50,7 +50,7 @@ function janelaVistoria(q) {
   const fundo = document.createElement('div')
   fundo.className = 'vgj-fundo'
   fundo.innerHTML = `<div class="vgj" role="dialog" aria-modal="true" aria-label="Vistoria">
-      <iframe src="/vistorias-guiadas?${q.toString()}" title="Vistoria" allow="geolocation; camera"></iframe>
+      <iframe src="/vistorias-guiadas?${q.toString()}" title="Vistoria" allow="geolocation; camera; microphone; fullscreen" allowfullscreen></iframe>
     </div>`
   document.body.appendChild(fundo)
   document.body.classList.add('vgj-aberta')

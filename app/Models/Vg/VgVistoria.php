@@ -85,10 +85,24 @@ class VgVistoria extends Model
         return $this->vinculos->where('tipo', $tipo)->pluck('ref_id')->map(fn ($x) => (int) $x)->values()->all();
     }
 
-    /** Quando aconteceu: o início em campo; sem ele, a criação. */
+    /**
+     * O FUSO DE QUEM LÊ. O sistema grava em UTC (config/app.php) e converte ao
+     * mostrar, como a denúncia e o painel; sem isto a vistoria saía 4 horas
+     * adiantada (e virava o dia depois das 20h), enquanto o carimbo da foto,
+     * feito no aparelho, mostrava a hora certa.
+     */
+    public const FUSO = 'America/Cuiaba';
+
+    /** "06/12/2026 20:29" no horário de Cuiabá. */
+    public static function local(?\Carbon\CarbonInterface $d, string $formato = 'd/m/Y H:i'): ?string
+    {
+        return $d?->copy()->setTimezone(self::FUSO)->format($formato);
+    }
+
+    /** Quando aconteceu: o início em campo; sem ele, a criação — no horário de Cuiabá. */
     public function dataHora(): ?\Illuminate\Support\Carbon
     {
-        return $this->iniciada_em ?? $this->created_at;
+        return ($this->iniciada_em ?? $this->created_at)?->copy()->setTimezone(self::FUSO);
     }
 
     /** Os itens do roteiro desta vistoria, normalizados. */

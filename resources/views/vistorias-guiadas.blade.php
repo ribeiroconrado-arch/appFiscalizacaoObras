@@ -91,7 +91,12 @@
   <symbol id="i-nota" viewBox="0 0 24 24"><path d="M5 4h14v12l-4 4H5z"/><path d="M15 20v-4h4M8 9h8M8 13h5"/></symbol>
 </svg>
 
-<script>window.VG_EU = @json($usuario); window.VG_MODULO = @json($modulo); window.VG_EMBUTIDA = @json($embutida);</script>
+<script>window.VG_EU = @json($usuario); window.VG_MODULO = @json($modulo); window.VG_EMBUTIDA = @json($embutida);
+  window.VG_BRASAO = @json(\App\Models\Parametro::get('brasao_url'));</script>
+{{-- O carimbo das fotos (o mesmo dos anexos da peça) e o ditado por voz nas
+     caixas de texto (o microfone aparece ao focar qualquer textarea). --}}
+<script src="@assetv('js/carimbo-foto.js')"></script>
+<script src="@assetv('js/ditado.js')"></script>
 <script src="/vendor/leaflet-1.9.4/leaflet.js"></script>
 <script src="@assetv('js/vistorias-guiadas.js')"></script>
 </body>
