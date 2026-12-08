@@ -65,7 +65,9 @@ const Ditado = (() => {
    */
   function ouvir(op) {
     if (!Reconhecedor) return null
-    let ligado = true, silencios = 0, ultimo = '', rec = null
+    let ligado = true, silencios = 0, ultimo = '', rec = null, encerrado = false
+    /** Avisa o fim UMA vez — seja pela pausa, pelo erro ou pelo toque em parar. */
+    const encerrar = motivo => { if (encerrado) return; encerrado = true; ligado = false; op.aoFim?.(motivo) }
 
     const abrir = () => {
       const r = new Reconhecedor()
@@ -88,7 +90,7 @@ const Ditado = (() => {
           op.aoParcial?.('')
           if (limpo) op.aoFinal(limpo)
           if (op.umaFrase) { ligado = false; try { r.stop() } catch {} }
-        } else if (!entregue) {
+        } else if (!entregue && !encerrado) {
           op.aoParcial?.(parcial)
         }
       }
@@ -109,15 +111,28 @@ const Ditado = (() => {
         op.aoParcial?.('')
         silencios = falou ? 0 : silencios + 1
         if (ligado && silencios < SILENCIOS_MAX) { setTimeout(() => { if (ligado) abrir() }, 60); return }
-        ligado = false
         rec = null
-        op.aoFim?.(silencios >= SILENCIOS_MAX ? 'silencio' : 'fim')
+        encerrar(silencios >= SILENCIOS_MAX ? 'silencio' : 'fim')
       }
       rec = r
-      try { r.start() } catch { ligado = false; rec = null; op.aoFim?.('erro') }
+      try { r.start() } catch { rec = null; encerrar('erro') }
     }
     abrir()
-    return { parar: () => { ligado = false; try { rec?.stop() } catch {} } }
+    // PARAR fecha o microfone NA HORA (07/12/2026). Antes o botão esperava o
+    // navegador terminar a sessão — no Android, segundos — e, se o toque caía
+    // no intervalo entre uma frase e a seguinte, não desligava nunca. Agora a
+    // tela desliga já; o stop() ainda deixa chegar a última frase dita, e o
+    // abort() 1,5 s depois garante que o microfone foi solto.
+    return {
+      parar: () => {
+        const r = rec
+        ligado = false
+        try { r?.stop() } catch {}
+        op.aoParcial?.('')
+        encerrar('parou')
+        setTimeout(() => { try { r?.abort() } catch {} }, 1500)
+      },
+    }
   }
 
   // ── O BOTÃO NOS CAMPOS DE TEXTO LONGO ──

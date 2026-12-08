@@ -808,29 +808,57 @@ function etapaHtmlRun(et) {
   const an = anexosV().find(a => a.anexo === et.anexo)
   const consultar = an ? `<div class="consultar">${ic('doc')}<span>Consulte: <b>${esc(an.nome)}</b></span><button class="btn sm" onclick="abrirPdf(${an.id})">Abrir</button></div>`
     : et.anexo ? `<div class="instr">${ic('info')}<span>O modelo sugere consultar um anexo que não foi juntado a esta vistoria.</span></div>` : ''
+  const semResp = et.itens.filter(it => tipoI(it) === 'confere' && !R.resp[it.id]?.v).length
+  const todos = podeEditar() && et.itens.filter(it => tipoI(it) === 'confere').length > 1 && semResp
+    ? `<button class="itens-todos" onclick="marcarConfere()">${ic('ok')}Marcar o resto como confere</button>` : ''
   return `${tituloFase(R.i + 1, `Etapa ${R.i + 1} de ${R.def.etapas.length}`, et.titulo, et.instrucao)}${consultar}
-    ${et.itens.map(itemHtmlRun).join('')}
+    ${et.itens.length ? `<div class="cartao"><div class="itens-cab"><span class="cab-sec">Itens</span>${todos}</div>
+      <div class="itens-lista">${et.itens.map(itemHtmlRun).join('')}</div></div>` : ''}
     ${et.foto !== 'nao' ? `<div class="cartao ${faltaFoto ? 'falta' : ''}">
       <div class="cab-sec"><span>Fotos${et.foto_dica ? ' · ' + esc(et.foto_dica) : ''}</span><span class="tag-o ${et.foto === 'opcional' ? 'opc' : ''}">${et.foto === 'obrigatoria' ? `${fotos.length}/${et.foto_min} obrigatórias` : 'Opcional'}</span></div>
       <div class="fotos">${fotosHtml(fotos, () => true)}
         ${podeEditar() ? `<button class="add-foto ${faltaFoto ? 'falta' : ''}" ${R.enviando ? 'disabled' : ''} onclick="fotografar({etapa:'${et.id}'})">${ic('camera')}${R.enviando ? 'Enviando…' : 'Fotografar'}</button>` : ''}</div></div>` : ''}
     ${livresHtml(et.id)}`
 }
+/**
+ * O ITEM EM UMA LINHA (07/12/2026, aprovado no protótipo, opção A): a
+ * pergunta à esquerda e três marcadores pequenos à direita — ✓ confere,
+ * ✗ não confere, N/A não se aplica —, todos os itens da etapa num cartão só.
+ * Antes cada item era um cartão com três botões da largura da tela. O "não
+ * confere" abre logo abaixo a descrição e a foto do problema; enquadramento
+ * e exigência ficam atrás de um toque, e abertos quando já têm conteúdo.
+ * Escolhas, número, data e texto seguem o mesmo cartão, em chips menores.
+ */
+const ITEM_ABRE = {}   // { [item]: { art, exig } } — o que o fiscal abriu no "não confere"
 function itemHtmlRun(it) {
   const r = R.resp[it.id] || {}, f = fotoItem(it.id), t = tipoI(it), ed = podeEditar(), q = `'${it.id}'`
   const ro = ed ? '' : 'readonly', dis = ed ? '' : 'disabled'
   const tem = r.v !== null && r.v !== undefined && r.v !== ''
-  let campo = '', extra = ''
+  const falta = (it.obrig && !tem) || (t === 'numero' && tem && it.metodo && !r.m)
+  const rot = `<div class="rt">${esc(it.rotulo)}${it.papel === 'area' ? '<small title="Usada no cálculo da multa por m²">área da multa</small>' : ''}${it.obrig ? '' : '<small>opcional</small>'}</div>`
   if (t === 'confere') {
-    campo = `<div class="ops">${RESP.map(([v, n]) => `<button class="op ${r.v === v ? 'on ' + v : ''}" ${dis} onclick="responder(${q},'${v}')">${n}</button>`).join('')}</div>`
-    if (r.v === 'nao') extra = `<textarea class="in" id="ob-${it.id}" rows="2" maxlength="2000" placeholder="O que não confere?" oninput="anotar(${q},'obs',this.value)" ${ro}>${esc(r.obs || '')}</textarea>`
-      + (R.def.nao_foto ? `<div class="fotos">${f ? fotosHtml([f], () => true)
-        : ed ? `<button class="add-foto falta" ${R.enviando ? 'disabled' : ''} onclick="fotografar({etapa:'${etapa().id}',item:${q}})">${ic('camera')}Foto do problema</button>` : ''}</div>` : '')
-      + artigosHtml(it, r)
-      + `<div class="exig"><div class="arts-cab">Exigência <small>(opcional)</small></div><textarea class="in" id="ex-${it.id}" rows="2" maxlength="2000" placeholder="O que o responsável deve fazer" oninput="anotar(${q},'exig',this.value)" ${ro}>${esc(r.exig || '')}</textarea>
+    const MARCA = { sim: [ic('ok'), 'Confere'], nao: [ic('x'), 'Não confere'], na: ['N/A', 'Não se aplica'] }
+    const mk = `<div class="mk">${RESP.map(([v]) => `<button class="${v} ${r.v === v ? 'on' : ''}" title="${MARCA[v][1]}" aria-label="${MARCA[v][1]}" aria-pressed="${r.v === v}" ${dis} onclick="responder(${q},'${v}')">${MARCA[v][0]}</button>`).join('')}</div>`
+    let extra = ''
+    if (r.v === 'nao') {
+      const ab = ITEM_ABRE[it.id] || {}, verArt = ab.art || (r.art || []).length, verExig = ab.exig || r.exig?.trim() || r.prazo
+      const fotoP = R.def.nao_foto ? (f ? `<div class="fotos">${fotosHtml([f], () => true)}</div>` : '') : ''
+      const bts = [
+        R.def.nao_foto && !f && ed ? `<button class="btn sm ${R.enviando ? '' : 'falta'}" ${R.enviando ? 'disabled' : ''} onclick="fotografar({etapa:'${etapa().id}',item:${q}})">${ic('camera')}Foto do problema</button>` : '',
+        !verArt && ed ? `<button class="btn sm" onclick="abrirNoItem(${q},'art')">Artigo</button>` : '',
+        !verExig && ed ? `<button class="btn sm" onclick="abrirNoItem(${q},'exig')">Exigência e prazo</button>` : '',
+      ].join('')
+      extra = `<div class="lin-extra"><textarea class="in" id="ob-${it.id}" rows="2" maxlength="2000" placeholder="O que não confere?" oninput="anotar(${q},'obs',this.value)" ${ro}>${esc(r.obs || '')}</textarea>
+        ${fotoP}${bts ? `<div class="lin-acoes">${bts}</div>` : ''}
+        ${verArt ? artigosHtml(it, r) : ''}
+        ${verExig ? `<div class="exig"><div class="arts-cab">Exigência <small>(opcional)</small></div><textarea class="in" id="ex-${it.id}" rows="2" maxlength="2000" placeholder="O que o responsável deve fazer" oninput="anotar(${q},'exig',this.value)" ${ro}>${esc(r.exig || '')}</textarea>
           <label class="mini">Prazo <input class="in" id="pz-${it.id}" type="number" min="1" max="365" inputmode="numeric" style="width:76px" value="${r.prazo || ''}" ${ro}
-            onchange="anotar(${q},'prazo',this.value?Math.min(365,Math.max(1,+this.value)):null);this.value=R.resp[${q}]?.prazo||''"> dias</label></div>`
-  } else if (t === 'numero') {
+            onchange="anotar(${q},'prazo',this.value?Math.min(365,Math.max(1,+this.value)):null);this.value=R.resp[${q}]?.prazo||''"> dias</label></div>` : ''}</div>`
+    }
+    return `<div class="lin ${falta ? 'falta' : ''}">${rot}${mk}</div>${extra}`
+  }
+  let campo = ''
+  if (t === 'numero') {
     campo = `<div class="val-num"><input class="in" id="nv-${it.id}" inputmode="decimal" placeholder="0,00" value="${esc(fmtNum(r.v))}" ${ro}
         onchange="gravarNum(${q},this)">${it.unidade ? `<span class="un">${esc(it.unidade)}</span>` : ''}</div>`
       + (it.metodo ? `<div class="ops livre">${Object.entries(METODOS).map(([k, n]) => `<button class="op ${r.m === k ? 'on' : ''}" ${dis} onclick="anotar(${q},'m',R.resp[${q}]?.m==='${k}'?null:'${k}',true)">${n}</button>`).join('')}</div>` : '')
@@ -841,10 +869,13 @@ function itemHtmlRun(it) {
   } else {
     campo = `<textarea class="in" id="tx-${it.id}" rows="2" maxlength="2000" ${ro} oninput="anotar(${q},'v',this.value)">${esc(r.v || '')}</textarea>`
   }
-  const falta = (it.obrig && !tem) || (t === 'numero' && tem && it.metodo && !r.m)
-  return `<div class="cartao ${falta ? 'falta' : ''}"><div class="rot"><span>${esc(it.rotulo)}</span>
-      ${it.papel === 'area' ? '<span class="tag-o opc" title="Usada no cálculo da multa por m²">área da multa</span>' : ''}${it.obrig ? '' : '<span class="tag-o opc">Opcional</span>'}</div>
-    ${campo}${extra}</div>`
+  return `<div class="lin col ${falta ? 'falta' : ''}">${rot}${campo}</div>`
+}
+function abrirNoItem(id, k) { ITEM_ABRE[id] = { ...(ITEM_ABRE[id] || {}), [k]: true }; renderCorpo() }
+/** "Marcar o resto como confere": só os itens de confere ainda sem resposta. */
+function marcarConfere() {
+  etapa().itens.forEach(it => { if (tipoI(it) === 'confere' && !R.resp[it.id]?.v) R.resp[it.id] = { ...(R.resp[it.id] || {}), v: 'sim' } })
+  agendarRespostas(); renderCorpo(); renderRodape(); renderTrilho()
 }
 function responder(id, v) { const r = R.resp[id] || {}; R.resp[id] = { ...r, v: r.v === v ? null : v }; agendarRespostas(); renderCorpo(); renderRodape(); renderTrilho() }
 /** Muda um campo da resposta; `refazer` redesenha o item (botões que acendem). */
