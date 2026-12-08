@@ -170,6 +170,9 @@
           @if ($v->local)
             <tr><td colspan="2"><span class="lbl">Local</span>{{ $v->local }}</td></tr>
           @endif
+          @if ($v->rapida)
+            <tr><td colspan="2"><span class="lbl">Modalidade</span>Vistoria rápida (ronda de rotina) — o roteiro do modelo não foi percorrido; valem os itens constatados e o registro fotográfico.</td></tr>
+          @endif
           <tr>
             <td style="width:56%"><span class="lbl">Localização</span>
               @if ($gps || $mapa){!! collect([$gps, $mapa])->filter()->map(fn ($x) => e($x))->implode('<br>') !!}@else<span class="vazio">não exigida por este modelo</span>@endif</td>

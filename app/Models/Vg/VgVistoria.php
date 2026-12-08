@@ -31,7 +31,7 @@ class VgVistoria extends Model
     {
         return [
             'respostas' => 'array', 'iniciada_em' => 'datetime', 'concluida_em' => 'datetime',
-            'gps_lat' => 'float', 'gps_lng' => 'float', 'mapa_lat' => 'float', 'mapa_lng' => 'float', 'gps_precisao' => 'integer',
+            'gps_lat' => 'float', 'gps_lng' => 'float', 'mapa_lat' => 'float', 'mapa_lng' => 'float', 'gps_precisao' => 'integer', 'rapida' => 'boolean',
         ];
     }
 

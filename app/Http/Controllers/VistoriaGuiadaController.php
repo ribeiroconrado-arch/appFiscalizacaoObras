@@ -426,6 +426,8 @@ class VistoriaGuiadaController extends Controller
             'descricao' => ['nullable', 'string', 'max:4000'],
             'local' => ['nullable', 'string', 'max:255'],
             'iniciar' => ['nullable', 'boolean'],
+            // Vistoria rápida: liga e desliga até a conclusão ("fazer o roteiro").
+            'rapida' => ['nullable', 'boolean'],
         ]);
         $def = $vistoria->versao->definicao;
 
@@ -438,6 +440,9 @@ class VistoriaGuiadaController extends Controller
         }
         foreach (['descricao', 'local'] as $k) {
             if ($request->has($k)) { $campos[$k] = trim($d[$k] ?? '') ?: null; }
+        }
+        if ($request->has('rapida')) {
+            $campos['rapida'] = (bool) $d['rapida'];
         }
         if (array_key_exists('respostas', $d)) {
             $campos['respostas'] = $this->limparRespostas($def, $d['respostas'] ?? []);
@@ -458,23 +463,44 @@ class VistoriaGuiadaController extends Controller
         abort_if($vistoria->concluida(), 422, 'A vistoria já foi concluída.');
         abort_unless($vistoria->iniciada_em, 422, 'A vistoria não foi iniciada.');
         $def = $vistoria->versao->definicao;
-        $d = $request->validate(['conclusao' => ['required', 'string', Rule::in($def['conclusoes'])]]);
+        $d = $request->validate([
+            'conclusao' => ['required', 'string', Rule::in($def['conclusoes'])],
+            // O LEMBRETE DE VOLTAR, como na vistoria antiga: vira uma
+            // sinalização "lembrete" do fiscal, que só aparece na data.
+            'lembrar_em' => ['nullable', 'date', 'after:today'],
+            'lembrete_motivo' => ['nullable', 'string', 'max:300'],
+        ], ['lembrar_em.after' => 'A data do lembrete precisa ser depois de hoje.']);
 
         $vistoria->load(['arquivos', 'vinculos']);
         $falta = $this->pendenciasGerais($def, $vistoria);
-        foreach ($def['etapas'] as $e) {
-            foreach ($this->pendencias($e, $def, $vistoria) as $p) { $falta[] = "{$e['titulo']}: {$p}"; }
+        if ($vistoria->rapida) {
+            // A RÁPIDA não percorre o roteiro; a prova dela é a foto.
+            if (! $vistoria->arquivos->where('papel', 'foto')->count()) { $falta[] = 'na vistoria rápida, ao menos uma foto'; }
+        } else {
+            foreach ($def['etapas'] as $e) {
+                foreach ($this->pendencias($e, $def, $vistoria) as $p) { $falta[] = "{$e['titulo']}: {$p}"; }
+            }
+        }
+        if (! empty($d['lembrar_em']) && ! $vistoria->idsLigados('imovel') && ! $vistoria->ponto()) {
+            $falta[] = 'o lembrete precisa do imóvel ligado ou da localização';
         }
         if ($falta) {
             throw ValidationException::withMessages(['pendencias' => array_slice($falta, 0, 8)]);
         }
         $efeito = DB::transaction(function () use ($vistoria, $d, $request) {
             $vistoria->update(['conclusao' => $d['conclusao'], 'estado' => 'concluida', 'concluida_em' => now()]);
-            return app(\App\Services\VistoriaGuiadaConcluida::class)->aoConcluir($vistoria, $request->user());
+            $servico = app(\App\Services\VistoriaGuiadaConcluida::class);
+            $efeito = $servico->aoConcluir($vistoria, $request->user());
+            // Depois de resolver as pendências: o lembrete novo não pode sair resolvido.
+            if (! empty($d['lembrar_em'])) {
+                $servico->deixarLembrete($vistoria, $request->user(), $d['lembrar_em'], $d['lembrete_motivo'] ?? null);
+            }
+            return $efeito;
         });
         $extra = array_filter([
             $efeito['sinalizacoes'] ? $efeito['sinalizacoes'] . ' sinalização(ões) resolvida(s)' : null,
             $efeito['protocolos'] ? 'protocolo atendido' : null,
+            ! empty($d['lembrar_em']) ? 'lembrete marcado para ' . \Illuminate\Support\Carbon::parse($d['lembrar_em'])->format('d/m/Y') : null,
         ]);
         return response()->json(['message' => 'Vistoria concluída.' . ($extra ? ' ' . ucfirst(implode(' · ', $extra)) . '.' : '')]);
     }
@@ -748,7 +774,9 @@ class VistoriaGuiadaController extends Controller
                 'nota' => $l->depois ? 'Acrescentado depois da conclusão, em ' . \App\Models\Vg\VgVistoria::local($l->created_at, 'd/m/Y H:i') . ($l->autor ? ' por ' . $l->autor->name : '') : null,
                 'fotos' => $numerar($fotos->where('livre_id', $l->id), 'Item ' . $num . ' — ' . $l->titulo . $onde)];
         };
-        foreach ($def['etapas'] as $k => $e) {
+        // Na RÁPIDA o roteiro não foi percorrido: nenhuma etapa entra, e os
+        // itens livres vão todos para "Itens constatados".
+        foreach ($v->rapida ? [] : $def['etapas'] as $k => $e) {
             $onde = ' (' . $e['titulo'] . ')';
             // As fotos da etapa (a fachada, a obra inteira) vêm antes das dos itens.
             $fotosEtapa = $numerar($fotos->where('etapa_chave', $e['id'])->whereNull('item_chave')->whereNull('livre_id'),
@@ -774,9 +802,9 @@ class VistoriaGuiadaController extends Controller
             }
             $grupos[] = ['n' => $k + 1, 'titulo' => $e['titulo'], 'itens' => $itens, 'fotos' => $fotosEtapa, 'conta' => $conta];
         }
-        $outros = $v->livres->filter(fn ($l) => $l->depois || ! $l->etapa_chave || ! collect($def['etapas'])->contains('id', $l->etapa_chave));
+        $outros = $v->livres->filter(fn ($l) => $v->rapida || $l->depois || ! $l->etapa_chave || ! collect($def['etapas'])->contains('id', $l->etapa_chave));
         if ($outros->isNotEmpty()) {
-            $grupos[] = ['n' => count($grupos) + 1, 'titulo' => $def['etapas'] ? 'Outros itens constatados' : 'Itens constatados',
+            $grupos[] = ['n' => count($grupos) + 1, 'titulo' => $def['etapas'] && ! $v->rapida ? 'Outros itens constatados' : 'Itens constatados',
                 'itens' => $outros->values()->map(fn ($l) => $livreItem($l, ''))->all(), 'fotos' => [], 'conta' => null];
         }
 
@@ -967,7 +995,9 @@ class VistoriaGuiadaController extends Controller
         return [
             'id' => $v->id, 'numero' => $v->numeroFormatado(), 'modulo' => $v->modulo,
             'modelo' => $v->versao->nome, 'versao' => $v->versao->versao, 'definicao' => $v->versao->definicao,
-            'local' => $v->local, 'descricao' => $v->descricao, 'estado' => $v->estado,
+            'local' => $v->local, 'descricao' => $v->descricao, 'estado' => $v->estado, 'rapida' => (bool) $v->rapida,
+            'lembrete' => ($l = \App\Models\Sinalizacao::where('vg_vistoria_origem_id', $v->id)->where('tipo', 'lembrete')->latest('id')->first())
+                ? ['data' => $l->lembrar_em?->format('d/m/Y'), 'motivo' => $l->comentario, 'status' => $l->status] : null,
             'gps' => $v->gps_lat !== null ? ['lat' => $v->gps_lat, 'lng' => $v->gps_lng, 'prec' => $v->gps_precisao] : null,
             'mapa' => $v->mapa_lat !== null ? ['lat' => $v->mapa_lat, 'lng' => $v->mapa_lng] : null,
             'respostas' => (object) ($v->respostas ?? []), 'conclusao' => $v->conclusao,

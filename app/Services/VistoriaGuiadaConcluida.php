@@ -51,4 +51,29 @@ class VistoriaGuiadaConcluida
 
         return ['sinalizacoes' => $sin, 'protocolos' => $prot];
     }
+
+    /**
+     * O LEMBRETE DE VOLTAR: uma sinalização "lembrete" do fiscal que concluiu,
+     * no módulo da vistoria, que só aparece (painel "Para hoje", pesquisa do
+     * mapa) a partir da data. No imóvel ligado, se houver; o ponto é o da
+     * vistoria (mapa ou GPS) ou, sem ele, o centro do lote.
+     */
+    public function deixarLembrete(VgVistoria $v, User $u, string $data, ?string $motivo): Sinalizacao
+    {
+        $lote = $v->idsLigados('imovel')[0] ?? null;
+        $p = $v->ponto();
+        if (! $p && $lote) {
+            // Média dos vértices, como SinalizacaoController::pontos: o
+            // ST_Centroid do MySQL não aceita coordenada geográfica.
+            $g = \Illuminate\Support\Facades\DB::selectOne('SELECT ST_AsGeoJSON(geom) AS g FROM lotes WHERE id = ?', [$lote]);
+            $anel = $g ? (json_decode($g->g, true)['coordinates'][0] ?? []) : [];
+            array_pop($anel);
+            $p = $anel ? ['lat' => array_sum(array_column($anel, 1)) / count($anel), 'lng' => array_sum(array_column($anel, 0)) / count($anel)] : null;
+        }
+        return Sinalizacao::create([
+            'modulo' => $v->modulo, 'lote_id' => $lote, 'lat' => $p['lat'] ?? null, 'lng' => $p['lng'] ?? null,
+            'tipo' => 'lembrete', 'comentario' => trim((string) $motivo) ?: null, 'lembrar_em' => $data,
+            'user_id' => $u->id, 'vg_vistoria_origem_id' => $v->id,
+        ]);
+    }
 }

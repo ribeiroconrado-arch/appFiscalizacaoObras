@@ -514,10 +514,10 @@ async function abrirVistoria(id) {
     Object.assign(ART, v.artigos || {})
     const anexos = v.arquivos.filter(a => a.papel === 'anexo')
     R = { v, def, i: 0, max: 0, resp: Array.isArray(v.respostas) ? {} : (v.respostas || {}), gps: v.gps, mapa: v.mapa,
-      conclusao: v.conclusao || '', novoLivre: null, enviando: 0,
+      conclusao: v.conclusao || '', novoLivre: null, enviando: 0, rapida: !!v.rapida, lembrete: { dias: 0, data: '', motivo: '' },
       pdf: { modo: 'mini', anexo: anexos[0]?.id, pag: {}, zoom: 1, x: 16, y: 90, sugerido: '' } }
     if (v.estado === 'concluida') R.fase = 'fim'
-    else if (v.iniciada_em) { R.max = def.etapas.length; if (def.etapas.length) { R.fase = 'etapa'; entrarEtapa() } else R.fase = 'final' }
+    else if (v.iniciada_em) { R.max = def.etapas.length; if (def.etapas.length && !v.rapida) { R.fase = 'etapa'; entrarEtapa() } else R.fase = 'final' }
     else R.fase = 'portao'
     $('#exec').hidden = false; document.body.style.overflow = 'hidden'
     // No mapa (janela embutida), o "voltar de onde parou" guarda qual vistoria está aberta (retorno.js).
@@ -597,7 +597,7 @@ function renderCab() {
 }
 function renderTrilho() {
   const t = $('#trilho'), def = R.def
-  t.hidden = R.fase === 'portao' || !def.etapas.length
+  t.hidden = R.fase === 'portao' || !def.etapas.length || R.v.rapida
   if (t.hidden) return
   t.innerHTML = `<h4>Roteiro</h4>` + def.etapas.map((e, k) => { const s = estadoEtapa(k)
     return `<button class="${k === R.i && R.fase === 'etapa' ? 'at' : ''}" ${k > R.max || ['fim', 'complemento'].includes(R.fase) ? 'disabled' : ''} onclick="irEtapa(${k})">
@@ -642,7 +642,8 @@ function portaoHtml() {
       <button class="btn ${R.gps ? '' : 'pri'}" id="bt-gps" style="justify-content:center;padding:11px" onclick="pegarGps()">${ic('gps')}${R.gps ? 'Capturar de novo' : 'Capturar posição'}</button></div>` : ''}
     ${!EMB && temMapa ? `<div class="cartao"><div class="cab-sec"><span>Toque no mapa onde fica o imóvel</span>${precisaMapa() ? '<span class="tag-o">Obrigatório</span>' : ''}</div>
       <div class="mapa-marcar" id="mapa-marcar"></div>
-      ${R.mapa ? `<div class="loc-ok">${ic('pin')}<div>Ponto marcado<small>${R.mapa.lat.toFixed(6)}, ${R.mapa.lng.toFixed(6)}</small></div></div>` : ''}</div>` : ''}`
+      ${R.mapa ? `<div class="loc-ok">${ic('pin')}<div>Ponto marcado<small>${R.mapa.lat.toFixed(6)}, ${R.mapa.lng.toFixed(6)}</small></div></div>` : ''}</div>` : ''}
+    ${rapidaOpHtml()}`
 }
 /**
  * A LOCALIZAÇÃO NA JANELA DO MAPA (06/12/2026): informada ao INICIAR, no local
@@ -714,10 +715,64 @@ function montarMapaMarcar() {
 }
 async function iniciar() {
   try {
-    await api('PUT', `/${R.v.id}/andamento`, { iniciar: true })
-    R.v.estado = 'em_andamento'
-    if (R.def.etapas.length) irEtapa(0); else irFinal()
+    const rapida = !!(R.rapida && R.def.etapas.length)
+    await api('PUT', `/${R.v.id}/andamento`, { iniciar: true, rapida })
+    R.v.estado = 'em_andamento'; R.v.rapida = rapida
+    if (rapida) { await itemDaRapida(); irFinal() } else if (R.def.etapas.length) irEtapa(0); else irFinal()
   } catch (e) { toast(e.message, true) }
+}
+
+/**
+ * VISTORIA RÁPIDA (07/12/2026) — o atalho da ronda de rotina, como na vistoria
+ * antiga: o roteiro do modelo fica sem resposta e valem a FOTO, o que o fiscal
+ * viu (itens livres) e a conclusão. Obrigá-la a atravessar todas as etapas
+ * cobraria mais do que a informação que elas coletam — e o custo disso é o
+ * fiscal deixar de registrar. O relatório diz que foi rápida.
+ */
+function rapidaOpHtml() {
+  const n = R.def.etapas.length
+  if (!n || !podeEditar()) return ''
+  return `<label class="cartao rapida-op ${R.rapida ? 'on' : ''}"><input type="checkbox" ${R.rapida ? 'checked' : ''} onchange="R.rapida=this.checked;renderCorpo();renderRodape()">
+    <span><b>Vistoria rápida</b><small>Ronda de rotina: pula o roteiro de ${n} etapa${n > 1 ? 's' : ''} e vai direto às fotos, ao que você viu e à conclusão.</small></span></label>`
+}
+/** O item que recebe as fotos da rápida: criado ao iniciar, para a câmera abrir no mesmo toque. */
+const ROT_RAPIDA = 'Registro fotográfico'
+function itemRapida() { return R.v.livres.find(l => l.titulo === ROT_RAPIDA && !l.depois && l.meu) }
+async function itemDaRapida() {
+  if (itemRapida()) return itemRapida()
+  const l = await api('POST', `/${R.v.id}/livres`, { titulo: ROT_RAPIDA, observacao: null, etapa: null })
+  R.v.livres.push(l); return l
+}
+async function fotoRapida() {
+  const l = itemRapida()
+  if (l) { fotografar({ livre: l.id }); return }
+  try { await itemDaRapida(); renderCorpo(); toast('Toque de novo em Fotografar.') } catch (e) { toast(e.message, true) }
+}
+/** Desiste da rápida e percorre o roteiro (as fotos e os itens já feitos ficam). */
+async function fazerRoteiro() {
+  try {
+    await api('PUT', `/${R.v.id}/andamento`, { rapida: false })
+    R.v.rapida = false; R.rapida = false; R.max = 0; irEtapa(0)
+  } catch (e) { toast(e.message, true) }
+}
+
+/**
+ * LEMBRETE DE VOLTAR (07/12/2026), como na vistoria antiga: ao concluir, o
+ * fiscal marca quando voltar; vira um lembrete DELE, que aparece no painel
+ * ("Para hoje") e na pesquisa do mapa a partir da data. Precisa de lugar:
+ * o imóvel ligado ou a localização da vistoria.
+ */
+const LEMBRETE_OPS = [[0, 'Não'], [15, '15 dias'], [30, '30 dias'], [60, '60 dias'], [90, '90 dias']]
+function dataDaqui(dias) { const d = new Date(); d.setDate(d.getDate() + dias); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+function dataLembrete() { const L = R.lembrete; return L.data || (L.dias ? dataDaqui(L.dias) : null) }
+function lembreteHtml() {
+  if (!podeEditar() || !(R.v.vinculos.some(l => l.tipo === 'imovel') || R.gps || R.mapa)) return ''
+  const L = R.lembrete, quando = dataLembrete()
+  return `<div class="cartao"><div class="rot"><span>Voltar ao local?</span><span class="tag-o opc">Opcional</span></div>
+    <div class="ops livre lem-ops">${LEMBRETE_OPS.map(([d, t]) => `<button class="op ${!L.data && L.dias === d ? 'on' : ''}" onclick="R.lembrete.dias=${d};R.lembrete.data='';renderCorpo()">${t}</button>`).join('')}
+      <input type="date" class="in lem-data ${L.data ? 'on' : ''}" aria-label="Outra data" min="${dataDaqui(1)}" value="${L.data}" onchange="R.lembrete.data=this.value;renderCorpo()"></div>
+    ${quando ? `<input class="in" maxlength="300" placeholder="O que conferir (ex.: retirada do entulho)" value="${esc(L.motivo)}" oninput="R.lembrete.motivo=this.value">
+      <div class="lem-dica">${ic('info')}<span>Lembrete só seu: aparece no painel, em “Para hoje”, a partir de ${quando.split('-').reverse().join('/')}.</span></div>` : ''}</div>`
 }
 
 // ── etapa ──
@@ -976,7 +1031,8 @@ async function carimbar(cv, quando) {
 // ── itens livres ──
 function livresHtml(ctx) {
   const todos = ctx === 'fim' || ctx === 'depois'
-  const lista = todos ? R.v.livres : R.v.livres.filter(l => l.etapa === ctx)
+  // Na conclusão da rápida, o item das fotos já aparece no cartão "Fotos".
+  const lista = todos ? R.v.livres.filter(l => !(R.fase === 'final' && R.v.rapida && l === itemRapida())) : R.v.livres.filter(l => l.etapa === ctx)
   const aberto = R.novoLivre?.ctx === ctx
   if (!todos && !lista.length && !aberto)
     return podeEditar() ? `<button class="btn ghost" style="align-self:flex-start" onclick="novoLivre('${ctx}')">${ic('mais')}Item livre nesta etapa</button>` : ''
@@ -1020,7 +1076,7 @@ function renderRodape() {
         : { gps: 'a posição do aparelho', mapa: 'o ponto no mapa', gps_ou_mapa: 'a posição do aparelho ou o ponto no mapa' }[L]}</div>`
     // "Iniciar depois": a vistoria criada no escritório fica como demanda ("A
     // fazer") e é iniciada no local, com a localização de lá.
-    bts = `<button class="btn" onclick="fecharVistoria()">${ic(EMB ? 'x' : 'esq')}${EMB ? 'Iniciar depois' : 'Voltar'}</button><button class="btn pri" ${ok && podeEditar() ? '' : 'disabled'} onclick="iniciar()">Iniciar${ic('dir')}</button>`
+    bts = `<button class="btn" onclick="fecharVistoria()">${ic(EMB ? 'x' : 'esq')}${EMB ? 'Iniciar depois' : 'Voltar'}</button><button class="btn pri" ${ok && podeEditar() ? '' : 'disabled'} onclick="iniciar()">${R.rapida && R.def.etapas.length ? 'Iniciar rápida' : 'Iniciar'}${ic('dir')}</button>`
   } else if (R.fase === 'etapa') {
     const p = pendencias(etapa()), ult = R.i === R.def.etapas.length - 1
     msg = p.length ? `<div class="falta-lista">${ic('alerta')}<span>Falta: ${esc(p.slice(0, 3).join(' · '))}${p.length > 3 ? ` e mais ${p.length - 3}` : ''}</span></div>`
@@ -1031,9 +1087,12 @@ function renderRodape() {
     // Anexo ou vínculo exigido pode ter sido removido pela ficha depois de criada.
     const g = [...R.def.anexos.filter(a => a.obrig && !anexosV().some(x => x.anexo === a.id)).map(a => 'anexo ' + a.nome),
       ...(R.def.vinculos || []).filter(t => !R.v.vinculos.some(l => l.tipo === t)).map(t => 'vínculo com ' + TIPOS[t].toLowerCase())]
+    if (R.v.rapida && !R.v.arquivos.some(a => a.papel === 'foto')) g.push('uma foto')
     if (!R.conclusao) g.push('escolher a conclusão')
     msg = !g.length ? `<div class="falta-lista ok">${ic('ok')}Pronta para concluir.</div>` : `<div class="falta-lista">${ic('alerta')}Falta: ${esc(g.join(' · '))}</div>`
-    bts = `<button class="btn" ${R.def.etapas.length ? '' : 'disabled'} onclick="irEtapa(${R.def.etapas.length - 1})">${ic('esq')}Voltar</button>
+    bts = R.v.rapida ? `<button class="btn" ${podeEditar() ? '' : 'disabled'} onclick="fazerRoteiro()" title="Desistir da rápida e responder o roteiro">${ic('esq')}Fazer o roteiro</button>`
+      : `<button class="btn" ${R.def.etapas.length ? '' : 'disabled'} onclick="irEtapa(${R.def.etapas.length - 1})">${ic('esq')}Voltar</button>`
+    bts += `
       <button class="btn pri" ${!g.length && podeEditar() ? '' : 'disabled'} onclick="concluir()">Concluir vistoria</button>`
   } else if (R.fase === 'complemento') {
     bts = `<button class="btn pri" onclick="R.novoLivre=null;R.fase='fim';renderExec()">${ic('ok')}Terminar complemento</button>`
@@ -1058,7 +1117,8 @@ async function irFinal() { await gravarRespostas(); R.fase = 'final'; R.max = R.
 async function concluir() {
   await gravarRespostas()
   try {
-    const d = await api('POST', `/${R.v.id}/concluir`, { conclusao: R.conclusao })
+    const quando = lembreteHtml() ? dataLembrete() : null
+    const d = await api('POST', `/${R.v.id}/concluir`, { conclusao: R.conclusao, lembrar_em: quando, lembrete_motivo: quando ? R.lembrete.motivo.trim() || null : null })
     toast(d.message)
     avisarMapa('mudou')
     R.v = await api('GET', '/' + R.v.id)
@@ -1070,6 +1130,18 @@ async function concluir() {
 const resultadoEtapa = d => d ? `<span class="res-nao">${d} não confere</span>` : '<span class="res-ok">confere</span>'
 function finalHtml() {
   const def = R.def
+  if (R.v.rapida) {
+    const nf = R.v.arquivos.filter(a => a.papel === 'foto').length, l = itemRapida()
+    return `${tituloFase(ic('camera'), `Vistoria rápida · o roteiro de ${def.etapas.length} etapa${def.etapas.length > 1 ? 's' : ''} fica sem resposta`, 'Registro e conclusão',
+        'Fotografe o que viu, acrescente o que precisar ser descrito e escolha a conclusão.')}
+      <div class="cartao ${nf ? '' : 'falta'}"><div class="rot"><span>Fotos</span><span class="tag-o ${nf ? 'opc' : ''}">${nf ? nf + ' foto(s)' : 'Ao menos uma'}</span></div>
+        ${l ? `<div class="fotos">${fotosHtml(fotosLivre(l.id), () => true)}</div>` : ''}
+        ${podeEditar() ? `<button class="btn pri" style="justify-content:center;padding:11px" ${R.enviando ? 'disabled' : ''} onclick="fotoRapida()">${ic('camera')}Fotografar</button>` : ''}</div>
+      ${livresHtml('fim')}
+      <div class="cartao ${R.conclusao ? '' : 'falta'}"><div class="rot"><span>Conclusão da vistoria</span></div>
+        <div class="ops livre">${def.conclusoes.map(c => `<button class="op ${R.conclusao === c ? 'on' : ''}" style="padding-inline:14px" data-v="${esc(c)}" ${podeEditar() ? '' : 'disabled'} onclick="R.conclusao=this.dataset.v;renderCorpo();renderRodape()">${esc(c)}</button>`).join('')}</div></div>
+      ${lembreteHtml()}`
+  }
   const linhas = def.etapas.map((e, k) => { const d = nNao(e), nf = fotosEtapa(e.id).length
     return `<tr><td><span class="res-n">${k + 1}</span>${esc(e.titulo)}<div class="res-sub">${nf} foto(s)</div></td><td>${resultadoEtapa(d)}</td></tr>` }).join('')
   return `${tituloFase(ic('ok'), def.etapas.length ? `Etapa final · depois de ${def.etapas.length} etapa${def.etapas.length > 1 ? 's' : ''}` : 'Etapa única',
@@ -1077,7 +1149,8 @@ function finalHtml() {
     ${def.etapas.length ? `<div class="cartao"><div class="cab-sec">Resumo</div><table class="tab-res"><tbody>${linhas}</tbody></table></div>` : ''}
     ${livresHtml('fim')}
     <div class="cartao ${R.conclusao ? '' : 'falta'}"><div class="rot"><span>Conclusão da vistoria</span></div>
-      <div class="ops livre">${def.conclusoes.map(c => `<button class="op ${R.conclusao === c ? 'on' : ''}" style="padding-inline:14px" data-v="${esc(c)}" ${podeEditar() ? '' : 'disabled'} onclick="R.conclusao=this.dataset.v;renderCorpo();renderRodape()">${esc(c)}</button>`).join('')}</div></div>`
+      <div class="ops livre">${def.conclusoes.map(c => `<button class="op ${R.conclusao === c ? 'on' : ''}" style="padding-inline:14px" data-v="${esc(c)}" ${podeEditar() ? '' : 'disabled'} onclick="R.conclusao=this.dataset.v;renderCorpo();renderRodape()">${esc(c)}</button>`).join('')}</div></div>
+    ${lembreteHtml()}`
 }
 function complementoHtml() {
   return `${tituloFase(ic('mais'), `Concluída como ${R.v.conclusao} em ${R.v.concluida_em}`, 'Complementar',
@@ -1092,12 +1165,14 @@ function fimHtml() {
   // Conclusão de irregularidade (a mesma leitura de VgVistoria::situacao): o círculo fica vermelho.
   const ruim = /irregular|^n[aã]o apto|^procedente$/i.test((v.conclusao || '').trim())
   return `${tituloFase(ruim ? ic('alerta') : ic('ok'), `Vistoria concluída em ${v.concluida_em}`, v.conclusao,
-      [def.etapas.length && `${def.etapas.length} etapas · ${nd} não confere`, `${nf} foto(s)`, `${v.livres.length} item(ns) livre(s)${nDep ? ` (${nDep} depois)` : ''}`].filter(Boolean).join(' · '),
+      [def.etapas.length && !v.rapida && `${def.etapas.length} etapas · ${nd} não confere`, `${nf} foto(s)`, `${v.livres.length} item(ns) livre(s)${nDep ? ` (${nDep} depois)` : ''}`].filter(Boolean).join(' · '),
       ruim ? 'ruim' : '')}
     <div class="cartao recibo-l"><div><small>Modelo</small>${esc(v.modelo)} v${v.versao}</div><div><small>Início</small>${esc(v.iniciada_em || '—')}</div>
-      <div><small>Conclusão</small>${esc(v.concluida_em || '—')}</div>${pos ? `<div><small>Local</small>${esc(pos)}</div>` : ''}</div>
+      <div><small>Conclusão</small>${esc(v.concluida_em || '—')}</div>${pos ? `<div><small>Local</small>${esc(pos)}</div>` : ''}
+      ${v.rapida ? '<div><small>Modalidade</small>Vistoria rápida</div>' : ''}
+      ${v.lembrete ? `<div><small>Voltar ao local</small>${esc(v.lembrete.data)}${v.lembrete.motivo ? ' · ' + esc(v.lembrete.motivo) : ''}${v.lembrete.status !== 'aberta' ? ' (resolvido)' : ''}</div>` : ''}</div>
     ${assinaturasHtml()}
-    ${def.etapas.length ? `<div class="cartao"><div class="cab-sec">Etapas</div><table class="tab-res"><tbody>${linhas}</tbody></table></div>` : ''}
+    ${def.etapas.length && !v.rapida ? `<div class="cartao"><div class="cab-sec">Etapas</div><table class="tab-res"><tbody>${linhas}</tbody></table></div>` : ''}
     ${v.livres.length ? livresHtml('fim') : ''}`
 }
 function assinaturasHtml() {
@@ -1289,15 +1364,23 @@ function pdfLimitar() {
   PV.x = cw <= vw ? (vw - cw) / 2 : Math.min(0, Math.max(vw - cw, PV.x))
   PV.y = ch <= vh ? (vh - ch) / 2 : Math.min(0, Math.max(vh - ch, PV.y))
 }
+/** Canvas descartado é zerado na hora: o Safari soma a memória de todos os
+ *  canvas da página e, passando do limite, recusa os novos sem aviso. */
+function pdfSoltar(cv) { if (cv) { cv.remove(); cv.width = cv.height = 0 } }
 function pdfAplicar() {
   pdfLimitar()
-  // Durante o gesto a folha vira uma camada própria (rápido); parado, deixa de
-  // ser (pdfNitido) — no iPhone a camada congelava na resolução em que nasceu
-  // e o zoom saía borrado, por mais nítido que fosse o desenho por baixo.
+  // Mexeu: a TELA nítida (ver pdfNitido) é da posição antiga; sai já.
+  if (PV.tela) { pdfSoltar(PV.tela); PV.tela = null }
   PV.palco.style.willChange = 'transform'
   PV.palco.style.transform = `translate(${PV.x}px,${PV.y}px) scale(${PV.z})`
-  const n = $('#pdf-zoom'); if (n) n.textContent = Math.round(PV.z * 100) + '%'
+  pdfRotuloZoom()
   clearTimeout(PV.tNitido); PV.tNitido = setTimeout(pdfNitido, 220)
+}
+/** O zoom na barra; um "!" quando o aparelho recusou o desenho nítido. */
+function pdfRotuloZoom() {
+  const n = $('#pdf-zoom'); if (!n || !PV) return
+  n.textContent = Math.round(PV.z * 100) + '%' + (PV.falha ? ' !' : '')
+  n.title = PV.falha ? 'O aparelho recusou o desenho nítido: ' + PV.falha : 'Ajustar à tela'
 }
 /** Zoom em torno de um ponto da tela (cx, cy relativos à área do PDF). */
 function pdfZoomEm(f, cx, cy) {
@@ -1312,18 +1395,20 @@ function ajustarPdf() { if (!PV) return; PV.z = 1; pdfAplicar() }
 /**
  * Deixa a página nítida no zoom atual, em duas camadas:
  *
- *   FOLHA    a página inteira, com teto de 4096 px no lado maior — é o que
- *            cabe na memória do celular. Numa prancha A1 o teto chega por
- *            volta de 200%; daí em diante ela só seria ampliada, e borrava
- *            (pedido dele, 07/12/2026).
- *   DETALHE  passando do que a folha alcança, só o TRECHO À VISTA (com
- *            folga) é redesenhado por cima, na resolução exata do zoom.
+ *   FOLHA  a página inteira, dentro do palco que o gesto amplia e arrasta,
+ *          com teto de 4096 px no lado maior — o que cabe na memória do
+ *          celular. Serve para o gesto ser leve; ampliada, borra.
+ *   TELA   parado, o trecho que aparece é redesenhado num canvas FORA do
+ *          palco, sem ampliação nenhuma: um pixel do desenho, um pixel da
+ *          tela. Some ao primeiro toque e volta quando o dedo para.
  *
- * A ORDEM importa no tablet: um projeto tem dezenas de milhares de traços, e
- * a folha inteira leva segundos para redesenhar. O trecho à vista vem
- * PRIMEIRO; a folha melhor, depois. E é um redesenho por vez: um gesto no
- * meio cancela o que está em andamento e o próximo parte da posição nova —
- * antes, cada gesto recomeçava pela folha e o trecho nítido não chegava.
+ * Antes o trecho nítido ia DENTRO do palco ampliado; no iPhone o Safari
+ * mostrava o palco ampliado como imagem e o zoom saía borrado mesmo assim
+ * (07/12/2026). Fora do palco, não há ampliação para borrar.
+ *
+ * A ORDEM importa: um projeto tem dezenas de milhares de traços, e a folha
+ * inteira leva segundos. A tela vem PRIMEIRO; a folha melhor, depois. E é um
+ * redesenho por vez: um gesto no meio cancela o que está em andamento.
  */
 let _nitidoEmCurso = null, _nitidoDeNovo = false
 function pdfNitido() {
@@ -1337,62 +1422,60 @@ function pdfNitido() {
 }
 async function _pdfNitido() {
   if (!PV || !PV.view.isConnected) return
-  const meu = PV
-  // A tela do iPhone tem 3 pixels por ponto; o trecho à vista é pequeno e
-  // aguenta. A folha inteira continua presa ao teto.
-  const dpr = Math.min(window.devicePixelRatio || 1, 3)
-  const alvo = PV.z * dpr
+  const meu = PV, { x, y, z } = PV
+  const dprTela = Math.min(window.devicePixelRatio || 1, 3)   // iPhone: 3 pixels por ponto
+  const dpr = Math.min(dprTela, 2)                            // a folha, grande, fica em 2
   const teto = 4096 / Math.max(PV.w, PV.h)
   PV.palco.style.position = 'relative'
 
-  // O Safari soma a memória de todos os canvas da página e, passando do
-  // limite, recusa os novos sem aviso: canvas descartado é zerado na hora.
-  const soltar = cv => { if (cv) { cv.remove(); cv.width = cv.height = 0 } }
-  /** Desenha; false se foi cancelado, se a página mudou ou se já há gesto novo. */
+  /** Desenha; false se foi cancelado, falhou, a página mudou ou já há gesto novo. */
   const desenhar = async (cv, escala, transform) => {
     const ctx = cv.getContext('2d')
-    if (!ctx) { soltar(cv); return false }
+    if (!ctx) { meu.falha = 'sem memória para o canvas'; pdfRotuloZoom(); pdfSoltar(cv); return false }
     const t = meu.page.render({ canvasContext: ctx, viewport: meu.page.getViewport({ scale: meu.esc * escala }), transform })
     meu.tarefa = t
-    try { await t.promise } catch { soltar(cv); return false }
+    try { await t.promise } catch (e) {
+      if (e?.name !== 'RenderingCancelledException') { meu.falha = String(e?.message || e).slice(0, 80); pdfRotuloZoom() }
+      pdfSoltar(cv); return false
+    }
     if (PV === meu && meu.palco.isConnected && !_nitidoDeNovo) return true
-    soltar(cv); return false
+    pdfSoltar(cv); return false
   }
   const folhaNova = async q => {
     const cv = document.createElement('canvas')
     cv.width = Math.round(meu.w * q); cv.height = Math.round(meu.h * q)
     cv.style.width = meu.w + 'px'; cv.style.height = meu.h + 'px'; cv.style.display = 'block'
     if (!(await desenhar(cv, q))) return false
-    soltar(meu.folha); meu.palco.querySelector('.pdf-carregando')?.remove()
+    pdfSoltar(meu.folha); meu.palco.querySelector('.pdf-carregando')?.remove()
     meu.palco.prepend(cv); meu.folha = cv; meu.q = q
     return true
   }
 
   // 1. Abrindo: a folha antes de tudo.
-  if (!PV.folha && !(await folhaNova(Math.min(alvo, teto)))) return
+  if (!PV.folha && !(await folhaNova(Math.min(z * dpr, teto)))) return
 
-  // 2. O TRECHO À VISTA, quando a folha não alcança o zoom.
-  if (alvo > PV.q * 1.05) {
-    const v = PV.view, folga = 0.15
-    const vw = v.clientWidth / PV.z, vh = v.clientHeight / PV.z
-    const esq = Math.max(0, -PV.x / PV.z - vw * folga), topo = Math.max(0, -PV.y / PV.z - vh * folga)
-    const dir = Math.min(PV.w, -PV.x / PV.z + vw * (1 + folga)), base = Math.min(PV.h, -PV.y / PV.z + vh * (1 + folga))
-    if (dir > esq && base > topo) {
+  // 2. A TELA: o pedaço da folha que aparece, em pixels da tela.
+  if (z > 1.05) {
+    const v = PV.view, vw = v.clientWidth, vh = v.clientHeight
+    const esq = Math.max(0, x), topo = Math.max(0, y)
+    const dir = Math.min(vw, x + PV.w * z), base = Math.min(vh, y + PV.h * z)
+    if (dir - esq > 1 && base - topo > 1) {
       const cv = document.createElement('canvas')
-      cv.width = Math.round((dir - esq) * alvo); cv.height = Math.round((base - topo) * alvo)
-      Object.assign(cv.style, { position: 'absolute', left: esq + 'px', top: topo + 'px', width: (dir - esq) + 'px', height: (base - topo) + 'px' })
-      if (!(await desenhar(cv, alvo, [1, 0, 0, 1, -esq * alvo, -topo * alvo]))) return
-      soltar(PV.detalhe); PV.palco.appendChild(cv); PV.detalhe = cv
+      cv.className = 'pdf-tela'
+      cv.width = Math.round((dir - esq) * dprTela); cv.height = Math.round((base - topo) * dprTela)
+      Object.assign(cv.style, { left: esq + 'px', top: topo + 'px', width: (dir - esq) + 'px', height: (base - topo) + 'px' })
+      const e = z * dprTela
+      if (!(await desenhar(cv, e, [1, 0, 0, 1, (x - esq) * dprTela, (y - topo) * dprTela]))) return
+      if (PV.x !== x || PV.y !== y || PV.z !== z) { pdfSoltar(cv); return }
+      pdfSoltar(PV.tela); PV.view.appendChild(cv); PV.tela = cv
+      if (PV.falha) { PV.falha = null; pdfRotuloZoom() }
     }
   }
 
-  // 3. A folha na resolução que este zoom pede (para arrastar sem borrão,
-  // ou menor, ao afastar, para soltar memória). Por último: é a mais lenta.
-  const q = Math.min(alvo, teto)
-  if (Math.abs(q - PV.q) >= 0.25 * dpr) {
-    if (!(await folhaNova(q))) return
-  }
-  if (alvo <= PV.q * 1.05) { soltar(PV.detalhe); PV.detalhe = null }
+  // 3. A folha na resolução deste zoom (para o arrasto não borrar tanto, ou
+  // menor, ao afastar, para soltar memória). Por último: é a mais lenta.
+  const q = Math.min(z * dpr, teto)
+  if (Math.abs(q - PV.q) >= 0.25 * dpr) await folhaNova(q)
 }
 function pdfGestos(view) {
   const toques = new Map()

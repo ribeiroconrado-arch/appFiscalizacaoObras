@@ -409,6 +409,7 @@ textarea.in{padding-right:40px}
 .pdf-view:active{cursor:grabbing}
 .pdf-palco{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform;background:#fff;box-shadow:0 2px 12px rgba(0,0,0,.35)}
 .pdf-palco canvas{display:block}
+.pdf-view canvas.pdf-tela{position:absolute;margin:0;box-shadow:none;background:#fff;pointer-events:none;z-index:1}
 .pdf-palco .pdf-carregando{color:var(--tx2);padding:30px 20px}
 .ver-foto img{max-width:100%;max-height:calc(100vh - 32px);width:auto;height:auto;object-fit:contain}
 #pdfw:fullscreen{width:100%;height:100%;inset:0;border-radius:0;border:0;background:var(--sur)}
@@ -506,3 +507,17 @@ body.embutida .nvf{border:0;box-shadow:none;border-radius:0;max-width:none;min-h
 .pf-tam button{border:0;background:none;border-radius:7px;width:30px;height:28px;font-weight:700;color:var(--tx2,var(--tx))}
 .pf-tam button.at{background:var(--gd);color:#fff}
 @media (max-width:420px){.pf-esp{flex-basis:100%;height:0}.pf-pe .btn[data-a=cancelar],.pf-pe .btn[data-a=usar]{flex:1;justify-content:center}}
+
+/* ── Vistoria rápida e lembrete de voltar (07/12/2026) ── */
+.rapida-op{flex-direction:row !important;align-items:flex-start;gap:10px;cursor:pointer}
+.rapida-op input{width:18px;height:18px;margin-top:2px;accent-color:var(--gd);flex:none}
+.rapida-op b{display:block;font-size:13.5px}
+.rapida-op small{display:block;font-size:12.5px;color:var(--tx2);margin-top:2px}
+.rapida-op.on{border-color:var(--gd)}
+.lem-ops{align-items:center}
+.lem-data{width:auto;min-height:38px;flex:0 1 150px}
+.lem-data.on{border-color:var(--gd);background:var(--gl)}
+.lem-dica{display:flex;gap:6px;align-items:flex-start;font-size:12px;color:var(--tx3)}
+.lem-dica .i{width:14px;height:14px;flex:none;margin-top:1px}
+/* Concluída, o rodapé tem quatro botões: no celular, dois por linha. */
+@media (max-width:520px){.rodape .bts{flex-wrap:wrap}.rodape .bts .btn{flex:1 1 40%}}
