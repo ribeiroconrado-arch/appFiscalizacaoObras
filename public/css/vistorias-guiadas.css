@@ -521,3 +521,19 @@ body.embutida .nvf{border:0;box-shadow:none;border-radius:0;max-width:none;min-h
 .lem-dica .i{width:14px;height:14px;flex:none;margin-top:1px}
 /* Concluída, o rodapé tem quatro botões: no celular, dois por linha. */
 @media (max-width:520px){.rodape .bts{flex-wrap:wrap}.rodape .bts .btn{flex:1 1 40%}}
+
+/* ── Dados do imóvel ligado (07/12/2026) ── */
+.vinc-imovel{align-items:flex-start;padding:8px 6px 8px 10px}
+.vinc-imovel .vinc-t{margin-top:2px}
+.vinc-dados{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.vinc-dados>b{font-size:13.5px;overflow-wrap:anywhere}
+.vinc-lin{display:flex;flex-wrap:wrap;gap:2px 14px;font-size:12.5px}
+.vinc-lin span{min-width:0;overflow-wrap:anywhere}
+.vinc-lin small{display:block;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--tx3)}
+
+/* Foto em tela cheia passando para o lado (07/12/2026), como os anexos dos documentos. */
+.ver-foto{touch-action:pan-y}
+.ver-foto button.vf-nav{top:50%;transform:translateY(-50%);width:46px;height:46px;background:rgba(255,255,255,.18)}
+.ver-foto button.vf-ant{left:12px;right:auto}
+.ver-foto button.vf-prox{right:12px}
+.ver-foto .vf-cont{position:absolute;bottom:max(16px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);color:#fff;font-size:13px;font-weight:600;background:rgba(0,0,0,.45);padding:4px 12px;border-radius:999px}

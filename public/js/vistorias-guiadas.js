@@ -123,14 +123,37 @@ async function escolherVinculo(ctx, k) {
   const b = BV[ctx], r = b.res[k]; if (!r) return
   b.q = ''; b.res = []
   if (ctx === 'nv') {
-    if (!NV.vinculos.some(x => x.tipo === b.tipo && x.id === r.id)) NV.vinculos.push({ tipo: b.tipo, id: r.id, rotulo: r.rotulo })
+    if (!NV.vinculos.some(x => x.tipo === b.tipo && x.id === r.id)) {
+      const l = { tipo: b.tipo, id: r.id, rotulo: r.rotulo }
+      NV.vinculos.push(l)
+      if (b.tipo === 'imovel') {
+        try { l.dados = (await api('GET', `/vinculos/rotulo?tipo=imovel&id=${r.id}`)).dados; localDoImovel(l.dados) } catch { /* fica só o rótulo */ }
+      }
+    }
     renderNova()
   } else {
     try { R.v.vinculos.push(await api('POST', `/${R.v.id}/vinculos`, { tipo: b.tipo, id: r.id })); renderFicha(); renderCab() }
     catch (e) { toast(e.message, true) }
   }
 }
-const vinculoChip = (l, rem) => `<div class="vinc"><span class="vinc-t">${TIPOS[l.tipo]}</span><span class="vinc-r">${esc(l.rotulo)}</span>${rem ? `<button class="ib" title="Desligar" onclick="${rem}">${ic('x')}</button>` : ''}</div>`
+const vinculoChip = (l, rem) => `<div class="vinc ${l.dados ? 'vinc-imovel' : ''}"><span class="vinc-t">${TIPOS[l.tipo]}</span>${l.dados ? imovelDadosHtml(l.dados) : `<span class="vinc-r">${esc(l.rotulo)}</span>`}${rem ? `<button class="ib" title="Desligar" onclick="${rem}">${ic('x')}</button>` : ''}</div>`
+/**
+ * OS DADOS DO IMÓVEL ligado (07/12/2026): endereço, inscrição, quadra e lote,
+ * bairro e proprietário — lidos na hora do cadastro (dadosImovel no servidor).
+ * O proprietário só vem para quem pode vê-lo.
+ */
+function imovelDadosHtml(d) {
+  const qdlt = [d.quadra && 'Qd. ' + d.quadra, d.lote && 'Lt. ' + d.lote].filter(Boolean).join(' · ')
+  return `<div class="vinc-dados">
+    <b>${esc(d.endereco || 'Endereço não cadastrado')}</b>
+    <div class="vinc-lin">${d.inscricao ? `<span><small>Inscrição</small>${esc(d.inscricao)}</span>` : ''}${qdlt ? `<span><small>Quadra e lote</small>${esc(qdlt)}</span>` : ''}${d.bairro ? `<span><small>Bairro</small>${esc(d.bairro)}</span>` : ''}</div>
+    ${d.proprietario ? `<div class="vinc-lin"><span><small>Proprietário</small>${esc(d.proprietario)}${d.outros ? ` e mais ${d.outros}` : ''}</span></div>` : ''}</div>`
+}
+/** O local da vistoria nova vem do endereço do imóvel, se ainda estiver vazio. */
+function localDoImovel(d) {
+  if (!NV || NV.local.trim() || !d?.endereco) return
+  NV.local = d.endereco + (d.bairro ? ' — ' + d.bairro : '')
+}
 
 // ══════════════ abas ══════════════
 function irAba(a) {
@@ -777,7 +800,7 @@ function lembreteHtml() {
 
 // ── etapa ──
 function fotosHtml(lista, apagavel) {
-  return lista.map(f => `<div class="foto"><img src="${f.url}" alt="" loading="lazy" onclick="verFoto('${f.url}')">
+  return lista.map(f => `<div class="foto"><img src="${f.url}" alt="" loading="lazy" onclick="verFoto(${f.id},'${lista.map(x => x.id).join(',')}')">
     ${apagavel(f) && removivel(f) ? `<button title="Remover" onclick="apagarFoto(${f.id})">${ic('x')}</button>` : ''}</div>`).join('')
 }
 function etapaHtmlRun(et) {
@@ -914,10 +937,42 @@ $('#cam').addEventListener('change', async ev => {
 async function apagarFoto(id) {
   try { await api('DELETE', '/arquivos/' + id); R.v.arquivos = R.v.arquivos.filter(a => a.id !== id); renderCorpo(); renderRodape(); renderTrilho() } catch (e) { toast(e.message, true) }
 }
-function verFoto(url) {
+/**
+ * A FOTO EM TELA CHEIA. Passa para o lado como os anexos dos documentos
+ * (07/12/2026): setas, "2 de 5", o dedo deslizando e as setas do teclado,
+ * dentro das fotos do MESMO quadro (a etapa, o item livre). Toque fora fecha.
+ * @param {number} id a foto tocada @param {string} ids as fotos do quadro, "1,2,3"
+ */
+function verFoto(id, ids) {
+  const lista = String(ids || id).split(',').map(Number).map(n => R.v.arquivos.find(a => a.id === n)).filter(Boolean)
+  if (!lista.length) return
+  let i = Math.max(0, lista.findIndex(a => a.id === id))
+  const multi = lista.length > 1
   const d = document.createElement('div'); d.className = 'ver-foto'
-  d.innerHTML = `<img src="${url}" alt=""><button title="Fechar">${ic('x')}</button>`
-  d.onclick = () => d.remove(); document.body.appendChild(d)
+  d.innerHTML = `<img alt=""><button class="vf-x" title="Fechar">${ic('x')}</button>`
+    + (multi ? `<button class="vf-nav vf-ant" title="Anterior">${ic('esq')}</button><button class="vf-nav vf-prox" title="Próxima">${ic('dir')}</button><div class="vf-cont"></div>` : '')
+  const img = d.querySelector('img')
+  const mostrar = () => { img.src = lista[i].url; if (multi) d.querySelector('.vf-cont').textContent = `${i + 1} de ${lista.length}` }
+  const ir = k => { if (multi) { i = (i + k + lista.length) % lista.length; mostrar() } }
+  const tecla = e => { if (e.key === 'ArrowLeft') ir(-1); else if (e.key === 'ArrowRight') ir(1); else if (e.key === 'Escape') fechar() }
+  const fechar = () => { d.remove(); document.removeEventListener('keydown', tecla) }
+  // O dedo: deslizou mais de 50 px na horizontal, passa; senão é toque.
+  let x0 = null, y0 = 0, deslizou = false
+  d.addEventListener('touchstart', e => { if (e.touches.length === 1) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY } else x0 = null }, { passive: true })
+  d.addEventListener('touchend', e => {
+    if (x0 == null) return
+    const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0
+    x0 = null
+    if (multi && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) { deslizou = true; ir(dx < 0 ? 1 : -1) }
+  })
+  d.onclick = e => {
+    if (deslizou) { deslizou = false; return }
+    const n = e.target.closest('.vf-nav')
+    if (n) { ir(n.classList.contains('vf-ant') ? -1 : 1); return }
+    fechar()
+  }
+  document.addEventListener('keydown', tecla)
+  mostrar(); document.body.appendChild(d)
 }
 /**
  * PROTEGER A FOTO antes de enviar (07/12/2026) — o mesmo borrão dos anexos da
@@ -1574,7 +1629,7 @@ async function abrirPeloEndereco() {
     NV.sinalizacao = +p.get('sinalizacao') || null
     for (const tipo of Object.keys(TIPOS)) {
       const id = +p.get(tipo); if (!id) continue
-      try { const r = await api('GET', `/vinculos/rotulo?tipo=${tipo}&id=${id}`); NV.vinculos.push({ tipo, id, rotulo: r.rotulo }) }
+      try { const r = await api('GET', `/vinculos/rotulo?tipo=${tipo}&id=${id}`); NV.vinculos.push({ tipo, id, rotulo: r.rotulo, dados: r.dados }); if (r.dados) localDoImovel(r.dados) }
       catch (e) { toast(e.message, true) }
     }
     return irAba('nova')

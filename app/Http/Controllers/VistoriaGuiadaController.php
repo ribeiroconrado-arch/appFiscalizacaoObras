@@ -649,7 +649,8 @@ class VistoriaGuiadaController extends Controller
     public function rotuloRota(Request $request): JsonResponse
     {
         $d = $request->validate(['tipo' => ['required', Rule::in(array_keys(VgVinculo::TIPOS))], 'id' => ['required', 'integer']]);
-        return response()->json(['tipo' => $d['tipo'], 'id' => (int) $d['id'], 'rotulo' => $this->rotuloVinculo($d['tipo'], (int) $d['id'])]);
+        return response()->json(['tipo' => $d['tipo'], 'id' => (int) $d['id'], 'rotulo' => $this->rotuloVinculo($d['tipo'], (int) $d['id'])]
+            + ($d['tipo'] === 'imovel' ? ['dados' => $this->dadosImovel((int) $d['id'], $request->user())] : []));
     }
 
     public function ligar(Request $request, VgVistoria $vistoria): JsonResponse
@@ -661,7 +662,7 @@ class VistoriaGuiadaController extends Controller
             'tipo' => $d['tipo'], 'ref_id' => $d['id'], 'rotulo' => $this->rotuloVinculo($d['tipo'], $d['id']),
             'depois' => $vistoria->concluida(), 'user_id' => $request->user()->id,
         ]);
-        return response()->json($this->vinculoJson($l), 201);
+        return response()->json($this->vinculoJson($l, $request->user()), 201);
     }
 
     public function desligar(Request $request, VgVinculo $vinculo): JsonResponse
@@ -976,9 +977,42 @@ class VistoriaGuiadaController extends Controller
         ];
     }
 
-    private function vinculoJson(VgVinculo $l): array
+    private function vinculoJson(VgVinculo $l, ?User $eu = null): array
     {
-        return ['id' => $l->id, 'tipo' => $l->tipo, 'ref_id' => $l->ref_id, 'rotulo' => $l->rotulo, 'depois' => $l->depois];
+        return ['id' => $l->id, 'tipo' => $l->tipo, 'ref_id' => $l->ref_id, 'rotulo' => $l->rotulo, 'depois' => $l->depois]
+            + ($l->tipo === 'imovel' && $eu ? ['dados' => $this->dadosImovel($l->ref_id, $eu)] : []);
+    }
+
+    /**
+     * OS DADOS DO IMÓVEL na vistoria (07/12/2026, pedido dele: "ao escolher
+     * vistoria no imóvel, os dados já têm que vir"): inscrição, quadra e lote,
+     * bairro, o endereço gravado no lote (EnderecosGravados::doLote, com o tipo
+     * da rua completado) e o proprietário do cadastro municipal — este só para
+     * quem pode vê-lo (ProprietariosVisiveis; externo não vê).
+     *
+     * Lido na hora, e não copiado no vínculo: o cadastro muda na carga mensal.
+     *
+     * @return array<string,mixed>|null
+     */
+    private function dadosImovel(int $id, ?User $u): ?array
+    {
+        $l = Lote::find($id);
+        if (! $l) { return null; }
+        $end = app(\App\Cadastro\EnderecosGravados::class)->doLote($l);
+        $rua = trim(($end['logradouro'] ?? '') . ($end['numero_predial'] ? ', ' . $end['numero_predial'] : ''), ' ,');
+        try {
+            $donos = \App\Cadastro\ProprietariosVisiveis::para($u, app(\App\Cadastro\FonteDoCadastro::class)->proprietarios($l));
+        } catch (\Throwable) {
+            $donos = null;   // cadastro fora do ar: a vistoria abre do mesmo jeito
+        }
+        return [
+            'inscricao' => $l->inscricao_imobiliaria,
+            'quadra' => $l->quadra, 'lote' => $l->numero_lote,
+            'bairro' => $l->bairroOficial(),
+            'endereco' => $rua ?: null,
+            'proprietario' => $donos ? ($donos[0]['nome'] ?? null) : null,
+            'outros' => $donos ? max(0, count($donos) - 1) : 0,
+        ];
     }
 
     private function fiscaisJson(VgVistoria $v, ?User $eu): array
@@ -1006,7 +1040,7 @@ class VistoriaGuiadaController extends Controller
             'iniciada_em' => \App\Models\Vg\VgVistoria::local($v->iniciada_em, 'd/m/Y H:i'), 'concluida_em' => \App\Models\Vg\VgVistoria::local($v->concluida_em, 'd/m/Y H:i'),
             'autor' => $v->autor?->name,
             'relacionado' => $v->relacionado($eu),
-            'vinculos' => $v->vinculos->map(fn ($l) => $this->vinculoJson($l))->values(),
+            'vinculos' => $v->vinculos->map(fn ($l) => $this->vinculoJson($l, $eu))->values(),
             'fiscais' => $this->fiscaisJson($v, $eu),
             'arquivos' => $v->arquivos->map(fn ($a) => $this->arquivoJson($a, $eu))->values(),
             'livres' => $v->livres->map(fn ($l) => $this->livreJson($l, $eu))->values(),
