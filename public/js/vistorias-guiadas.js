@@ -90,10 +90,38 @@ function buscaVinculoHtml(ctx) {
   return `<div class="bv">
     <div class="bv-linha">
       <select class="in" aria-label="Tipo de vínculo" onchange="BV['${ctx}'].tipo=this.value;BV['${ctx}'].res=[];refazerBusca('${ctx}')">
-        ${Object.entries(TIPOS).map(([k, t]) => `<option value="${k}" ${b.tipo === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
+        ${ordemTipos(b).map(([k, t]) => `<option value="${k}" ${b.tipo === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
       <input class="in" id="bv-q-${ctx}" placeholder="${dica}" value="${esc(b.q)}" oninput="digitarBusca('${ctx}',this.value)" autocomplete="off">
     </div>
     <div class="bv-res" id="bv-res-${ctx}">${resultadosHtml(ctx)}</div></div>`
+}
+// Com um imóvel já ligado, outro imóvel é raro: vai para o fim da lista.
+function ordemTipos(b) {
+  const l = Object.entries(TIPOS)
+  if (!b.imovelPorUltimo) return l
+  const i = l.findIndex(([k]) => k === 'imovel')
+  return [...l.slice(0, i), ...l.slice(i + 1), ['imovel', 'Outro imóvel']]
+}
+// Sem imóvel ligado, a busca fica aberta como sempre. Com imóvel, fica recolhida
+// num botão (o comum agora é pessoa, protocolo ou denúncia), a não ser que o
+// modelo exija um vínculo que ainda falta: aí abre já nesse tipo.
+function campoVinculoHtml(ctx, vinculos, exige) {
+  const b = BV[ctx] || (BV[ctx] = { tipo: 'imovel', q: '', res: [] })
+  b.imovelPorUltimo = vinculos.some(l => l.tipo === 'imovel')
+  if (!b.imovelPorUltimo) {
+    if (b.aberto) { b.aberto = false; b.tipo = 'imovel'; b.q = ''; b.res = [] } // o imóvel foi desligado: volta a pedir imóvel
+    return buscaVinculoHtml(ctx)
+  }
+  const falta = (exige || []).filter(t => !vinculos.some(l => l.tipo === t))
+  if (falta.length && !b.aberto) { b.aberto = true; b.tipo = falta[0] }
+  if (b.aberto) return buscaVinculoHtml(ctx)
+  return `<button type="button" class="bv-abrir" onclick="abrirBuscaVinculo('${ctx}')">${ic('mais')}Ligar pessoa, protocolo ou denúncia</button>`
+}
+function abrirBuscaVinculo(ctx) {
+  const b = BV[ctx]; b.aberto = true
+  if (b.tipo === 'imovel') b.tipo = 'pessoa'
+  ctx === 'nv' ? renderNova() : renderFicha()
+  $('#bv-q-' + ctx)?.focus()
 }
 function resultadosHtml(ctx) {
   const b = BV[ctx]
@@ -121,7 +149,7 @@ function digitarBusca(ctx, q) {
 }
 async function escolherVinculo(ctx, k) {
   const b = BV[ctx], r = b.res[k]; if (!r) return
-  b.q = ''; b.res = []
+  b.q = ''; b.res = []; b.aberto = false
   if (ctx === 'nv') {
     if (!NV.vinculos.some(x => x.tipo === b.tipo && x.id === r.id)) {
       const l = { tipo: b.tipo, id: r.id, rotulo: r.rotulo }
@@ -231,7 +259,7 @@ function renderNova() {
 
       <div class="nvf-sec">Imóvel e vínculos${exige.length ? '' : ' <small>opcional</small>'}</div>
       ${NV.vinculos.map((l, k) => vinculoChip(l, `NV.vinculos.splice(${k},1);renderNova()`)).join('')}
-      ${buscaVinculoHtml('nv')}
+      ${campoVinculoHtml('nv', NV.vinculos, exige)}
 
       <div class="nvf-sec">Local e descrição</div>
       <div class="fld"><label for="nv-local">Local${NV.vinculos.length ? ' (opcional)' : ' *'}</label><input id="nv-local" maxlength="255" placeholder="Rua, número, ponto de referência" value="${esc(NV.local)}" oninput="NV.local=this.value;atualizarCriar()"></div>
@@ -1282,6 +1310,7 @@ async function assinar() {
 function abrirFicha() {
   let f = $('#ficha')
   if (!f) { f = document.createElement('div'); f.id = 'ficha'; f.className = 'ficha-fundo'; f.onclick = ev => { if (ev.target === f) fecharFicha() }; document.body.appendChild(f) }
+  delete BV.ficha // cada vez que a ficha abre, a busca de vínculo começa recolhida
   carregarAgentes().then(renderFicha); renderFicha()
 }
 function fecharFicha() { $('#ficha')?.remove(); if (R) renderExec() }
@@ -1304,7 +1333,7 @@ function renderFicha() {
       <section><h3>Ligada a</h3>
         ${v.vinculos.length ? v.vinculos.map(l => vinculoChip(l, ed && (!concl || l.depois) ? `desligar(${l.id})` : '')).join('') : '<p class="nada">Nenhum vínculo.</p>'}
         ${(def.vinculos || []).filter(t => !v.vinculos.some(l => l.tipo === t)).map(t => `<div class="falta-lista">${ic('alerta')}O modelo exige: ${TIPOS[t].toLowerCase()}</div>`).join('')}
-        ${ed ? buscaVinculoHtml('ficha') : ''}</section>
+        ${ed ? campoVinculoHtml('ficha', v.vinculos, def.vinculos) : ''}</section>
       <section><h3>Local</h3>
         ${ed && !concl ? `<input class="in" maxlength="255" value="${esc(v.local || '')}" placeholder="Rua, número, ponto de referência" onchange="salvarCampo('local',this.value)">` : `<p>${esc(v.local || '—')}</p>`}</section>
       <section><h3>Descrição</h3>

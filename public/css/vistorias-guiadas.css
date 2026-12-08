@@ -267,6 +267,9 @@ textarea.in{resize:vertical;min-height:56px}
 .bv-res button:hover{border-color:var(--f-foco)}
 .bv-res button svg.i{width:15px;height:15px;flex:none;margin-top:2px;color:var(--gd)}
 .bv-nada{font-size:12.5px;color:var(--tx3);padding:4px 2px}
+.bv-abrir{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;border:1px dashed var(--bord);background:none;border-radius:9px;padding:8px 12px;font-size:13px;font-weight:600;color:var(--gd);cursor:pointer;min-height:40px}
+.bv-abrir:hover,.bv-abrir:focus-visible{border-color:var(--f-foco);border-style:solid}
+.bv-abrir svg.i{width:15px;height:15px}
 .vinc{display:flex;align-items:center;gap:8px;border:1px solid var(--bord);background:var(--blt);border-radius:10px;padding:5px 6px 5px 10px;min-width:0}
 .vinc-t{font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--gd);flex:none}
 .vinc-r{flex:1;min-width:0;font-size:13px;overflow-wrap:anywhere}
