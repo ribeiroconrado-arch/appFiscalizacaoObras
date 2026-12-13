@@ -13,7 +13,6 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Str;
 
 /**
  * Uma vistoria guiada — desde 26/11/2026, A vistoria do sistema.
@@ -175,29 +174,14 @@ class VgVistoria extends Model
      * Os modelos escrevem a conclusão como querem ("Regular", "Apto ao
      * habite-se", "Procedente"…), e o resto do sistema precisa de uma das
      * situações de sempre: a cor no histórico, o status do imóvel, o "Regular"
-     * que libera o ato cadastral. A leitura é pelas palavras:
-     *
-     *   irregular    "irregular", "não apto", "procedente" (a denúncia
-     *                confirmou o problema);
-     *   acompanhar   "com ressalvas", "em acompanhamento";
-     *   nao_localiz. "não localizado";
-     *   regular      "regular", "apto…", "improcedente", "não constatado";
-     *   em_andamento enquanto não concluída;
-     *   acompanhar   qualquer outra conclusão — na dúvida, não se diz regular.
+     * que libera o ato cadastral. A leitura das palavras está em VgResultado.
      */
     public function situacao(): string
     {
         // Criada e ainda não iniciada no local: é DEMANDA do fiscal (06/12/2026).
         if ($this->estado === 'pendente') { return 'pendente'; }
         if (! $this->concluida()) { return 'em_andamento'; }
-        $c = Str::of((string) $this->conclusao)->ascii()->lower()->squish()->value();
-        return match (true) {
-            str_contains($c, 'ressalva') || str_contains($c, 'acompanhamento') => 'em_acompanhamento',
-            str_contains($c, 'nao localizado') => 'nao_localizado',
-            str_contains($c, 'irregular') || str_starts_with($c, 'nao apto') || $c === 'procedente' => 'irregular',
-            $c === 'regular' || str_starts_with($c, 'apto') || $c === 'improcedente' || $c === 'nao constatado' => 'regular',
-            default => 'em_acompanhamento',
-        };
+        return VgResultado::situacao($this->conclusao);
     }
 
     public const SITUACOES = [
@@ -206,6 +190,12 @@ class VgVistoria extends Model
         'em_andamento' => ['Em andamento', 'bd-pe'],
         'pendente' => ['A fazer', 'bd-in'],
     ];
+
+    /** Os resultados que esta vistoria pode ter (do modelo + os do módulo). */
+    public function resultados(): array
+    {
+        return VgResultado::opcoes($this->modulo ?? 'obras', $this->versao?->definicao['conclusoes'] ?? []);
+    }
 
     /** [texto, classe] para a etiqueta — o texto é a conclusão escrita no modelo. */
     public function situacaoBadge(): array

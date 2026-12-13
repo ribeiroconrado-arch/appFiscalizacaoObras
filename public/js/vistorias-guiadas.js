@@ -37,7 +37,7 @@ async function api(metodo, url, corpo) {
   if (!r.ok) {
     const lista = d?.errors ? Object.values(d.errors).flat() : []
     const e = new Error(lista.length ? lista.join(' ') : (d?.message || 'Falha de comunicação (' + r.status + ').'))
-    e.lista = lista
+    e.lista = lista; e.status = r.status
     throw e
   }
   return d
@@ -203,12 +203,12 @@ async function carregarVistorias() {
   const novaBt = EU.edita ? `<button class="btn pri" onclick="irAba('nova')">${ic('mais')}Nova vistoria</button>` : ''
   alvo.innerHTML = `<div class="lista-cab"><h1>Vistorias</h1>${novaBt}</div>` + (VG.vistorias.length
     ? `<div class="vist-grade">${VG.vistorias.map(v => `<button class="vist-card" onclick="abrirVistoria(${v.id})">
-        <span class="linha"><span class="chip ${v.estado === 'concluida' ? 'vd' : v.estado === 'em_andamento' ? 'am' : 'lar'}">${{ pendente: 'A fazer', em_andamento: 'Em andamento', concluida: 'Concluída' }[v.estado]}</span>
+        <span class="linha"><span class="chip ${v.estado === 'concluida' ? 'vd' : v.estado === 'em_andamento' ? 'am' : 'lar'}">${{ pendente: 'A fazer', em_andamento: 'Em andamento', concluida: 'Concluída' }[v.estado]}</span>${v.conclusao ? `<span class="chip ${{ regular: 'vd', irregular: 'vm' }[v.situacao] || 'am'}">${esc(v.conclusao)}</span>` : ''}
           <span class="chip">${esc(v.modelo)} v${v.versao}</span><span class="chip">${MODULOS[v.modulo] || v.modulo}</span>${v.anexos ? `<span class="chip az">${ic('doc')}${v.anexos}</span>` : ''}${v.minha ? '<span class="chip vd">sua</span>' : ''}</span>
         <code class="num">${esc(v.numero)}</code>
         <b>${esc(nomeV(v))}</b>
         ${v.vinculos.length > (v.local ? 0 : 1) ? `<small>${esc(v.vinculos.slice(v.local ? 0 : 1).map(l => l.rotulo).join(' · '))}</small>` : ''}
-        <small>${esc(v.fiscais.join(', ') || '—')} · criada em ${esc(v.criada_em)}${v.conclusao ? ' · ' + esc(v.conclusao) : ''}</small></button>`).join('')}</div>`
+        <small>${esc(v.fiscais.join(', ') || '—')} · criada em ${esc(v.criada_em)}</small></button>`).join('')}</div>`
     : `<div class="vazio">Nenhuma vistoria ainda.${EU.edita ? ' Crie a primeira em <b>Nova vistoria</b>.' : ''}</div>`)
 }
 
@@ -248,7 +248,7 @@ function renderNova() {
         <div class="nvf-l1"><b>Nova vistoria</b><span class="nvf-num"><small>Nº</small><code>Sem número</code></span><span class="nvf-novo">Novo</span></div>
         <div class="nvf-meta"><span><small>Registro</small> agora</span><span><small>Agente</small> ${esc(EU.nome)}</span></div>
       </div>
-      ${EMB ? `<button class="ib nvf-x" title="Fechar" onclick="avisarMapa('fechar')">${ic('x')}</button>` : ''}
+      ${EMB ? `<button class="ib nvf-x" title="Fechar" onclick="cancelarNova()">${ic('x')}</button>` : ''}
     </header>
     <div class="nvf-corpo">
       ${NV.sinalizacao ? `<div class="instr">${ic('info')}<span>Esta vistoria nasce de uma <b>sinalização</b>: ao concluir, ela fica resolvida.</span></div>` : ''}
@@ -279,7 +279,7 @@ function renderNova() {
     <footer class="nvf-pe">
       <span class="falta-lista" id="nv-falta"></span>
       <div class="nvf-pe-bts">
-        ${EMB ? `<button class="btn" onclick="avisarMapa('fechar')">Cancelar</button>` : ''}
+        ${EMB ? `<button class="btn" onclick="cancelarNova()">Cancelar</button>` : ''}
         <button class="btn pri nvf-criar" id="nv-criar" onclick="criarVistoria()">Criar vistoria</button>
       </div>
     </footer>
@@ -304,6 +304,24 @@ function modeloSugerido(usaveis) {
 function novaVazia() {
   return { modelo: null, modulo: window.VG_MODULO || 'obras', local: '', descricao: '', vinculos: [], fiscais: [], anexos: {}, extras: [], sinalizacao: null }
 }
+// O rascunho da vistoria nova: os campos a cada mudança; os PDFs (pesados) só
+// quando a lista deles muda. Volta se a página recarregar no mesmo endereço.
+const chaveNova = () => 'nova:' + NV.modulo
+let arqsNova = ''
+function guardarNova() {
+  const { anexos, extras, faltam, exige, ...campos } = NV
+  RascunhoVistoria.guardar(EU.id, chaveNova(), { origem: location.search, campos })
+  const marca = JSON.stringify([...Object.entries(anexos).map(([k, f]) => k + f.name + f.size), ...extras.map(f => f.name + f.size)])
+  if (marca !== arqsNova) { arqsNova = marca; RascunhoVistoria.guardar(EU.id, chaveNova() + ':pdf', { anexos, extras }) }
+}
+async function restaurarNova() {
+  const t = await RascunhoVistoria.ler(EU.id, chaveNova())
+  if (!t || t.origem !== location.search) return false
+  Object.assign(NV, t.campos, await RascunhoVistoria.ler(EU.id, chaveNova() + ':pdf') || {})
+  return true
+}
+function apagarNova() { clearTimeout(tTela); const k = chaveNova(); RascunhoVistoria.apagar(EU.id, k); RascunhoVistoria.apagar(EU.id, k + ':pdf'); arqsNova = '' }
+function cancelarNova() { apagarNova(); NV = null; avisarMapa('fechar') }
 function atualizarCriar() {
   const f = [...(NV.faltam || [])]
   for (const t of NV.exige || []) if (!NV.vinculos.some(l => l.tipo === t)) f.unshift(TIPOS[t].toLowerCase())
@@ -333,7 +351,7 @@ async function criarVistoria() {
   const fim = cobrir('Enviando os anexos…')
   try {
     const d = await api('POST', '/', fd)
-    NV = null; toast(d.message)
+    apagarNova(); NV = null; toast(d.message)
     avisarMapa('mudou')
     if (!EMB) irAba('vistorias')
     abrirVistoria(d.id)
@@ -352,6 +370,7 @@ function resumoModelo(m) {
   return [m.versao ? 'v' + m.versao : 'sem versão', n ? `${n} etapa${n > 1 ? 's' : ''}` : 'só itens livres'].join(' · ')
 }
 function renderMontador() {
+  if (VG.vendoPareceres) { renderPareceres(); return }
   const lista = $('#lista-modelos')
   $('#mod-titulo').textContent = 'Modelos de ' + (MODULOS[window.VG_MODULO] || 'Obras')
   if (!VG.modelos.length) {
@@ -369,10 +388,46 @@ async function carregarExemplos() {
   try { toast((await api('POST', '/modelos/exemplos')).message); await carregarModelos(); abrirModelo(VG.modelos[0].id) } catch (e) { toast(e.message, true) }
 }
 function abrirModelo(id) {
+  VG.vendoPareceres = false
   const m = VG.modelos.find(x => x.id === id)
   VG.M = JSON.parse(JSON.stringify(m)); VG.erros = null
   VG.etAberta = VG.M.rascunho.etapas[0]?.id
   renderMontador()
+}
+/** Os textos padrão do parecer, no lugar do editor: lista, incluir, alterar e excluir. */
+async function abrirPareceres() {
+  VG.vendoPareceres = true; VG.M = null; VG.parecerEd = null
+  $('#lista-modelos').querySelectorAll('.at').forEach(b => b.classList.remove('at'))
+  await carregarPareceres(); renderPareceres()
+}
+function renderPareceres() {
+  const e = VG.parecerEd
+  $('#editor').innerHTML = `<div class="cab-mod"><div class="cab-mod-txt"><b class="par-tit">Textos padrão do parecer</b>
+      <small>O fiscal escolhe um ao concluir e pode ajustar na vistoria, sem mudar o texto daqui.</small></div>
+      ${e ? '' : `<button class="btn pri" onclick="VG.parecerEd={titulo:'',resultado:'',texto:''};renderPareceres()">${ic('mais')}Novo texto</button>`}</div>
+    ${e ? `<div class="par-form">
+        <label class="campo-f"><span>Título</span><input class="in" maxlength="120" value="${esc(e.titulo)}" placeholder="Ex.: Terreno limpo, sem irregularidade" oninput="VG.parecerEd.titulo=this.value"></label>
+        <label class="campo-f"><span>Resultado a que se aplica</span><select class="in" onchange="VG.parecerEd.resultado=this.value"><option value="">Qualquer resultado</option>
+          ${[...new Set([...(VG.resultados || []), e.resultado].filter(Boolean))].map(r => `<option ${e.resultado === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></label>
+        <label class="campo-f"><span>Texto</span><textarea class="in" rows="8" maxlength="8000" oninput="VG.parecerEd.texto=this.value">${esc(e.texto)}</textarea></label>
+        <div class="par-bts"><button class="btn" onclick="VG.parecerEd=null;renderPareceres()">Cancelar</button><button class="btn pri" onclick="salvarParecer()">Salvar</button></div></div>`
+      : VG.pareceres.length ? `<div class="par-lista">${VG.pareceres.map(p => `<div class="par-l"><div><b>${esc(p.titulo)}</b><small>${esc(p.resultado || 'Qualquer resultado')}</small><p>${esc(p.texto)}</p></div>
+          <button class="btn sm" onclick="VG.parecerEd={...VG.pareceres.find(x=>x.id===${p.id})};renderPareceres()">Alterar</button>
+          <button class="ib" title="Excluir" onclick="apagarParecer(${p.id})">${ic('lixo')}</button></div>`).join('')}</div>`
+      : '<p class="mod-dica">Nenhum texto cadastrado.</p>'}`
+}
+async function salvarParecer() {
+  const e = VG.parecerEd
+  if (!e.titulo.trim() || !e.texto.trim()) { toast('Preencha o título e o texto.', true); return }
+  try {
+    await api(e.id ? 'PUT' : 'POST', '/pareceres' + (e.id ? '/' + e.id : ''), { titulo: e.titulo.trim(), resultado: e.resultado || null, texto: e.texto.trim() })
+    VG.parecerEd = null; await carregarPareceres(); renderPareceres(); toast('Texto salvo.')
+  } catch (x) { toast(x.message, true) }
+}
+async function apagarParecer(id) {
+  const p = VG.pareceres.find(x => x.id === id)
+  if (!confirm('Excluir o texto "' + p.titulo + '"? As vistorias já concluídas não mudam.')) return
+  try { await api('DELETE', '/pareceres/' + id); await carregarPareceres(); renderPareceres() } catch (x) { toast(x.message, true) }
 }
 async function novoModelo() {
   try {
@@ -567,17 +622,22 @@ async function abrirVistoria(id) {
     R = { v, def, i: 0, max: 0, resp: Array.isArray(v.respostas) ? {} : (v.respostas || {}), gps: v.gps, mapa: v.mapa,
       conclusao: v.conclusao || '', novoLivre: null, enviando: 0, rapida: !!v.rapida, lembrete: { dias: 0, data: '', motivo: '' },
       pdf: { modo: 'mini', anexo: anexos[0]?.id, pag: {}, zoom: 1, x: 16, y: 90, sugerido: '' } }
+    R.respServ = JSON.stringify(R.resp); R.fotosPend = []
     if (v.estado === 'concluida') R.fase = 'fim'
     else if (v.iniciada_em) { R.max = def.etapas.length; if (def.etapas.length && !v.rapida) { R.fase = 'etapa'; entrarEtapa() } else R.fase = 'final' }
     else R.fase = 'portao'
     $('#exec').hidden = false; document.body.style.overflow = 'hidden'
     // No mapa (janela embutida), o "voltar de onde parou" guarda qual vistoria está aberta (retorno.js).
     if (EMB) { try { window.parent.Retorno?.vistoria(id) } catch { /* outra origem: sem retorno */ } }
+    const voltou = await restaurarTela()
     renderExec()
+    if (voltou) avisoRascunho(descartarTela)
+    await retomarFotos()
   } catch (e) { toast(e.message, true) } finally { fim() }
 }
 async function fecharVistoria() {
   await gravarRespostas()
+  await guardarTela(true)
   $('#ficha')?.remove()
   R = null; mapaMarcar = null
   $('#exec').hidden = true; document.body.style.overflow = ''
@@ -668,8 +728,8 @@ function tituloFase(marca, sobre, titulo, texto, classe = '') {
 function renderCorpo() {
   const c = $('#corpo'), topo = c.scrollTop
   if (mapaMarcar) { mapaMarcar.remove(); mapaMarcar = null }
-  c.innerHTML = R.fase === 'portao' ? portaoHtml() : R.fase === 'etapa' ? etapaHtmlRun(etapa())
-    : R.fase === 'final' ? finalHtml() : R.fase === 'complemento' ? complementoHtml() : fimHtml()
+  c.innerHTML = fotosPendHtml() + (R.fase === 'portao' ? portaoHtml() : R.fase === 'etapa' ? etapaHtmlRun(etapa())
+    : R.fase === 'final' ? finalHtml() : R.fase === 'complemento' ? complementoHtml() : fimHtml())
   c.scrollTop = topo
   if (R.fase === 'portao') montarMapaMarcar()
 }
@@ -966,33 +1026,143 @@ function tirarArtigo(iid, id) { anotar(iid, 'art', (R.resp[iid]?.art || []).filt
 
 let tResp = null
 function agendarRespostas() { clearTimeout(tResp); tResp = setTimeout(gravarRespostas, 600) }
+/** Grava o que o servidor ainda não tem. Devolve false se não conseguiu (a cópia fica no aparelho). */
 async function gravarRespostas() {
-  if (!tResp || !R) return
   clearTimeout(tResp); tResp = null
-  try { await api('PUT', `/${R.v.id}/andamento`, { respostas: R.resp }) } catch (e) { toast('Resposta não gravada: ' + e.message, true) }
+  if (!R || !podeEditar() || R.v.estado === 'concluida') return true
+  const r = R, enviadas = JSON.stringify(r.resp)
+  if (enviadas === r.respServ) return true
+  try { await api('PUT', `/${r.v.id}/andamento`, { respostas: r.resp }); r.respServ = enviadas; return true }
+  catch (e) { toast('Resposta guardada só no aparelho: ' + e.message, true); return false }
 }
+window.addEventListener('online', async () => { if (R && await gravarRespostas()) enviarPendentes() })
+
+// ── o rascunho no aparelho (rascunho-vistoria.js) ──
+/** As respostas que o servidor ainda não confirmou, por item. */
+function respostasPendentes() {
+  const serv = JSON.parse(R.respServ), d = {}
+  for (const [k, v] of Object.entries(R.resp)) if (JSON.stringify(v) !== JSON.stringify(serv[k])) d[k] = v
+  return d
+}
+/**
+ * Guarda a tela: onde está e o que só existe na memória. Na saída normal
+ * (`saindo`), o rascunho some se não sobrou nada por confirmar.
+ */
+async function guardarTela(saindo, camera) {
+  if (!R || !podeEditar()) return
+  if (R.fase === 'fim') return RascunhoVistoria.apagar(EU.id, R.v.id)
+  const resp = respostasPendentes(), l = R.lembrete, n = R.novoLivre
+  const sobra = Object.keys(resp).length || (R.v.estado !== 'concluida' && (R.conclusao || R.parecer?.texto || l.dias || l.data)) || n?.titulo || n?.obs
+  if (saindo && !sobra) return RascunhoVistoria.apagar(EU.id, R.v.id)
+  return RascunhoVistoria.guardar(EU.id, R.v.id, {
+    fase: R.fase, i: R.i, max: R.max, resp, conclusao: R.conclusao, parecer: R.parecer || null, lembrete: { ...l }, novoLivre: n ? { ...n } : null, camera: !!camera,
+  })
+}
+/** Devolve a tela guardada. @returns {Promise<boolean>} se havia rascunho */
+async function restaurarTela() {
+  if (!podeEditar()) return false
+  const t = await RascunhoVistoria.ler(EU.id, R.v.id)
+  if (!t) return false
+  if (R.v.estado === 'concluida') {
+    // Só o item livre do complemento sobrevive à conclusão.
+    if (t.fase !== 'complemento' || !t.novoLivre) { RascunhoVistoria.apagar(EU.id, R.v.id); return false }
+    R.fase = 'complemento'; R.novoLivre = t.novoLivre
+    return true
+  }
+  Object.assign(R.resp, t.resp || {})
+  if (R.v.iniciada_em) {
+    if (t.fase === 'etapa' && !R.v.rapida && R.def.etapas[t.i]) { R.fase = 'etapa'; R.i = t.i; entrarEtapa() }
+    else if (t.fase === 'final') R.fase = 'final'
+  }
+  if (R.v.resultados.some(x => x.nome === t.conclusao)) R.conclusao = t.conclusao
+  if (t.parecer) R.parecer = t.parecer
+  if (t.lembrete) R.lembrete = t.lembrete
+  R.novoLivre = t.novoLivre || null
+  if (Object.keys(t.resp || {}).length) agendarRespostas()
+  // Saiu para a câmera do aparelho e a página foi descartada: essa foto o
+  // navegador não devolve. Melhor dizer do que deixar procurar.
+  if (t.camera) toast('A câmera do aparelho recarregou a página e a foto não chegou. Use o botão redondo da câmera desta tela.', true)
+  return true
+}
+async function descartarTela() { const id = R.v.id; R = null; await RascunhoVistoria.apagar(EU.id, id); abrirVistoria(id) }
+function avisoRascunho(descartar) {
+  $('.rasc-aviso')?.remove()
+  const d = document.createElement('div'); d.className = 'rasc-aviso'; d.setAttribute('role', 'status')
+  d.innerHTML = `${ic('ok')}<span>Rascunho recuperado</span>${descartar ? '<button class="btn sm" data-d>Descartar</button>' : ''}<button class="ib" title="Fechar aviso">${ic('x')}</button>`
+  d.onclick = e => { const b = e.target.closest('button'); if (!b) return; d.remove(); if ('d' in b.dataset) descartar() }
+  document.body.appendChild(d); setTimeout(() => d.remove(), 12000)
+}
+// Digitar, escolher e tocar agendam a cópia; sair da página a faz na hora.
+let tTela = null
+function copiarTela() {
+  clearTimeout(tTela); tTela = null
+  if (R) guardarTela(); else if (NV && VG.aba === 'nova') guardarNova()
+}
+for (const ev of ['input', 'change', 'click']) document.addEventListener(ev, () => { clearTimeout(tTela); tTela = setTimeout(copiarTela, 300) })
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { copiarTela(); gravarRespostas() } })
+window.addEventListener('pagehide', copiarTela)
+RascunhoVistoria.limparVencidos()
 
 // ── fotos ──
-let alvoFoto = null
-function fotografar(alvo) { alvoFoto = alvo; const c = $('#cam'); c.value = ''; c.click() }
-$('#cam').addEventListener('change', async ev => {
-  const f = ev.target.files?.[0]; if (!f || !alvoFoto || !R) return
-  const alvo = alvoFoto; alvoFoto = null
-  let pronta
-  try { pronta = await prepararFoto(f) } catch (e) { toast(e.message, true); return }
-  if (!pronta) return
-  R.enviando++; renderCorpo()
+// A foto é guardada no aparelho ANTES de qualquer preparo, e só sai de lá
+// quando o servidor a recebe (ou o fiscal a descarta): página recarregada ou
+// sinal perdido no meio do caminho não a levam.
+async function fotografar(alvo) {
+  gravarRespostas(); guardarTela()
+  const c = await Camera.abrir({ antesDeSair: () => guardarTela(false, true) })
+  if (!R) return
+  guardarTela()
+  if (!c) return
+  const reg = { alvo, blob: c.arquivo, quando: c.quando, pronta: false }
+  reg.id = await RascunhoVistoria.guardarFoto(EU.id, R.v.id, reg)
+  await prepararEEnviar(reg)
+}
+/** Borra, carimba e envia. Desistir no "Proteger a foto" descarta a foto. */
+async function prepararEEnviar(reg) {
+  const r = R
   try {
-    const blob = await carimbar(pronta.canvas, pronta.quando)
-    const fd = new FormData(); fd.append('arquivo', blob, 'foto.jpg')
+    const p = await prepararFoto(reg.blob, reg.quando)
+    if (!p) { RascunhoVistoria.apagarFoto(reg.id); return }
+    reg.blob = await carimbar(p.canvas, p.quando); reg.pronta = true
+    const { id, ...dados } = reg
+    await RascunhoVistoria.trocarFoto(EU.id, r.v.id, id, dados)
+  } catch (e) { RascunhoVistoria.apagarFoto(reg.id); toast(e.message, true); return }
+  await subirFoto(r, reg)
+}
+async function subirFoto(r, reg) {
+  const alvo = reg.alvo, atual = () => { if (R === r) { renderCorpo(); renderRodape(); renderTrilho() } }
+  r.fotosPend = r.fotosPend.filter(x => x !== reg)
+  r.enviando++; atual()
+  try {
+    const fd = new FormData(); fd.append('arquivo', reg.blob, 'foto.jpg')
     if (alvo.etapa) fd.append('etapa', alvo.etapa)
     if (alvo.item) fd.append('item', alvo.item)
     if (alvo.livre) fd.append('livre_id', alvo.livre)
-    const a = await api('POST', `/${R.v.id}/fotos`, fd)
-    if (alvo.item) R.v.arquivos = R.v.arquivos.filter(x => x.item !== alvo.item)
-    R.v.arquivos.push(a)
-  } catch (e) { toast(e.message, true) } finally { R.enviando--; renderCorpo(); renderRodape(); renderTrilho() }
-})
+    const a = await api('POST', `/${r.v.id}/fotos`, fd)
+    RascunhoVistoria.apagarFoto(reg.id)
+    if (alvo.item) r.v.arquivos = r.v.arquivos.filter(x => x.item !== alvo.item)
+    r.v.arquivos.push(a)
+  } catch (e) { r.fotosPend.push(reg); toast('Foto guardada no aparelho, ainda não enviada: ' + e.message, true) }
+  finally { r.enviando--; atual() }
+}
+/** Ao reabrir: as fotos já prontas sobem; as que não passaram pelo borrão passam agora. */
+async function retomarFotos() {
+  if (!podeEditar()) return
+  const r = R, lista = await RascunhoVistoria.fotos(EU.id, r.v.id)
+  if (!lista?.length || R !== r) return
+  avisoRascunho()   // sem "Descartar": cada foto se descarta no preparo ou no aviso de não enviada
+  for (const reg of lista) { if (R !== r) return; if (reg.pronta) await subirFoto(r, reg); else await prepararEEnviar(reg) }
+}
+async function enviarPendentes() { const r = R; for (const reg of [...(r?.fotosPend || [])]) if (R === r) await subirFoto(r, reg) }
+function descartarPendentes() {
+  if (!confirm('Descartar as fotos que ainda não foram enviadas? Elas serão apagadas deste aparelho.')) return
+  R.fotosPend.forEach(x => RascunhoVistoria.apagarFoto(x.id)); R.fotosPend = []; renderCorpo(); renderRodape()
+}
+function fotosPendHtml() {
+  const n = R.fotosPend.length; if (!n || R.enviando) return ''
+  return `<div class="cartao falta"><div class="falta-lista">${ic('alerta')}<span>${n} foto${n > 1 ? 's' : ''} no aparelho, ainda não enviada${n > 1 ? 's' : ''}.</span></div>
+    <div class="lin-acoes"><button class="btn sm pri" onclick="enviarPendentes()">Enviar agora</button><button class="btn sm" onclick="descartarPendentes()">Descartar</button></div></div>`
+}
 async function apagarFoto(id) {
   try { await api('DELETE', '/arquivos/' + id); R.v.arquivos = R.v.arquivos.filter(a => a.id !== id); renderCorpo(); renderRodape(); renderTrilho() } catch (e) { toast(e.message, true) }
 }
@@ -1043,7 +1213,7 @@ function verFoto(id, ids) {
  * A hora é a da FOTO: `lastModified` é o instante em que a câmera gravou o
  * arquivo (da galeria, quando foi tirada); sem ele, agora.
  */
-function prepararFoto(arquivo) {
+function prepararFoto(arquivo, quandoFoi) {
   return new Promise((res, rej) => {
     const url = URL.createObjectURL(arquivo), img = new Image()
     img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('Arquivo de imagem inválido.')) }
@@ -1053,7 +1223,7 @@ function prepararFoto(arquivo) {
       const w = Math.round(img.width * s), h = Math.round(img.height * s)
       const orig = document.createElement('canvas'); orig.width = w; orig.height = h
       orig.getContext('2d').drawImage(img, 0, 0, w, h)
-      const quando = arquivo.lastModified ? new Date(arquivo.lastModified) : new Date()
+      const quando = quandoFoi || (arquivo.lastModified ? new Date(arquivo.lastModified) : new Date())
       const borroes = []
       let tamanho = 6, procurando = true, fechada = false
 
@@ -1139,7 +1309,7 @@ async function carimbar(cv, quando) {
     local: imovel || R.v.local || null,
     pos: p ? { lat: p.lat, lon: p.lng } : null,
   })
-  return new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error('Não foi possível preparar a foto.')), 'image/jpeg', .85))
+  return new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error('Não foi possível preparar a foto.')), 'image/jpeg', .8))
 }
 
 // ── itens livres ──
@@ -1202,6 +1372,7 @@ function renderRodape() {
     const g = [...R.def.anexos.filter(a => a.obrig && !anexosV().some(x => x.anexo === a.id)).map(a => 'anexo ' + a.nome),
       ...(R.def.vinculos || []).filter(t => !R.v.vinculos.some(l => l.tipo === t)).map(t => 'vínculo com ' + TIPOS[t].toLowerCase())]
     if (R.v.rapida && !R.v.arquivos.some(a => a.papel === 'foto')) g.push('uma foto')
+    if (R.fotosPend.length || R.enviando) g.push('enviar as fotos')
     if (!R.conclusao) g.push('escolher a conclusão')
     msg = !g.length ? `<div class="falta-lista ok">${ic('ok')}Pronta para concluir.</div>` : `<div class="falta-lista">${ic('alerta')}Falta: ${esc(g.join(' · '))}</div>`
     bts = R.v.rapida ? `<button class="btn" ${podeEditar() ? '' : 'disabled'} onclick="fazerRoteiro()" title="Desistir da rápida e responder o roteiro">${ic('esq')}Fazer o roteiro</button>`
@@ -1229,15 +1400,49 @@ function entrarEtapa() {
 async function irEtapa(k) { await gravarRespostas(); R.fase = 'etapa'; R.i = k; R.max = Math.max(R.max, k); R.novoLivre = null; entrarEtapa(); renderExec(); $('#corpo').scrollTop = 0 }
 async function irFinal() { await gravarRespostas(); R.fase = 'final'; R.max = R.def.etapas.length; R.novoLivre = null; renderExec(); $('#corpo').scrollTop = 0 }
 async function concluir() {
-  await gravarRespostas()
+  if (!await gravarRespostas()) return
   try {
     const quando = lembreteHtml() ? dataLembrete() : null
-    const d = await api('POST', `/${R.v.id}/concluir`, { conclusao: R.conclusao, lembrar_em: quando, lembrete_motivo: quando ? R.lembrete.motivo.trim() || null : null })
+    const d = await api('POST', `/${R.v.id}/concluir`, { conclusao: R.conclusao, parecer: R.parecer?.texto?.trim() || null, lembrar_em: quando, lembrete_motivo: quando ? R.lembrete.motivo.trim() || null : null })
     toast(d.message)
+    RascunhoVistoria.apagar(EU.id, R.v.id)
     avisarMapa('mudou')
     R.v = await api('GET', '/' + R.v.id)
     R.fase = 'fim'; R.pdf.modo = 'mini'; renderExec()
   } catch (e) { toast(e.message, true) }
+}
+
+// ── resultado e parecer (13/12/2026) ──
+// A lista vem do servidor (VgResultado): os do modelo e, em Posturas, os do
+// módulo. A cor é a da situação que o resultado significa.
+const COR_SIT = { regular: 'r-ok', irregular: 'r-er', em_acompanhamento: 'r-pe', nao_localizado: 'r-pe' }
+const ICO_SIT = { regular: 'ok', irregular: 'x', em_acompanhamento: 'alerta', nao_localizado: 'alerta' }
+function resultadoHtml() {
+  const bt = x => `<button class="op res-op ${COR_SIT[x.situacao]} ${R.conclusao === x.nome ? 'on' : ''}" data-v="${esc(x.nome)}" aria-pressed="${R.conclusao === x.nome}" ${podeEditar() ? '' : 'disabled'} onclick="R.conclusao=this.dataset.v;renderCorpo();renderRodape()">${ic(ICO_SIT[x.situacao])}${esc(x.nome)}</button>`
+  const meus = R.v.resultados.filter(x => x.do_modelo), outros = R.v.resultados.filter(x => !x.do_modelo)
+  return `<div class="cartao ${R.conclusao ? '' : 'falta'}"><div class="rot"><span>Resultado da vistoria</span></div>
+    <div class="ops livre">${meus.map(bt).join('')}</div>
+    ${outros.length ? `<div class="mini">Outros resultados</div><div class="ops livre">${outros.map(bt).join('')}</div>` : ''}</div>`
+}
+/** O texto do parecer: livre, ou partindo de um texto padrão (que não muda). */
+function parecerHtml() {
+  if (!VG.pareceres) carregarPareceres().then(() => { if (R?.fase === 'final') renderCorpo() })
+  const servem = (VG.pareceres || []).filter(p => !p.resultado || p.resultado === R.conclusao)
+  return `<div class="cartao"><div class="rot"><span>Parecer</span><span class="tag-o opc">Opcional</span></div>
+    ${servem.length && podeEditar() ? `<select class="in" aria-label="Usar um texto padrão" onchange="usarParecer(+this.value);this.value=''"><option value="">Usar um texto padrão…</option>
+      ${servem.map(p => `<option value="${p.id}">${esc(p.titulo)}${p.resultado ? ' · ' + esc(p.resultado) : ''}</option>`).join('')}</select>` : ''}
+    <textarea class="in" id="tx-parecer" rows="5" maxlength="8000" placeholder="Escreva ou dite o parecer. Ele sai na primeira página do relatório." oninput="R.parecer={...R.parecer,texto:this.value}" ${podeEditar() ? '' : 'readonly'}>${esc(R.parecer?.texto || '')}</textarea></div>`
+}
+function usarParecer(id) {
+  const p = VG.pareceres.find(x => x.id === id); if (!p) return
+  const atual = R.parecer?.texto?.trim()
+  // Só pergunta se há algo do fiscal a perder: texto padrão intocado troca direto.
+  if (atual && atual !== R.parecer.padrao?.trim() && !confirm('Trocar o parecer escrito pelo texto padrão "' + p.titulo + '"?')) return
+  R.parecer = { texto: p.texto, padrao: p.texto }
+  renderCorpo()
+}
+async function carregarPareceres() {
+  try { const d = await api('GET', '/pareceres'); VG.pareceres = d.pareceres; VG.resultados = d.resultados } catch (e) { VG.pareceres = []; toast(e.message, true) }
 }
 
 /** "Confere" em cinza; "2 não confere" em vermelho — a única cor que diz algo. */
@@ -1252,8 +1457,8 @@ function finalHtml() {
         ${l ? `<div class="fotos">${fotosHtml(fotosLivre(l.id), () => true)}</div>` : ''}
         ${podeEditar() ? `<button class="btn pri" style="justify-content:center;padding:11px" ${R.enviando ? 'disabled' : ''} onclick="fotoRapida()">${ic('camera')}Fotografar</button>` : ''}</div>
       ${livresHtml('fim')}
-      <div class="cartao ${R.conclusao ? '' : 'falta'}"><div class="rot"><span>Conclusão da vistoria</span></div>
-        <div class="ops livre">${def.conclusoes.map(c => `<button class="op ${R.conclusao === c ? 'on' : ''}" style="padding-inline:14px" data-v="${esc(c)}" ${podeEditar() ? '' : 'disabled'} onclick="R.conclusao=this.dataset.v;renderCorpo();renderRodape()">${esc(c)}</button>`).join('')}</div></div>
+      ${resultadoHtml()}
+      ${parecerHtml()}
       ${lembreteHtml()}`
   }
   const linhas = def.etapas.map((e, k) => { const d = nNao(e), nf = fotosEtapa(e.id).length
@@ -1262,8 +1467,8 @@ function finalHtml() {
       def.etapas.length ? 'Conclusão' : 'Itens e conclusão', 'Confira o resumo, acrescente o que o roteiro não perguntou e escolha a conclusão.')}
     ${def.etapas.length ? `<div class="cartao"><div class="cab-sec">Resumo</div><table class="tab-res"><tbody>${linhas}</tbody></table></div>` : ''}
     ${livresHtml('fim')}
-    <div class="cartao ${R.conclusao ? '' : 'falta'}"><div class="rot"><span>Conclusão da vistoria</span></div>
-      <div class="ops livre">${def.conclusoes.map(c => `<button class="op ${R.conclusao === c ? 'on' : ''}" style="padding-inline:14px" data-v="${esc(c)}" ${podeEditar() ? '' : 'disabled'} onclick="R.conclusao=this.dataset.v;renderCorpo();renderRodape()">${esc(c)}</button>`).join('')}</div></div>
+    ${resultadoHtml()}
+    ${parecerHtml()}
     ${lembreteHtml()}`
 }
 function complementoHtml() {
@@ -1276,8 +1481,8 @@ function fimHtml() {
   const nf = v.arquivos.filter(a => a.papel === 'foto').length, nd = def.etapas.reduce((s, e) => s + nNao(e), 0), nDep = v.livres.filter(l => l.depois).length
   const linhas = def.etapas.map((e, k) => `<tr><td><span class="res-n">${k + 1}</span>${esc(e.titulo)}</td><td>${resultadoEtapa(nNao(e))}</td></tr>`).join('')
   const pos = [v.gps && `GPS ${v.gps.lat.toFixed(5)}, ${v.gps.lng.toFixed(5)} ±${v.gps.prec} m`, v.mapa && `Mapa ${v.mapa.lat.toFixed(5)}, ${v.mapa.lng.toFixed(5)}`].filter(Boolean).join(' · ')
-  // Conclusão de irregularidade (a mesma leitura de VgVistoria::situacao): o círculo fica vermelho.
-  const ruim = /irregular|^n[aã]o apto|^procedente$/i.test((v.conclusao || '').trim())
+  // Conclusão de irregularidade (lida no servidor, VgResultado): o círculo fica vermelho.
+  const ruim = v.situacao === 'irregular'
   return `${tituloFase(ruim ? ic('alerta') : ic('ok'), `Vistoria concluída em ${v.concluida_em}`, v.conclusao,
       [def.etapas.length && !v.rapida && `${def.etapas.length} etapas · ${nd} não confere`, `${nf} foto(s)`, `${v.livres.length} item(ns) livre(s)${nDep ? ` (${nDep} depois)` : ''}`].filter(Boolean).join(' · '),
       ruim ? 'ruim' : '')}
@@ -1285,6 +1490,7 @@ function fimHtml() {
       <div><small>Conclusão</small>${esc(v.concluida_em || '—')}</div>${pos ? `<div><small>Local</small>${esc(pos)}</div>` : ''}
       ${v.rapida ? '<div><small>Modalidade</small>Vistoria rápida</div>' : ''}
       ${v.lembrete ? `<div><small>Voltar ao local</small>${esc(v.lembrete.data)}${v.lembrete.motivo ? ' · ' + esc(v.lembrete.motivo) : ''}${v.lembrete.status !== 'aberta' ? ' (resolvido)' : ''}</div>` : ''}</div>
+    ${v.parecer ? `<div class="cartao"><div class="cab-sec">Parecer</div><p class="parecer-txt">${esc(v.parecer)}</p></div>` : ''}
     ${assinaturasHtml()}
     ${def.etapas.length && !v.rapida ? `<div class="cartao"><div class="cab-sec">Etapas</div><table class="tab-res"><tbody>${linhas}</tbody></table></div>` : ''}
     ${v.livres.length ? livresHtml('fim') : ''}`
@@ -1692,6 +1898,7 @@ async function abrirPeloEndereco() {
       try { const r = await api('GET', `/vinculos/rotulo?tipo=${tipo}&id=${id}`); NV.vinculos.push({ tipo, id, rotulo: r.rotulo, dados: r.dados }); if (r.dados) localDoImovel(r.dados) }
       catch (e) { toast(e.message, true) }
     }
+    if (EMB && await restaurarNova()) avisoRascunho(() => { apagarNova(); location.reload() })
     return irAba('nova')
   }
   if (EMB) { avisarMapa('fechar'); return }

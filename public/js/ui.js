@@ -1323,3 +1323,118 @@ function mascararCpfCnpj(inp) {
   // Corrigindo, o alerta sai assim que o número fica certo.
   if (inp.getAttribute('aria-invalid') === 'true' && !erroDeCpfCnpj(inp.value)) limparCampoInvalido(inp.id)
 }
+
+// ── TELEFONE E E-MAIL ────────────────────────────────────────
+
+const _EMAIL = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/
+
+/** (00) 0000-0000 ou (00) 00000-0000. @param {string} v */
+function fmtTelefone(v) {
+  const n = String(v ?? '').replace(/\D/g, '').slice(0, 11)
+  if (n.length <= 2) return n
+  const corte = n.length > 10 ? 7 : 6
+  return '(' + n.slice(0, 2) + ') ' + n.slice(2, corte) + (n.length > corte ? '-' + n.slice(corte) : '')
+}
+
+/** Campo que aceita telefone OU e-mail: só põe a máscara enquanto houver só número. @param {HTMLInputElement} inp */
+function mascararContato(inp) {
+  if (!/[^\d\s()-]/.test(inp.value)) inp.value = fmtTelefone(inp.value)
+}
+
+/** A mesma regra do servidor (App\\Rules\\TelefoneOuEmail). @returns {string} vazio se está certo ou em branco */
+function erroDeContato(valor) {
+  const v = String(valor ?? '').trim()
+  if (!v) return ''
+  if (v.includes('@')) return _EMAIL.test(v) ? '' : 'E-mail incorreto'
+  return !/[^\d\s()+.-]/.test(v) && /^[1-9][1-9](\d{8}|9\d{8})$/.test(v.replace(/\D/g, '')) ? '' : 'Informe o telefone com DDD, ou um e-mail'
+}
+
+/** Confere ao sair do campo e mostra o erro nele. @param {HTMLInputElement} inp @returns {boolean} */
+function conferirContatoCampo(inp) { return _mostrarErroCampo(inp, erroDeContato(inp.value)) }
+/** @param {HTMLInputElement} inp @returns {boolean} */
+function conferirEmailCampo(inp) { const v = inp.value.trim(); return _mostrarErroCampo(inp, !v || _EMAIL.test(v) ? '' : 'E-mail incorreto') }
+function _mostrarErroCampo(inp, erro) {
+  if (!erro) { limparCampoInvalido(inp.id); return true }
+  marcarCampoInvalido(inp.id, erro, { focar: false })
+  return false
+}
+
+// ── CONSULTA DE CNPJ ─────────────────────────────────────────
+
+/**
+ * Consulta o CNPJ de um campo e preenche os outros. Enquanto espera, o próprio
+ * campo diz; depois, mostra embaixo a situação na Receita e o nome fantasia.
+ *
+ * O dado da Receita SUBSTITUI o que estava no campo (pode ser o de outra
+ * empresa), mas nunca em silêncio: o campo trocado fica marcado até ser
+ * editado, e o aviso diz o que havia. Tudo continua editável, e sem consulta
+ * (não achou, fora do ar, muitas consultas) preenche-se à mão.
+ *
+ * @param {HTMLInputElement} inp
+ * @param {Object<string,[string,string]>} campos id → [rótulo, chave da resposta]
+ * @param {{soVazios?:string[]}} [op] soVazios: ids que só se preenchem se estiverem vazios
+ * @returns {Promise<Object|null>}
+ */
+async function consultarCnpj(inp, campos, op = {}) {
+  const digitos = inp.value.replace(/\D/g, '')
+  if (digitos.length !== 14 || erroDeCpfCnpj(digitos) || inp.dataset.cnpjConsultado === digitos) return null
+  inp.dataset.cnpjConsultado = digitos
+  const nota = _notaDoCnpj(inp)
+  nota.className = 'cnpj-nota buscando'; nota.textContent = 'Consultando a Receita…'
+  const falhou = msg => {
+    // Falha não conta como consultado: sair do campo de novo tenta outra vez.
+    delete inp.dataset.cnpjConsultado
+    nota.className = 'cnpj-nota erro'; nota.textContent = msg
+    return null
+  }
+  let d
+  try {
+    const r = await fetch('/api/cnpj/' + digitos, { headers: { Accept: 'application/json' } })
+    d = await r.json().catch(() => ({}))
+    if (!r.ok) return falhou(r.status === 429 ? 'Muitas consultas em pouco tempo. Aguarde um minuto ou preencha manualmente.' : d.message || 'Não foi possível consultar o CNPJ. Preencha manualmente.')
+  } catch { return falhou('Sem conexão para consultar o CNPJ. Preencha manualmente.') }
+  // Trocou o CNPJ enquanto a resposta vinha: ela já não é deste campo.
+  if (inp.value.replace(/\D/g, '') !== digitos) return null
+
+  const trocados = []
+  for (const [id, [rotulo, chave]] of Object.entries(campos)) {
+    const el = document.getElementById(id)
+    const novo = String(d[chave] ?? '').trim()
+    if (!el || !novo) continue
+    const antes = el.value.trim()
+    el.classList.remove('campo-trocado')
+    if (novo.toLowerCase() === antes.toLowerCase() || (antes && op.soVazios?.includes(id))) continue
+    el.value = novo
+    if (el.tagName === 'SELECT') el.dispatchEvent(new Event('change'))
+    limparCampoInvalido(id)
+    if (antes) {
+      trocados.push(`${rotulo} (era "${antes}")`)
+      el.classList.add('campo-trocado')
+      el.addEventListener('input', () => el.classList.remove('campo-trocado'), { once: true })
+    }
+  }
+  const ativa = /^ativa$/i.test(d.situacao || '')
+  nota.className = 'cnpj-nota' + (d.situacao && !ativa ? ' erro' : '')
+  nota.textContent = [d.situacao && 'Situação na Receita: ' + d.situacao.toLowerCase(), d.nome_fantasia && 'fantasia: ' + d.nome_fantasia,
+    d.antiga && 'consulta de ' + d.consultado_em + ' (a Receita não respondeu agora)'].filter(Boolean).join(' · ')
+  if (trocados.length) toast(`CNPJ consultado. ${trocados.length} campo(s) já preenchido(s) foram substituídos: ${trocados.join('; ')}.`, 'aviso', { duracao: 9000 })
+  return d
+}
+
+/** Formulário reaberto ou limpo por código (que não dispara `input`): a nota sai e a consulta volta a valer. */
+function esquecerCnpj(id) {
+  const inp = document.getElementById(id); if (!inp) return
+  delete inp.dataset.cnpjConsultado
+  inp.parentElement.querySelector('.cnpj-nota')?.remove()
+}
+
+/** A linha sob o campo do CNPJ; some quando o número muda. */
+function _notaDoCnpj(inp) {
+  let n = inp.parentElement.querySelector('.cnpj-nota')
+  if (!n) {
+    n = document.createElement('small'); n.setAttribute('role', 'status')
+    inp.after(n)
+  }
+  inp.addEventListener('input', () => { n.remove(); delete inp.dataset.cnpjConsultado }, { once: true })
+  return n
+}

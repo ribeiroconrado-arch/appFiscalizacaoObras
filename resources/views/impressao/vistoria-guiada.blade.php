@@ -1,15 +1,16 @@
 {{--
-  RELATÓRIO DA VISTORIA (vistoria por modelo) — refeito em 06/12/2026 ("muito
-  feio; mais estruturado; só o cabeçalho padrão dos documentos").
+  RELATÓRIO DA VISTORIA (vistoria por modelo) — refeito em 13/12/2026: a
+  PRIMEIRA PÁGINA responde sozinha o que foi a vistoria, e o detalhe vem
+  depois, compacto.
 
-  Mesmo papel das peças (impressao/a4.blade.php): o cabeçalho compacto e a
-  faixa do topo dos documentos, Arial 8pt, seções numeradas "1 - TÍTULO" com
-  filete. A estrutura:
-    1 Identificação · 2 Descrição · 3 Resumo por etapa · 4 Itens verificados
-    (tabela por etapa: nº, item, resultado, fotos; o detalhe do "não confere"
-    numa linha abaixo) · 5 Constatações e exigências · 6 Documentos
-    consultados · 7 Conclusão · assinaturas · 8 Registro fotográfico (as fotos
-    numeradas, duas por linha, com a legenda do que provam).
+  Página 1:  dados · localização (mini mapa) · resultado e parecer · itens
+             irregulares com as fotos. O que não couber segue na página
+             seguinte, sob "Itens irregulares (continuação)".
+  Página 2+: o relatório inteiro — resumo por etapa, todos os itens, documentos
+             consultados, as demais fotos em miniatura e as assinaturas.
+
+  Toda folha repete o cabeçalho das peças com a linha de identificação da
+  vistoria, e "Página X de Y" no pé (no PDF, PaginacaoDocumentoA4).
 
   Tabelas para diagramar, nada de flex nem grid: o dompdf só entende isso.
 --}}
@@ -17,14 +18,21 @@
   $s = 0;
   $sec = function (string $t) use (&$s) { return (++$s) . ' - ' . $t; };
   $navegador = $navegador ?? false;
-  $gps = $v->gps_lat !== null
-      ? sprintf('GPS %.6f, %.6f%s', $v->gps_lat, $v->gps_lng, $v->gps_precisao ? ' (±' . $v->gps_precisao . ' m)' : '')
-      : null;
-  $mapa = $v->mapa_lat !== null ? sprintf('Marcado no mapa %.6f, %.6f', $v->mapa_lat, $v->mapa_lng) : null;
   $refFotos = fn (array $ns) => $ns ? (count($ns) > 1 ? 'Fotos ' : 'Foto ') . implode(', ', $ns) : '';
   $prazo = fn ($p) => $p ? $p . ' dia' . ($p > 1 ? 's' : '') : '—';
   $artigoTxt = fn ($a) => $a['numero'] . ($a['lei'] ? ' da ' . $a['lei'] : '');
   $etapas = collect($grupos)->filter(fn ($g) => $g['conta'] !== null);
+  $hora = fn ($d) => \App\Models\Vg\VgVistoria::local($d, 'd/m/Y H:i');
+  // A cor do resultado acompanha a da etiqueta na tela: verde, vermelho, amarelo.
+  [$corTxt, $corFundo, $corBorda] = match (true) {
+      ! $v->conclusao            => ['#555', '#f1f1f1', '#bbb'],
+      $situacao === 'regular'    => ['#14532d', '#e8f5ec', '#2e7d4f'],
+      $situacao === 'irregular'  => ['#7f1d1d', '#fdecec', '#b91c1c'],
+      default                    => ['#713f12', '#fdf6dd', '#b7860b'],
+  };
+  // "Rua X, 10 — Centro" e "Rua X, 10 – Centro" são o mesmo endereço.
+  $soLetras = fn ($t) => preg_replace('/[^a-z0-9]/', '', mb_strtolower(\Illuminate\Support\Str::ascii((string) $t)));
+  $identificacao = collect([$v->versao->nome, $hora($v->iniciada_em ?? $v->created_at), $endereco, $v->conclusao])->filter()->implode('  ·  ');
 @endphp
 <!doctype html>
 <html lang="pt-BR">
@@ -35,7 +43,7 @@
   @page { size: A4; margin: 8mm 10mm 14mm 10mm; }
   @if ($navegador)
     @page {
-      @bottom-left { content: "pág.: " counter(page) "/" counter(pages); font-family: Arial; font-size: 7pt; color: #555; border-top: 1px solid #bbb; }
+      @bottom-left { content: "Página " counter(page) " de " counter(pages); font-family: Arial; font-size: 7pt; color: #555; border-top: 1px solid #bbb; }
       @bottom-right { content: "Relatório de vistoria {{ $numero }}"; font-family: Arial; font-size: 7pt; color: #555; border-top: 1px solid #bbb; }
     }
     @media print { .rodape-a4 { display: none; } }
@@ -56,17 +64,14 @@
   .cab-depto, .cab-end { font-size: 7pt; margin-top: 1px; }
   .cab-selo { font-size: 7pt; }
   @unless ($navegador)
-    @page { margin-top: 29mm; }
-    .cab-fixo { top: -21mm; height: 20mm; }
+    @page { margin-top: 38mm; }
+    .cab-fixo { top: -30mm; height: 29mm; }
   @endunless
   .cab-regua { border-bottom: 1px solid #50565b; }
-  .cab-num-lbl, .topo-lbl { font-weight: normal; }
-  .cab-num-val, .topo-val { font-weight: bold; }
-  table.topo { width: 100%; margin-top: 0; background: #f1f1f1; table-layout: fixed; border-collapse: collapse; }
-  table.topo td { padding: 4px 3px; vertical-align: top; }
-  .topo-lbl { display: block; font-size: 6pt; }
-  .topo-val { font-size: 7pt; }
-  .topo-regua { border-bottom: 1px solid #50565b; margin-bottom: 8px; }
+  .cab-num-lbl { font-weight: normal; }
+  .cab-num-val { font-weight: bold; }
+  /* A linha que identifica a vistoria em toda folha: uma só, cortada se longa. */
+  .cab-ident { font-size: 7pt; color: #333; background: #f1f1f1; padding: 3px 5px; white-space: nowrap; overflow: hidden; margin-bottom: 8px; }
 
   /* Seções */
   .sec { margin-bottom: 6px; }
@@ -99,11 +104,30 @@
   .det-linha { margin-top: 2px; }
   .nota { font-size: 7pt; color: #777; font-style: italic; }
 
-  /* Conclusão */
-  table.conclusao { width: 100%; border-collapse: collapse; background: #f1f1f1; }
-  table.conclusao td { padding: 7px 9px; vertical-align: middle; }
-  .concl-val { font-size: 11pt; font-weight: bold; }
-  .concl-lbl { display: block; font-size: 6pt; color: #666; text-transform: uppercase; letter-spacing: .04em; }
+  /* Localização */
+  .mapa img { width: 190mm; height: auto; display: block; border: 1px solid #bbb; }
+  .mapa-leg { font-size: 7pt; color: #444; margin-top: 3px; }
+  .mapa-leg span { color: #777; }
+
+  /* Resultado e parecer */
+  .resultado { border-left: 4px solid {{ $corBorda }}; background: {{ $corFundo }}; padding: 6px 10px 7px; margin-bottom: 6px; }
+  .resultado .lbl { display: block; font-size: 6pt; color: #555; text-transform: uppercase; letter-spacing: .04em; }
+  .resultado b { font-size: 13pt; color: {{ $corTxt }}; }
+
+  /* Itens irregulares. O título que se REPETE ao virar a página é o <thead>
+     ("continuação"); na primeira vez, .irr-tit o cobre com o título limpo. */
+  .irr-tit { position: relative; z-index: 5; background: #fff; height: 17px; margin-bottom: -17px; font-size: 8pt; font-weight: bold;
+             text-transform: uppercase; border-bottom: 1px solid #d5d5d5; page-break-after: avoid; }
+  table.irr { width: 100%; border-collapse: collapse; }
+  table.irr th { height: 17px; padding: 0; text-align: left; vertical-align: top; font-size: 8pt; text-transform: uppercase; border-bottom: 1px solid #d5d5d5; }
+  table.irr td { padding: 6px 0 5px; border-bottom: 1px solid #e5e5e5; vertical-align: top; }
+  table.irr tr { page-break-inside: avoid; }
+  table.irr td.irr-c { width: 50%; padding-right: 8px; }
+  .irr-rot { font-size: 8.5pt; font-weight: bold; }
+  table.mini { border-collapse: collapse; margin-top: 4px; }
+  table.irr table.mini td, table.mini td { border: 0; padding: 0 5px 5px 0; vertical-align: top; }
+  table.mini img { display: block; border: 1px solid #ccc; }
+  .mini-leg { font-size: 6.5pt; color: #555; margin-top: 2px; }
 
   /* Assinaturas (como nas peças) */
   table.assina { width: 100%; border-collapse: collapse; margin: 14px 0 12px; page-break-inside: avoid; }
@@ -113,19 +137,12 @@
   .assina-linha { border-top: 1px solid #111; padding-top: 3px; margin-top: 3px; font-size: 7pt; }
   .assina-em { font-size: 6.5pt; color: #666; }
 
-  /* Registro fotográfico (como os anexos das peças) */
-  .sec-fotos { page-break-before: always; }
-  table.fotos { width: 100%; table-layout: fixed; border-collapse: collapse; margin-bottom: 10px; page-break-inside: avoid; }
-  table.fotos td { width: 50%; border: 1px solid #ddd; padding: 0; vertical-align: top; }
-  .foto-img { height: 62mm; text-align: center; padding: 5px; }
-  .foto-img img { max-width: 86mm; max-height: 60mm; width: auto; height: auto; }
-  .foto-leg { background: #f5f5f5; padding: 4px 8px; font-size: 7pt; }
-  .foto-leg b { font-size: 7.5pt; }
-  table.fotos td.vago { border: 0; }
+  /* O relatório completo começa em folha nova. */
+  .completo { page-break-before: always; }
 
   .rodape-a4 { font-size: 7pt; color: #555; border-top: 1px solid #bbb; padding-top: 4px; margin-top: 12px; text-align: right; }
   @unless ($navegador)
-    .rodape-a4 { position: fixed; bottom: -8mm; left: 0; right: 0; margin-top: 0; }
+    .rodape-a4 { position: fixed; bottom: -4.7mm; left: 0; right: 0; margin-top: 0; }
   @endunless
 
 @if ($navegador)
@@ -147,40 +164,84 @@
 
 @include('impressao._pagina-abre', ['numero' => $numero, 'cabecalhoA4Compacto' => true])
 
-      {{-- A faixa do topo das peças, com o que é da vistoria. --}}
-      <table class="topo">
-        <colgroup><col style="width:11%"><col style="width:31%"><col style="width:19%"><col style="width:19%"><col style="width:20%"></colgroup>
-        <tr>
-          <td><span class="topo-lbl">Exercício</span><span class="topo-val">{{ $v->exercicio }}</span></td>
-          <td><span class="topo-lbl">Vistoria</span><span class="topo-val">{{ $v->versao->nome }}</span></td>
-          <td><span class="topo-lbl">Início</span><span class="topo-val">{{ \App\Models\Vg\VgVistoria::local($v->iniciada_em, 'd/m/y H:i') ?? '—' }}</span></td>
-          <td><span class="topo-lbl">Conclusão</span><span class="topo-val">{{ \App\Models\Vg\VgVistoria::local($v->concluida_em, 'd/m/y H:i') ?? 'em andamento' }}</span></td>
-          <td><span class="topo-lbl">Resultado</span><span class="topo-val">{{ $v->conclusao ?? '—' }}</span></td>
-        </tr>
-      </table>
-      <div class="topo-regua"></div>
-
-      {{-- IDENTIFICAÇÃO --}}
+      {{-- ═══ PÁGINA 1 ═══ --}}
       <div class="sec">
-        <div class="sec-tit">{{ $sec('Identificação') }}</div>
+        <div class="sec-tit" style="margin-top:0">{{ $sec('Dados da vistoria') }}</div>
         <table class="campos">
-          @foreach ($vinculos as $g)
-            <tr><td colspan="2"><span class="lbl">{{ $g['rotulo'] }}</span>{!! collect($g['itens'])->map(fn ($x) => e($x))->implode('<br>') !!}</td></tr>
-          @endforeach
-          @if ($v->local)
-            <tr><td colspan="2"><span class="lbl">Local</span>{{ $v->local }}</td></tr>
-          @endif
-          @if ($v->rapida)
-            <tr><td colspan="2"><span class="lbl">Modalidade</span>Vistoria rápida (ronda de rotina) — o roteiro do modelo não foi percorrido; valem os itens constatados e o registro fotográfico.</td></tr>
-          @endif
+          <colgroup><col style="width:25%"><col style="width:25%"><col style="width:25%"><col style="width:25%"></colgroup>
           <tr>
-            <td style="width:56%"><span class="lbl">Localização</span>
-              @if ($gps || $mapa){!! collect([$gps, $mapa])->filter()->map(fn ($x) => e($x))->implode('<br>') !!}@else<span class="vazio">não exigida por este modelo</span>@endif</td>
-            <td><span class="lbl">{{ count($fiscais) > 1 ? 'Fiscais' : 'Fiscal' }}</span>{!! collect($fiscais)->map(fn ($f) => e($f['nome'] . ($f['matricula'] ? ' – mat. ' . $f['matricula'] : '')))->implode('<br>') !!}</td>
+            <td><span class="lbl">Protocolo da vistoria</span><b>{{ $v->numeroFormatado() }}</b></td>
+            <td colspan="2"><span class="lbl">Tipo de vistoria</span>{{ $v->versao->nome }}@if ($v->rapida) (rápida, sem o roteiro)@endif</td>
+            <td><span class="lbl">Data e hora</span>{{ $hora($v->iniciada_em) ?? 'não iniciada' }}</td>
           </tr>
+          <tr><td colspan="4"><span class="lbl">Endereço</span>@if ($endereco){{ $endereco }}@else<span class="vazio">não informado</span>@endif
+            @if ($v->local && $soLetras($v->local) !== $soLetras($endereco))<br>{{ $v->local }}@endif</td></tr>
+          <tr>
+            <td colspan="2"><span class="lbl">Responsável ou empresa</span>@if ($responsavel){{ $responsavel['nome'] }}@if ($responsavel['documento'])<br>{{ $responsavel['documento'] }}@endif @else<span class="vazio">não identificado</span>@endif</td>
+            <td colspan="2"><span class="lbl">{{ count($fiscais) > 1 ? 'Fiscais' : 'Fiscal' }}</span>{!! collect($fiscais)->map(fn ($f) => e($f['nome'] . ($f['matricula'] ? ' – matrícula ' . $f['matricula'] : '')))->implode('<br>') !!}</td>
+          </tr>
+          @foreach ($vinculos as $g)
+            <tr><td colspan="4"><span class="lbl">{{ $g['rotulo'] }}</span>{!! collect($g['itens'])->map(fn ($x) => e($x))->implode('<br>') !!}</td></tr>
+          @endforeach
         </table>
       </div>
 
+      <div class="sec">
+        <div class="sec-tit">{{ $sec('Localização') }}</div>
+        @if ($ponto)
+          <div class="mapa">
+            @if ($mapaImg)<img src="{{ $mapaImg }}" alt="Mapa do local da vistoria">@endif
+            <div class="mapa-leg">{{ $porGps ? 'GPS do aparelho' : 'Ponto marcado no mapa' }}: <b>{{ sprintf('%.6f, %.6f', $ponto['lat'], $ponto['lng']) }}</b>@if ($porGps && $v->gps_precisao) (±{{ $v->gps_precisao }} m)@endif
+              @if ($mapaImg)<span> · Imagem © Esri</span>@else<span> · imagem do mapa indisponível</span>@endif</div>
+          </div>
+        @else
+          <p class="vazio">Localização GPS não registrada.</p>
+        @endif
+      </div>
+
+      <div class="sec">
+        <div class="sec-tit">{{ $sec('Parecer') }}</div>
+        <div class="resultado"><span class="lbl">Resultado da vistoria</span><b>{{ $v->conclusao ?? 'Vistoria ainda não concluída' }}</b></div>
+        @foreach (array_filter(preg_split('/\n\s*\n/', trim($v->parecer ?? ''))) as $par)
+          <p>{!! nl2br(e($par)) !!}</p>
+        @endforeach
+      </div>
+
+      @php $numIrr = $sec('Itens irregulares'); @endphp
+      @if (count($irregulares))
+        <div class="irr-tit">{{ $numIrr }}</div>
+        <table class="irr">
+          <thead><tr><th colspan="2">{{ $numIrr }} (continuação)</th></tr></thead>
+          <tbody>
+          {{-- Dois por linha: cabem mais problemas com foto na primeira folha. --}}
+          @foreach (array_chunk($irregulares, 2) as $dupla)
+            <tr>
+              @foreach ($dupla as $i)
+              <td class="irr-c">
+                <div class="irr-rot">{{ $i['n'] }}. {{ $i['rotulo'] }}</div>
+                @if ($i['obs'])<div class="det-linha">{!! nl2br(e($i['obs'])) !!}</div>@endif
+                @if (! empty($i['artigos']))<div class="det-linha"><span class="det-lbl">Enquadramento:</span> {{ collect($i['artigos'])->map($artigoTxt)->implode('; ') }}</div>@endif
+                @if ($i['exig'])<div class="det-linha"><span class="det-lbl">Exigência:</span> {{ $i['exig'] }} <span class="det-lbl">· Prazo:</span> {{ $prazo($i['prazo']) }}</div>@endif
+                @foreach (array_chunk($i['imagens'], 2) as $fila)
+                  <table class="mini"><tr>
+                    @foreach ($fila as $f)
+                      <td><img src="{{ $f['src'] }}" alt="" style="max-width:{{ count($i['imagens']) > 1 ? 43 : 60 }}mm;max-height:{{ count($i['imagens']) > 1 ? 34 : 42 }}mm"><div class="mini-leg">Foto {{ $f['n'] }} · {{ $f['quando'] }}</div></td>
+                    @endforeach
+                  </tr></table>
+                @endforeach
+              </td>
+              @endforeach
+              @if (count($dupla) === 1)<td class="irr-c"></td>@endif
+            </tr>
+          @endforeach
+          </tbody>
+        </table>
+      @else
+        <div class="sec"><div class="sec-tit">{{ $numIrr }}</div><p class="vazio">Nenhum item irregular.</p></div>
+      @endif
+
+      {{-- ═══ O RELATÓRIO COMPLETO ═══ --}}
+      <div class="completo"></div>
       @if ($v->descricao)
         <div class="sec">
           <div class="sec-tit">{{ $sec('Descrição') }}</div>
@@ -227,12 +288,16 @@
             <table class="dados">
               <tr><th class="num">Item</th><th>Verificação</th><th>Resultado</th><th>Fotos</th></tr>
               @foreach ($g['itens'] as $i)
-                @php $temDet = $i['obs'] || ! empty($i['artigos']) || $i['exig'] || $i['nota']; @endphp
+                @php
+                  // O irregular já está inteiro na primeira parte; aqui só a referência.
+                  $naCapa = in_array($i['n'], $itensNaCapa, true);
+                  $temDet = ! $naCapa && ($i['obs'] || ! empty($i['artigos']) || $i['exig'] || $i['nota']);
+                @endphp
                 <tr>
                   <td class="num" @if ($temDet) rowspan="2" @endif>{{ $i['n'] }}</td>
                   <td>{{ $i['rotulo'] }}</td>
                   <td class="res">
-                    @if ($i['classe'] === 'nao')<span class="marca-nao">{{ $i['res'] }}</span>
+                    @if ($i['classe'] === 'nao')<span class="marca-nao">{{ $i['res'] }}</span><br><span class="nota">ver Itens irregulares</span>
                     @elseif ($i['classe'] === 'vazio')<span class="marca-vazio">{{ $i['res'] }}</span>
                     @else{{ $i['res'] }}@endif
                   </td>
@@ -252,25 +317,6 @@
         </div>
       @endif
 
-      {{-- CONSTATAÇÕES E EXIGÊNCIAS — o que a notificação vai cobrar. --}}
-      @if (count($constatacoes))
-        <div class="sec">
-          <div class="sec-tit">{{ $sec('Constatações e exigências') }}</div>
-          <table class="dados">
-            <tr><th class="num">Item</th><th>Constatação</th><th>Enquadramento</th><th>Exigência</th><th class="qt">Prazo</th></tr>
-            @foreach ($constatacoes as $i)
-              <tr>
-                <td class="num">{{ $i['n'] }}</td>
-                <td><b>{{ $i['rotulo'] }}</b>@if ($i['obs'])<div class="det-linha">{!! nl2br(e($i['obs'])) !!}</div>@endif</td>
-                <td>{{ collect($i['artigos'])->map($artigoTxt)->implode('; ') ?: '—' }}</td>
-                <td>{{ $i['exig'] ?: '—' }}</td>
-                <td class="qt">{{ $prazo($i['prazo']) }}</td>
-              </tr>
-            @endforeach
-          </table>
-        </div>
-      @endif
-
       @if ($anexos->count())
         <div class="sec">
           <div class="sec-tit">{{ $sec('Documentos consultados') }}</div>
@@ -282,14 +328,18 @@
         </div>
       @endif
 
-      <div class="sec">
-        <div class="sec-tit">{{ $sec('Conclusão') }}</div>
-        <table class="conclusao"><tr>
-          <td><span class="concl-lbl">Resultado da vistoria</span>
-            @if ($v->conclusao)<span class="concl-val">{{ $v->conclusao }}</span>@else<span class="vazio">Vistoria ainda não concluída.</span>@endif</td>
-          <td style="width:34%"><span class="concl-lbl">Concluída em</span>{{ \App\Models\Vg\VgVistoria::local($v->concluida_em, 'd/m/Y H:i') ?? '—' }}</td>
-        </tr></table>
-      </div>
+      @if (count($demaisFotos))
+        <div class="sec">
+          <div class="sec-tit">{{ $sec(count($irregulares) ? 'Demais fotos' : 'Fotos') }}</div>
+          @foreach (array_chunk($demaisFotos, 4) as $fila)
+            <table class="mini" style="page-break-inside:avoid"><tr>
+              @foreach ($fila as $f)
+                <td style="width:46mm"><img src="{{ $f['src'] }}" alt="" style="max-width:45mm;max-height:36mm"><div class="mini-leg"><b>Foto {{ $f['n'] }}</b> · {{ $f['legenda'] }}@if ($f['quando']) · {{ $f['quando'] }}@endif</div></td>
+              @endforeach
+            </tr></table>
+          @endforeach
+        </div>
+      @endif
 
       {{-- Uma assinatura por fiscal, duas por linha; quem não assinou sai com o
            espaço em branco e o nome. --}}
@@ -309,24 +359,6 @@
           </tr>
         @endforeach
       </table>
-
-      {{-- REGISTRO FOTOGRÁFICO: as fotos numeradas, duas por linha. --}}
-      @if (count($registro))
-        <div class="sec sec-fotos">
-          <div class="sec-tit">{{ $sec('Registro fotográfico') }}</div>
-          @foreach (array_chunk($registro, 2) as $par)
-            <table class="fotos"><tr>
-              @foreach ($par as $f)
-                <td>
-                  <div class="foto-img"><img src="{{ $f['src'] }}" alt=""></div>
-                  <div class="foto-leg"><b>Foto {{ $f['n'] }}</b> — {{ $f['legenda'] }}@if ($f['quando']) · {{ $f['quando'] }}@endif</div>
-                </td>
-              @endforeach
-              @if (count($par) === 1)<td class="vago"></td>@endif
-            </tr></table>
-          @endforeach
-        </div>
-      @endif
 
 @include('impressao._pagina-fecha')
 

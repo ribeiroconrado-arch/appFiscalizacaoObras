@@ -22,7 +22,8 @@
  * não é texto corrido); `data-ditado-maiusculas` escreve em maiúsculas (a
  * observação da denúncia, como no app antigo). O texto entra onde está o
  * cursor. Comandos falados: "vírgula", "ponto final", "ponto de
- * interrogação", "dois pontos", "nova linha", "parágrafo".
+ * interrogação", "dois pontos", "nova linha", "parágrafo". Número por extenso
+ * entra em algarismos (numero-falado.js).
  *
  * Firefox não tem o reconhecimento: o botão não aparece. No iPhone o Safari
  * tem, mas pior; o microfone do próprio teclado continua valendo.
@@ -65,6 +66,8 @@ const Ditado = (() => {
    */
   function ouvir(op) {
     if (!Reconhecedor) return null
+    // Fora do HTTPS o navegador nega o microfone sem perguntar.
+    if (!window.isSecureContext) { toast('O ditado só funciona no endereço seguro (https) do sistema.', 'err'); return null }
     let ligado = true, silencios = 0, ultimo = '', rec = null, encerrado = false
     /** Avisa o fim UMA vez — seja pela pausa, pelo erro ou pelo toque em parar. */
     const encerrar = motivo => { if (encerrado) return; encerrado = true; ligado = false; op.aoFim?.(motivo) }
@@ -95,15 +98,21 @@ const Ditado = (() => {
         }
       }
       r.onerror = e => {
-        if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        if (e.error === 'not-allowed') {
           ligado = false
-          toast('Permita o microfone para ditar (no cadeado da barra de endereço).', 'err')
+          toast('O microfone está bloqueado para este site. Libere no cadeado da barra de endereço › Permissões › Microfone.', 'err')
+        } else if (e.error === 'service-not-allowed' || e.error === 'language-not-supported') {
+          ligado = false
+          toast('Este navegador não oferece o ditado em português. Use o Chrome atualizado ou o microfone do teclado.', 'err')
         } else if (e.error === 'audio-capture') {
           ligado = false
           toast('O microfone não respondeu. Outro aplicativo pode estar usando-o.', 'err')
         } else if (e.error === 'network') {
           ligado = false
           toast('Sem internet: o ditado do navegador precisa de conexão.', 'err')
+        } else if (e.error !== 'no-speech' && e.error !== 'aborted') {
+          ligado = false
+          toast('O ditado parou (' + e.error + '). Toque no microfone para tentar de novo.', 'err')
         }
         // no-speech e aborted: a sessão termina e o onend decide.
       }
@@ -115,7 +124,21 @@ const Ditado = (() => {
         encerrar(silencios >= SILENCIOS_MAX ? 'silencio' : 'fim')
       }
       rec = r
-      try { r.start() } catch { rec = null; encerrar('erro') }
+      // Há Android em que o reconhecimento existe mas nunca começa, e não
+      // avisa: em 8 s sem abrir o microfone, desliga e diz.
+      let vigia = null, aberto = false
+      const naoAbriu = () => {
+        if (encerrado || rec !== r) return
+        toast('O microfone não abriu. Verifique se o aplicativo do Google está ativo, ou use o microfone do teclado.', 'err')
+        try { r.abort() } catch {}
+        encerrar('erro')
+      }
+      // Com a permissão ainda por dar, o tempo é o do usuário lendo o pedido.
+      const vigiar = ms => { if (!encerrado && rec === r && !aberto) vigia = setTimeout(naoAbriu, ms) }
+      if (navigator.permissions?.query) navigator.permissions.query({ name: 'microphone' }).then(p => vigiar(p.state === 'granted' ? 8000 : 40000), () => vigiar(40000))
+      else vigiar(40000)
+      for (const ev of ['start', 'audiostart', 'error', 'end']) r.addEventListener(ev, () => { aberto = true; clearTimeout(vigia) })
+      try { r.start() } catch { clearTimeout(vigia); rec = null; toast('Não foi possível abrir o microfone. Tente de novo.', 'err'); encerrar('erro') }
     }
     abrir()
     // PARAR fecha o microfone NA HORA (07/12/2026). Antes o botão esperava o
@@ -179,7 +202,7 @@ const Ditado = (() => {
   /** Escreve no campo, no lugar do cursor, e avisa quem escuta o campo. */
   function _escrever(campo, texto) {
     const maiusc = campo.hasAttribute('data-ditado-maiusculas')
-    let t = _pontuar(texto.trim())
+    let t = _pontuar(NumeroFalado.noTexto(texto.trim()))
     if (maiusc) t = t.toUpperCase()
     const antes = base.antes
     // Maiúscula no começo da frase (campo vazio, ou depois de . ? ! ou linha nova).

@@ -31,6 +31,7 @@
 <link rel="stylesheet" href="@assetv('css/temas.css')">
 <link rel="stylesheet" href="@assetv('css/app.css')">
 <link rel="stylesheet" href="@assetv('css/tema-f.css')">
+<link rel="stylesheet" href="@assetv('css/camera.css')">
 <link rel="stylesheet" href="@assetv('css/importacoes.css')">
 <link rel="stylesheet" href="@assetv('css/identidades.css')">
 <link rel="stylesheet" href="@assetv('css/painel-responsivo.css')">
@@ -2455,7 +2456,7 @@
         </div>
         <div class="field">
           <label for="nd-aut-email">E-mail <small class="doc-rot-obs">(opcional)</small></label>
-          <input type="email" id="nd-aut-email" maxlength="160" data-lock placeholder="email@exemplo.com" autocomplete="off">
+          <input type="email" id="nd-aut-email" maxlength="160" data-lock placeholder="email@exemplo.com" autocomplete="off" onblur="conferirEmailCampo(this)">
         </div>
       </div>
 
@@ -2990,7 +2991,6 @@
            por documento-anexos.js. --}}
       <div class="sec-title">Juntar ao documento</div>
       <div id="nd-anexos"></div>
-      <input type="file" id="anx-camera" accept="image/*" capture="environment" hidden onchange="escolherFotoAnexo(this, true)">
       <input type="file" id="anx-galeria" accept="image/*" hidden onchange="escolherFotoAnexo(this, false)">
       <input type="file" id="anx-pdf" accept="application/pdf" hidden onchange="escolherPdfAnexo(this)">
     </div>
@@ -3824,6 +3824,10 @@
         <option value="atendido">Atendido</option>
         <option value="cancelado">Cancelado</option>
         <option value="defendido">Defendido</option>
+        {{-- O resultado é da vistoria; os de cima, das peças. --}}
+        @foreach (\App\Http\Controllers\DocumentoController::resultadosDeVistoria() as $r)
+          <option value="resultado:{{ $r }}">Vistoria: {{ $r }}</option>
+        @endforeach
       </select>
     </div>
 
@@ -3975,7 +3979,7 @@
       </div>
       <div class="g2 den-fonte" data-fonte="Empresa" hidden>
         <div class="field"><label for="dn-emp-nome">Empresa</label><input type="text" id="dn-emp-nome" maxlength="160" placeholder="Razão social"></div>
-        <div class="field"><label for="dn-emp-cnpj">CNPJ</label><input type="text" id="dn-emp-cnpj" maxlength="18" inputmode="numeric" placeholder="00.000.000/0000-00" oninput="mascararCpfCnpj(this)" onblur="conferirCpfCnpjCampo(this)"></div>
+        <div class="field"><label for="dn-emp-cnpj">CNPJ</label><input type="text" id="dn-emp-cnpj" maxlength="18" inputmode="numeric" placeholder="00.000.000/0000-00" oninput="mascararCpfCnpj(this)" onblur="conferirCpfCnpjCampo(this) && consultarCnpj(this, { 'dn-emp-nome': ['Empresa', 'nome'] })"></div>
       </div>
       <div class="den-veiculo den-fonte" data-fonte="Veículo" hidden>
         <div class="field"><label for="dn-placa">Placa</label><input type="text" id="dn-placa" maxlength="8" class="mono" placeholder="ABC1D23"></div>
@@ -4016,17 +4020,21 @@
   </div>
 </div>
 
-{{-- ══════ DENÚNCIAS: FICHA ══════ --}}
-<div class="modal-bg" id="m-den-ver" onclick="fModal()">
-  <div class="modal modal-trab" onclick="event.stopPropagation()">
-    <button class="modal-x" onclick="fModalBtn('m-den-ver')">&#10005;</button>
-    <h3 class="fi-cabeca">
-      <span class="cab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg></span>
-      <span>Denúncia</span>
-      <span class="proto-badge" id="dv-protocolo"></span>
-    </h3>
-    <div class="mt-corpo" id="dv-corpo"></div>
-    <div class="btn-row" id="dv-acoes"></div>
+{{-- ══════ DENÚNCIAS: FICHA ══════
+     Refeita em 13/12/2026 no desenho do AppPOSTURAS: protocolo no alto, selo
+     da tratativa, os dados em duas colunas, a origem do som, as outras
+     denúncias do endereço e as ações no pé ("Opções" e "Editar"). O conteúdo
+     é montado em denuncias.js › renderFichaDen; o estilo é .dnv, em
+     denuncias.css. --}}
+<div class="modal-bg dnv-fundo" id="m-den-ver" onclick="fModal()">
+  <div class="modal dnv" onclick="event.stopPropagation()" role="dialog" aria-modal="true" aria-labelledby="dv-protocolo">
+    <header class="dnv-cab">
+      <div><small>Protocolo</small><code id="dv-protocolo"></code></div>
+      <button type="button" class="dnv-x" onclick="fModalBtn('m-den-ver')" aria-label="Fechar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </header>
+    <div class="dnv-corpo" id="dv-corpo"></div>
+    <footer class="dnv-pe" id="dv-acoes"></footer>
   </div>
 </div>
 @endif
@@ -4137,11 +4145,11 @@
     <div class="field">
       <label for="np-documento">CPF/CNPJ</label>
       <input type="text" id="np-documento" class="mono" maxlength="18" inputmode="numeric" autocomplete="off"
-             placeholder="000.000.000-00" oninput="mascararCpfCnpj(this)" onblur="conferirCpfCnpjCampo(this)">
+             placeholder="000.000.000-00" oninput="mascararCpfCnpj(this)" onblur="conferirCpfCnpjCampo(this) && cnpjDoProtocolo(this)">
     </div>
     <div class="field">
       <label for="np-contato">Telefone ou e-mail</label>
-      <input type="text" id="np-contato" maxlength="120">
+      <input type="text" id="np-contato" data-caixa-livre maxlength="120" placeholder="(66) 99999-9999" oninput="mascararContato(this)" onblur="conferirContatoCampo(this)">
     </div>
 
     <div class="sec-title">Prazos</div>
@@ -4226,7 +4234,7 @@
     <div class="field"><label for="us-nome">Nome</label><input type="text" id="us-nome" maxlength="160"></div>
     {{-- Um dos dois basta: é por um deles que o usuário entra. --}}
     <div class="field"><label for="us-matricula">Matrícula</label><input type="text" id="us-matricula" maxlength="30"></div>
-    <div class="field"><label for="us-email">E-mail <span class="lembrar-obs">— opcional se houver matrícula</span></label><input type="email" id="us-email" maxlength="160"></div>
+    <div class="field"><label for="us-email">E-mail <span class="lembrar-obs">— opcional se houver matrícula</span></label><input type="email" id="us-email" maxlength="160" onblur="conferirEmailCampo(this)"></div>
 
     <div class="sec-title">Acesso</div>
     <div class="field">
@@ -4690,6 +4698,7 @@ window.SATELITE_ALT = {{ Js::from($sateliteAlt) }}
 <script src="{{ asset('vendor/leaflet-1.9.4/leaflet.js') }}"></script>
 <script src="@assetv('js/ui.js')"></script>
 {{-- Ditado por voz em todo campo de texto longo (Web Speech, acertado para o Android). --}}
+<script src="@assetv('js/numero-falado.js')"></script>
 <script src="@assetv('js/ditado.js')"></script>
 {{-- O registro das camadas vem cedo: os módulos seguintes registram as suas. --}}
 <script src="@assetv('js/camadas-mapa.js')"></script>
@@ -4746,6 +4755,7 @@ window.SATELITE_ALT = {{ Js::from($sateliteAlt) }}
 <script src="@assetv('js/documentos.js')"></script>
 <script src="@assetv('js/documento-form.js')"></script>
 <script src="@assetv('js/documento-lavratura.js')"></script>
+<script src="@assetv('js/camera.js')"></script>
 <script src="@assetv('js/documento-anexos.js')"></script>
 <script src="@assetv('js/documento-defesa.js')"></script>
 {{-- Medição de ruído, veículo e bens apreendidos — só nas peças de Posturas. --}}

@@ -523,6 +523,11 @@ Route::middleware(['auth', 'auth.session', 'interno'])->group(function () {
         Route::post('/modelos/exemplos', 'exemplos');
         Route::put('/modelos/{modelo}', 'salvarModelo')->whereNumber('modelo');
         Route::post('/modelos/{modelo}/publicar', 'publicar')->whereNumber('modelo');
+        // Textos padrão do parecer: todos leem, o administrador cadastra.
+        Route::get('/pareceres', 'pareceres');
+        Route::post('/pareceres', 'salvarParecer');
+        Route::put('/pareceres/{parecer}', 'salvarParecer')->whereNumber('parecer');
+        Route::delete('/pareceres/{parecer}', 'apagarParecer')->whereNumber('parecer');
         Route::get('/', 'vistorias');
         Route::post('/', 'criarVistoria')->middleware('throttle:pesado');
         Route::get('/{vistoria}', 'mostrar')->whereNumber('vistoria');

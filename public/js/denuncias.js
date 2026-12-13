@@ -359,61 +359,86 @@ async function abrirDenuncia(id) {
   } catch (e) { toast(e.message, 'err') }
 }
 
+/** Na ficha, Orientado sai azul e Improcedente cinza-azulado, como no AppPOSTURAS; lista e mapa seguem as cores de lá. */
+const _classeNaFicha = t => t === 'Orientado' ? 'bd-vig' : t?.startsWith('Improcedente') ? 'dnv-improc' : corDaTratativa(t).classe
+
+/** "Improcedente (…)" leva ×, o pendente um relógio, o resto um visto. */
+function _iconeDaTratativa(t) {
+  const d = !t ? '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'
+    : t === 'Cancelado' || t.startsWith('Improcedente') ? '<path d="M6 6l12 12M18 6 6 18"/>' : '<path d="M5 12.5l4.5 4.5L19 7.5"/>'
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`
+}
+
 function renderFichaDen(d) {
+  const ic = p => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`
   document.getElementById('dv-protocolo').textContent = d.protocolo || 'sem protocolo'
-  const linha = (rot, valor) => valor ? `<tr><td>${esc(rot)}</td><td>${valor}</td></tr>` : ''
-  const fonte = d.fonte === 'Empresa'
-    ? linha('Empresa', esc(d.empresa_nome || '—')) + linha('CNPJ', esc(d.empresa_cnpj || ''))
-    : d.fonte === 'Veículo'
-      ? linha('Placa', `<span class="mono">${esc(d.placa || '—')}</span>`)
-        + linha('Veículo', esc([d.veic_marca, d.veic_modelo, d.veic_cor].filter(Boolean).join(' · ')))
-      : linha('Responsável', esc(d.resp_nome || '')) + linha('CPF', esc(d.resp_cpf || ''))
+  const campo = (rot, valor, larga) => `<div${larga ? ' class="larga"' : ''}><dt>${rot}</dt><dd>${valor || '—'}</dd></div>`
+  // "05/12/2026 22:40" → "05/12/26 - 22:40"
+  const curta = t => String(t || '').replace(/^(\d\d\/\d\d\/)\d\d(\d\d) (.+)$/, '$1$2 - $3')
 
-  const docs = d.documentos.length
-    ? `<div class="sec-title">Peças geradas</div>${d.documentos.map(x => `
-        <button type="button" class="den-doc" onclick="fModalBtn('m-den-ver');abrirDocumento(${Number(x.id)})">
-          <span class="proto-badge">${esc(x.numero || 'rascunho')}</span><span>${esc(x.tipo)}</span></button>`).join('')}`
+  const fonte = (d.fonte === 'Empresa' ? [d.empresa_nome, d.empresa_cnpj && 'CNPJ ' + d.empresa_cnpj]
+    : d.fonte === 'Veículo' ? [d.placa, [d.veic_marca, d.veic_modelo, d.veic_cor].filter(Boolean).join(' · ')]
+      : [d.resp_nome, d.resp_cpf && 'CPF ' + d.resp_cpf]).filter(Boolean)
+
+  const outras = (d.outras || []).length
+    ? `<section class="dnv-outras"><h4>${ic('<path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17h.01"/>')}Outras denúncias no mesmo endereço</h4>${d.outras.map(x => `
+        <button type="button" onclick="abrirDenuncia(${Number(x.id)})"><span><span class="badge ${_classeNaFicha(x.tratativa)}">${esc(x.tratativa || 'Pendente')}</span><time>${esc(curta(x.data))}</time></span><code>${esc(x.protocolo || 'sem protocolo')}</code></button>`).join('')}</section>`
     : ''
-
-  // A vistoria ligada à denúncia responde por ela: a conclusão aparece aqui.
+  // A vistoria ligada à denúncia responde por ela: o resultado aparece aqui.
   const vists = (d.vistorias || []).length
-    ? `<div class="sec-title">Vistorias</div>${d.vistorias.map(v => `
+    ? `<section><h4>Vistorias</h4>${d.vistorias.map(v => `
         <button type="button" class="den-doc den-vist" onclick="abrirVistoriaGuiada(${Number(v.id)})"><span class="proto-badge">${esc(v.numero)}</span><span>${esc(v.modelo || 'Vistoria')}</span>
           <span class="badge ${esc(v.classe)}">${esc(v.conclusao || 'Em andamento')}</span>
-          <span class="tl-cinza">${esc(v.quando || '')}</span></button>`).join('')}`
+          <span class="tl-cinza">${esc(v.quando || '')}</span></button>`).join('')}</section>`
     : ''
-
+  const docs = d.documentos.length
+    ? `<section><h4>Peças geradas</h4>${d.documentos.map(x => `
+        <button type="button" class="den-doc" onclick="fModalBtn('m-den-ver');abrirDocumento(${Number(x.id)})">
+          <span class="proto-badge">${esc(x.numero || 'rascunho')}</span><span>${esc(x.tipo)}</span></button>`).join('')}</section>`
+    : ''
   const logs = d.logs.length
-    ? `<div class="sec-title">Histórico</div><div class="den-logs">${d.logs.map(l => `
+    ? `<details class="dnv-hist"><summary>Histórico <small>${d.logs.length}</small></summary><div class="den-logs">${d.logs.map(l => `
         <div class="den-log"><b>${esc(l.acao)}</b> <span class="tl-cinza">${esc(l.em || '')} · ${esc(l.agente || '')}${l.mat ? ' · ' + esc(l.mat) : ''}</span>
-          ${l.mudancas.length ? `<div>${l.mudancas.map(m => '• ' + esc(m)).join('<br>')}</div>` : ''}</div>`).join('')}</div>`
+          ${l.mudancas.length ? `<div>${l.mudancas.map(m => '• ' + esc(m)).join('<br>')}</div>` : ''}</div>`).join('')}</div></details>`
     : ''
 
-  document.getElementById('dv-corpo').innerHTML = `
-    <div class="den-ficha-topo">${seloDaTratativa(d.tratativa)}<span class="tl-cinza">${esc(d.data || '')}</span></div>
-    <table class="balao4-tab den-ficha-tab">
-      ${linha('Endereço', esc(d.endereco) + (d.local_tipo && d.local_tipo !== 'Local Exato' ? ` <span class="tl-cinza">(${esc(d.local_tipo)})</span>` : ''))}
-      ${linha('Bairro', esc(d.bairro || ''))}
-      ${linha('GPS', d.lat ? `${Number(d.lat).toFixed(6)}, ${Number(d.lng).toFixed(6)}${d.gps_precisao ? ` <span class="tl-cinza">(±${Math.round(d.gps_precisao)} m)</span>` : ''}` : '')}
-      ${linha('Fonte sonora', esc(d.fonte || ''))}
-      ${fonte}
-      ${linha('Agente', esc(d.agente || '') + (d.matricula ? ` <span class="tl-cinza">· ${esc(d.matricula)}</span>` : ''))}
-      ${linha('Observação', `<span class="balao4-quebra">${esc(d.obs || '')}</span>`)}
-      ${d.cancelada ? linha('Cancelada', esc([d.cancelado_em, d.cancelado_por].filter(Boolean).join(' · '))) : ''}
-    </table>
-    ${vists}${docs}${logs}`
+  const corpo = document.getElementById('dv-corpo')
+  corpo.innerHTML = `
+    <span class="badge dnv-selo ${_classeNaFicha(d.tratativa)}">${_iconeDaTratativa(d.tratativa)}${esc(d.tratativa || 'Pendente')}</span>
+    ${d.cancelada ? `<p class="dnv-nota">Cancelada ${esc([d.cancelado_em && 'em ' + d.cancelado_em, d.cancelado_por && 'por ' + d.cancelado_por].filter(Boolean).join(' '))}</p>` : ''}
+    <dl class="dnv-grade">
+      ${campo('Logradouro', esc(d.logradouro || ''))}${campo('Número', esc(d.numero || ''))}
+      ${campo('Bairro', esc(d.bairro || ''))}${campo('Localização', esc(d.local_tipo || ''))}
+      ${campo('Data/Hora', esc(curta(d.data)))}${campo('Agente · Matrícula', esc([d.agente, d.matricula].filter(Boolean).join(' · ')))}
+      ${d.lat ? campo('GPS', `${Number(d.lat).toFixed(6)}, ${Number(d.lng).toFixed(6)}${d.gps_precisao ? ` (±${Math.round(d.gps_precisao)} m)` : ''}`, true) : ''}
+      ${d.obs ? campo('Observação', `<span class="dnv-obs">${esc(d.obs)}</span>`, true) : ''}
+    </dl>
+    ${d.fonte ? `<section class="dnv-fonte"><h4>Origem da fonte sonora</h4><b>${esc(d.fonte)}</b>${fonte.map(x => `<span>${esc(x)}</span>`).join('')}</section>` : ''}
+    ${outras}${vists}${docs}${logs}`
+  corpo.scrollTop = 0
 
-  // A ação principal fica à direita, como no resto do sistema; cancelar, que
-  // não tem volta, fica separada à esquerda.
+  // Tudo que não é editar mora em "Opções"; cancelar, que não tem volta, por último.
+  const op = [
+    d.lat && ['verDenunciaNoMapa()', 'Ver no mapa'],
+    window.PODE_EDITAR && !d.cancelada && [`irParaVistoriaGuiada({ denuncia: ${Number(d.id)} })`, 'Vistoriar'],
+    d.pode_notificar && ['gerarNotificacaoDaDenuncia()', 'Gerar notificação'],
+    d.pode_editar && ['cancelarDenuncia()', 'Cancelar denúncia', 'perigo'],
+  ].filter(Boolean)
   document.getElementById('dv-acoes').innerHTML = `
-    ${d.pode_editar ? '<button class="btn danger" onclick="cancelarDenuncia()">Cancelar denúncia</button>' : ''}
-    <div style="flex:1"></div>
-    ${d.lat ? '<button class="btn" onclick="verDenunciaNoMapa()">Ver no mapa</button>' : ''}
-    ${d.pode_editar ? '<button class="btn" onclick="editarDenuncia()">Editar</button>' : ''}
-    ${window.PODE_EDITAR && !d.cancelada ? `<button class="btn" onclick="irParaVistoriaGuiada({ denuncia: ${Number(d.id)} })">Vistoriar</button>` : ''}
-    ${d.pode_notificar ? '<button class="btn primary" onclick="gerarNotificacaoDaDenuncia()">Gerar notificação</button>' : ''}
-    ${!d.pode_editar && !d.pode_notificar ? '<button class="btn" onclick="fModalBtn(\'m-den-ver\')">Fechar</button>' : ''}`
+    ${op.length ? `<div class="dnv-op"><div class="dnv-menu" id="dv-menu" role="menu" hidden>${op.map(([fn, t, c]) => `<button type="button" role="menuitem" class="${c || ''}" onclick="opcoesDaDenuncia(false);${fn}">${t}</button>`).join('')}</div>
+      <button type="button" class="dnv-bt" id="dv-opcoes" aria-haspopup="menu" aria-expanded="false" onclick="opcoesDaDenuncia()">${ic('<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>')}Opções</button></div>` : ''}
+    ${d.pode_editar ? `<button type="button" class="dnv-bt verde" onclick="editarDenuncia()">${ic('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>')}Editar</button>` : ''}
+    ${!op.length && !d.pode_editar ? '<button type="button" class="dnv-bt" onclick="fModalBtn(\'m-den-ver\')">Fechar</button>' : ''}`
 }
+
+/** Abre ou fecha o menu "Opções" da ficha. @param {boolean} [abrir] */
+function opcoesDaDenuncia(abrir) {
+  const m = document.getElementById('dv-menu'), b = document.getElementById('dv-opcoes')
+  if (!m) return
+  m.hidden = !(abrir ?? m.hidden)
+  b.setAttribute('aria-expanded', String(!m.hidden))
+}
+document.addEventListener('click', e => { if (!e.target.closest('.dnv-op')) opcoesDaDenuncia(false) })
 
 /**
  * Cancela, com o motivo se o agente quiser dizer. Como lá, o cancelamento não
@@ -552,6 +577,7 @@ function editarDenuncia() {
   g('dn-resp-cpf').value = d.resp_cpf || ''
   g('dn-emp-nome').value = d.empresa_nome || ''
   g('dn-emp-cnpj').value = d.empresa_cnpj || ''
+  esquecerCnpj('dn-emp-cnpj')
   g('dn-placa').value = d.placa || ''
   g('dn-vmarca').value = d.veic_marca || ''
   g('dn-vmodelo').value = d.veic_modelo || ''
@@ -835,24 +861,6 @@ function ditarObsDen() {
 // errado. Sem a palavra "bairro", o que vem depois do número é tentado como
 // bairro; e a rua com um bairro só ligado já o preenche (ruaEscolhidaDen).
 
-const _DN_NUMEROS = { zero: 0, um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9,
-  dez: 10, onze: 11, doze: 12, treze: 13, quatorze: 14, catorze: 14, quinze: 15, dezesseis: 16, dezessete: 17, dezoito: 18, dezenove: 19,
-  vinte: 20, trinta: 30, quarenta: 40, cinquenta: 50, sessenta: 60, setenta: 70, oitenta: 80, noventa: 90,
-  cem: 100, cento: 100, duzentos: 200, trezentos: 300, quatrocentos: 400, quinhentos: 500,
-  seiscentos: 600, setecentos: 700, oitocentos: 800, novecentos: 900, mil: 1000 }
-
-/** "mil duzentos e trinta" → 1230; o que não for número por extenso → null. */
-function _dnNumeroFalado(s) {
-  const ws = s.split(/\s+/).filter(w => w && w !== 'e')
-  if (!ws.length || !ws.every(w => w in _DN_NUMEROS)) return null
-  let total = 0, parcial = 0
-  for (const w of ws) {
-    const v = _DN_NUMEROS[w]
-    if (v === 1000) { total += (parcial || 1) * 1000; parcial = 0 } else parcial += v
-  }
-  return total + parcial
-}
-
 const _dnSemAcento = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const _DN_TIPOS = /^(rua|r|avenida|av|travessa|tv|alameda|al|estrada|est|rodovia|rod|praca|pc|beco|via)\.?\s+/
 
@@ -911,25 +919,38 @@ function separarEnderecoFalado(texto) {
     const mr = bairro.match(/\b(rua|avenida|travessa|alameda|estrada|rodovia)\b/)
     if (mr && mr.index > 0) { t = (t + ' ' + bairro.slice(mr.index)).trim(); bairro = bairro.slice(0, mr.index).trim() }
   }
+  // "bairro Castelândia número 30", sem repetir a rua: o número sai do bairro.
+  const mnb = bairro.match(new RegExp('\\b' + MARCA_NUM + '\\s+(.+)$'))
+  if (mnb) { t = (t + ' ' + bairro.slice(mnb.index)).trim(); bairro = bairro.slice(0, mnb.index).trim() }
   const mn = t.match(new RegExp('\\b' + MARCA_NUM + '\\s+(.+)$'))
   if (mn) {
     const resto = mn[1].trim()
-    const dig = resto.match(/^(\d+[a-z]?)\b\s*(.*)$/)
-    if (dig) { numero = dig[1]; if (!bairro && dig[2]) bairro = dig[2] }
-    else {
-      // Número por extenso: as palavras-número do começo; o resto, bairro.
-      const ws = resto.split(' ')
-      let k = 0
-      while (k < ws.length && (ws[k] in _DN_NUMEROS || ws[k] === 'e')) k++
-      const n = _dnNumeroFalado(ws.slice(0, k).join(' '))
-      if (n != null) numero = String(n)
-      if (!bairro && ws.slice(k).join(' ')) bairro = ws.slice(k).join(' ')
-    }
+    // Em algarismos, por extenso ou um a um (numero-falado.js); o resto, bairro.
+    const ws = resto.split(' '), n = NumeroFalado.ler(ws)
+    if (n) numero = n.numero
+    if (!bairro) bairro = ws.slice(n?.usadas || 0).join(' ')
     rua = t.slice(0, mn.index).trim()
   } else {
     // Sem "número": o primeiro número dito separa a rua do resto.
-    const md = t.match(/^(.*?)\s+(\d+[a-z]?)\b\s*(.*)$/)
-    if (md) { rua = md[1]; numero = md[2]; if (!bairro && md[3]) bairro = md[3] }
+    const ws = t.split(' ')
+    let k = ws.findIndex((w, i) => i > 0 && /^\d/.test(w))
+    // Por extenso só no FIM do trecho da rua, e nunca logo depois do tipo:
+    // "rua sete de setembro" e "rua quinze" são nomes, não números.
+    if (k < 0) {
+      // No meio, só o que não se confunde com nome: duas palavras-número
+      // seguidas, longe do tipo da via e sem "de" depois.
+      const ehN = w => NumeroFalado.ehNumero(w || '')
+      const m = ws.findIndex((w, i) => i > 1 && ehN(w) && !ehN(ws[i - 1]) && (ehN(ws[i + 1]) || (ws[i + 1] === 'e' && ehN(ws[i + 2]))))
+      if (m > 0) { let f = m; while (ehN(ws[f]) || ws[f] === 'e') f++; if (ws[f] !== 'de') k = m }
+    }
+    if (k < 0) {
+      let i = ws.length
+      while (i > 0 && (NumeroFalado.ehNumero(ws[i - 1]) || ws[i - 1] === 'e')) i--
+      while (ws[i] === 'e') i++
+      if (i < ws.length && i > 0 && !(i === 1 && _DN_TIPOS.test(ws[0] + ' '))) k = i
+    }
+    const n = k > 0 ? NumeroFalado.ler(ws.slice(k)) : null
+    if (n) { rua = ws.slice(0, k).join(' '); numero = n.numero; if (!bairro) bairro = ws.slice(k + n.usadas).join(' ') }
     else rua = t
   }
   bairro = bairro.replace(/^(do|da|de|no|na)\s+/, '').replace(/^bairro\s+/, '').trim()
@@ -958,14 +979,18 @@ function falarEnderecoDen() {
   const res = document.getElementById('dn-voz-end-res')
   if (dnState.vozEnd) { dnState.vozEnd.parar(); return }
   if (!Ditado.disponivel) { toast('Este navegador não reconhece voz. Use o microfone do teclado do celular.', 'aviso'); return }
-  const marcar = ligado => { btn.classList.toggle('ouvindo', ligado); btn.querySelector('span').textContent = ligado ? 'Ouvindo…' : 'Falar endereço' }
+  const marcar = ligado => { btn.classList.toggle('ouvindo', ligado); btn.querySelector('span').textContent = ligado ? 'Ouvindo… toque para parar' : 'Falar endereço' }
   res.hidden = false
   res.textContent = 'Fale: "rua …, número …, bairro …"'
   dnState.vozEnd = Ditado.ouvir({
     umaFrase: true,
     aoParcial: t => { if (t) res.textContent = '… ' + t },
     aoFinal: t => preencherEnderecoFaladoDen(t),
-    aoFim: () => { dnState.vozEnd = null; marcar(false) },
+    aoFim: motivo => {
+      dnState.vozEnd = null; marcar(false)
+      if (motivo === 'silencio') res.textContent = 'Não ouvi nada. Toque em "Falar endereço" e fale perto do aparelho.'
+      else if (motivo === 'erro') res.hidden = true
+    },
   })
   if (dnState.vozEnd) marcar(true)
 }

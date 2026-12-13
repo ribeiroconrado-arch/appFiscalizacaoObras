@@ -14,9 +14,14 @@ use App\Models\Vg\VgItem;
 use App\Models\Vg\VgLivre;
 use App\Models\Vg\VgModelo;
 use App\Models\Vg\VgModeloVersao;
+use App\Models\Vg\VgParecer;
+use App\Models\Vg\VgResultado;
 use App\Models\Vg\VgVinculo;
 use App\Models\Vg\VgVistoria;
 use App\Services\CabecalhoOficial;
+use App\Services\MapaEstatico;
+use App\Services\PaginacaoDocumentoA4;
+use App\Support\ImagemDoPapel;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -324,7 +329,7 @@ class VistoriaGuiadaController extends Controller
             'fiscais' => $v->fiscais->map(fn ($f) => $f->usuario?->name)->filter()->values(),
             'minha' => $v->relacionado($eu),
             'anexos' => $v->anexos_count, 'criada_em' => \App\Models\Vg\VgVistoria::local($v->created_at, 'd/m/Y H:i'),
-            'conclusao' => $v->conclusao,
+            'conclusao' => $v->conclusao, 'situacao' => $v->situacao(),
         ])]);
     }
 
@@ -464,7 +469,8 @@ class VistoriaGuiadaController extends Controller
         abort_unless($vistoria->iniciada_em, 422, 'A vistoria não foi iniciada.');
         $def = $vistoria->versao->definicao;
         $d = $request->validate([
-            'conclusao' => ['required', 'string', Rule::in($def['conclusoes'])],
+            'conclusao' => ['required', 'string', Rule::in(array_column($vistoria->resultados(), 'nome'))],
+            'parecer' => ['nullable', 'string', 'max:8000'],
             // O LEMBRETE DE VOLTAR, como na vistoria antiga: vira uma
             // sinalização "lembrete" do fiscal, que só aparece na data.
             'lembrar_em' => ['nullable', 'date', 'after:today'],
@@ -488,7 +494,7 @@ class VistoriaGuiadaController extends Controller
             throw ValidationException::withMessages(['pendencias' => array_slice($falta, 0, 8)]);
         }
         $efeito = DB::transaction(function () use ($vistoria, $d, $request) {
-            $vistoria->update(['conclusao' => $d['conclusao'], 'estado' => 'concluida', 'concluida_em' => now()]);
+            $vistoria->update(['conclusao' => $d['conclusao'], 'parecer' => trim($d['parecer'] ?? '') ?: null, 'estado' => 'concluida', 'concluida_em' => now()]);
             $servico = app(\App\Services\VistoriaGuiadaConcluida::class);
             $efeito = $servico->aoConcluir($vistoria, $request->user());
             // Depois de resolver as pendências: o lembrete novo não pode sair resolvido.
@@ -726,7 +732,10 @@ class VistoriaGuiadaController extends Controller
 
     public function relatorioPdf(VgVistoria $vistoria)
     {
-        $pdf = Pdf::loadView('impressao.vistoria-guiada', $this->montarRelatorio($vistoria, true) + ['navegador' => false])->setPaper('a4');
+        $pdf = PaginacaoDocumentoA4::aplicar(
+            Pdf::loadView('impressao.vistoria-guiada', $this->montarRelatorio($vistoria, true) + ['navegador' => false])->setPaper('a4'),
+            'Página {PAGE_NUM} de {PAGE_COUNT}'
+        );
         return $pdf->stream(str_replace(['/', ' '], ['-', '-'], $vistoria->numeroFormatado()) . '.pdf');
     }
 
@@ -744,7 +753,7 @@ class VistoriaGuiadaController extends Controller
         $img = function (VgArquivo $a) use ($paraPdf) {
             if (! $paraPdf) { return route('vg.arquivo', $a); }
             $d = Storage::disk('private');
-            return $d->exists($a->caminho) ? 'data:' . $a->mime . ';base64,' . base64_encode($d->get($a->caminho)) : null;
+            return $d->exists($a->caminho) ? 'data:image/jpeg;base64,' . base64_encode(ImagemDoPapel::reduzir($d->get($a->caminho), 760)) : null;
         };
         $fotos = $v->arquivos->where('papel', 'foto');
 
@@ -813,9 +822,26 @@ class VistoriaGuiadaController extends Controller
         $constatacoes = collect($grupos)->flatMap(fn ($g) => $g['itens'])
             ->filter(fn ($i) => $i['classe'] === 'nao' || ($i['livre'] && ($i['obs'] || $i['exig'])))->values()->all();
 
+        // A PRIMEIRA PÁGINA mostra o que está errado, com as fotos. Sem roteiro
+        // (rápida, ou só itens livres), o achado é o item livre — e ele só é
+        // "irregular" se o resultado da vistoria for.
+        $irregulares = collect($grupos)->flatMap(fn ($g) => $g['itens'])
+            ->filter(fn ($i) => $i['classe'] === 'nao' || ($i['livre'] && $v->situacao() === 'irregular'))->values()->all();
+        $porNumero = collect($registro)->keyBy('n');
+        $irregulares = array_map(fn ($i) => $i + ['imagens' => collect($i['fotos'])->map(fn ($n) => $porNumero[$n])->all()], $irregulares);
+        $naCapa = collect($irregulares)->flatMap(fn ($i) => $i['fotos'])->flip();
+        $gps = $v->gps_lat !== null ? ['lat' => $v->gps_lat, 'lng' => $v->gps_lng] : null;
+        $ponto = $gps ?? $v->ponto();
+
         $cab = app(CabecalhoOficial::class);
         return [
             'v' => $v, 'def' => $def,
+            'endereco' => $this->enderecoDoRelatorio($v), 'responsavel' => $this->responsavelDoRelatorio($v),
+            'ponto' => $ponto, 'porGps' => (bool) $gps,
+            'mapaImg' => $ponto ? app(MapaEstatico::class)->imagem($ponto['lat'], $ponto['lng']) : null,
+            'irregulares' => $irregulares, 'itensNaCapa' => array_column($irregulares, 'n'),
+            'demaisFotos' => array_values(array_filter($registro, fn ($f) => ! $naCapa->has($f['n']))),
+            'situacao' => $v->situacao(),
             'titulo' => 'RELATÓRIO DE VISTORIA', 'numero' => sprintf('%d/%04d', $v->exercicio, $v->numero),
             'orgao' => $cab->orgao($v->modulo), 'rodape' => $cab->rodape(), 'brasao' => $cab->brasao($paraPdf),
             'registro' => $registro, 'constatacoes' => $constatacoes,
@@ -829,9 +855,93 @@ class VistoriaGuiadaController extends Controller
         ];
     }
 
+    /** O endereço completo: o do imóvel ligado; sem ele, o da denúncia ou o local escrito. */
+    private function enderecoDoRelatorio(VgVistoria $v): ?string
+    {
+        if ($l = ($id = $v->loteId()) ? Lote::find($id) : null) {
+            $e = app(\App\Cadastro\EnderecosGravados::class)->doLote($l);
+            return collect([
+                trim(($e['logradouro'] ?? '') . ($e['numero_predial'] ? ', ' . $e['numero_predial'] : ''), ' ,'),
+                $l->quadra ? 'Quadra ' . $l->quadra : null, $l->numero_lote ? 'Lote ' . $l->numero_lote : null, $l->bairroOficial(),
+            ])->filter()->implode(' – ');
+        }
+        $d = ($id = $v->idsLigados('denuncia')[0] ?? null) ? Denuncia::find($id) : null;
+
+        return $d ? trim($d->endereco() . ($d->bairro ? ' – ' . $d->bairro : '')) : $v->local;
+    }
+
+    /**
+     * Quem responde pelo local, com CPF ou CNPJ: a pessoa ligada; sem ela, o
+     * responsável da denúncia ou o requerente do protocolo. O documento sai
+     * inteiro só para quem pode vê-lo, como na ficha da denúncia.
+     *
+     * @return array{nome:string, documento:?string}|null
+     */
+    private function responsavelDoRelatorio(VgVistoria $v): ?array
+    {
+        $achar = fn (string $tipo, string $classe) => ($id = $v->idsLigados($tipo)[0] ?? null) ? $classe::find($id) : null;
+        [$nome, $doc] = match (true) {
+            (bool) ($p = $achar('pessoa', Contribuinte::class)) => [$p->nome, $p->cpf_cnpj],
+            (bool) ($d = $achar('denuncia', Denuncia::class)) && ($d->resp_nome || $d->empresa_nome) => [$d->empresa_nome ?: $d->resp_nome, $d->empresa_cnpj ?: $d->resp_cpf],
+            (bool) ($t = $achar('protocolo', Protocolo::class)) && $t->requerente_nome => [$t->requerente_nome, $t->requerente_documento],
+            default => [null, null],
+        };
+        if (! $nome) { return null; }
+        $n = preg_replace('/\D/', '', (string) $doc);
+        $inteiro = match (strlen($n)) {
+            11 => vsprintf('%s%s%s.%s%s%s.%s%s%s-%s%s', str_split($n)),
+            14 => vsprintf('%s%s.%s%s%s.%s%s%s/%s%s%s%s-%s%s', str_split($n)),
+            default => null,
+        };
+
+        return ['nome' => $nome, 'documento' => auth()->user()?->podeVerDadosDoProprietario() ? $inteiro : Denuncia::mascarar($doc)];
+    }
+
+    // ══════════════ textos padrão do parecer ══════════════
+    // Todos do módulo leem (o fiscal escolhe na conclusão); só o administrador
+    // cadastra, altera e exclui.
+
+    public function pareceres(Request $request): JsonResponse
+    {
+        $m = $this->modulo($request);
+        // Os resultados possíveis no módulo, para o administrador escolher.
+        $doModelo = VgModelo::where('modulo', $m)->where('ativo', true)->get()
+            ->flatMap(fn (VgModelo $x) => $x->versaoVigente()?->definicao['conclusoes'] ?? [])->unique()->values()->all();
+
+        return response()->json([
+            'pareceres' => VgParecer::where('modulo', $m)->orderBy('titulo')->get(['id', 'titulo', 'resultado', 'texto']),
+            'resultados' => array_column(VgResultado::opcoes($m, $doModelo), 'nome'),
+        ]);
+    }
+
+    public function salvarParecer(Request $request, ?VgParecer $parecer = null): JsonResponse
+    {
+        $this->soAdmin($request);
+        $m = $this->modulo($request);
+        abort_if($parecer && $parecer->modulo !== $m, 404, 'Este texto é de outro módulo.');
+        $d = $request->validate([
+            'titulo' => ['required', 'string', 'max:120'],
+            'resultado' => ['nullable', 'string', 'max:120'],
+            'texto' => ['required', 'string', 'max:8000'],
+        ], [], ['titulo' => 'título']);
+        $parecer ??= new VgParecer(['modulo' => $m, 'user_id' => $request->user()->id]);
+        $parecer->fill($d)->save();
+
+        return response()->json($parecer->only(['id', 'titulo', 'resultado', 'texto']));
+    }
+
+    public function apagarParecer(Request $request, VgParecer $parecer): JsonResponse
+    {
+        $this->soAdmin($request);
+        abort_if($parecer->modulo !== $this->modulo($request), 404, 'Este texto é de outro módulo.');
+        $parecer->delete();
+
+        return response()->json(['ok' => true]);
+    }
+
     // ══════════════ apoio ══════════════
 
-    private function soAdmin(Request $r): void { abort_unless($r->user()->isAdmin(), 403, 'Só o administrador monta modelos.'); }
+    private function soAdmin(Request $r): void { abort_unless($r->user()->isAdmin(), 403, 'Só o administrador altera os modelos e os textos padrão.'); }
     /** O módulo em que o usuário está — o dos modelos que ele vê e monta. */
     private function modulo(Request $r): string { return \App\Support\Modulo::ativo($r->user()); }
     /** Modelo de outro módulo não se altera daqui: troque de módulo antes. */
@@ -1034,7 +1144,8 @@ class VistoriaGuiadaController extends Controller
                 ? ['data' => $l->lembrar_em?->format('d/m/Y'), 'motivo' => $l->comentario, 'status' => $l->status] : null,
             'gps' => $v->gps_lat !== null ? ['lat' => $v->gps_lat, 'lng' => $v->gps_lng, 'prec' => $v->gps_precisao] : null,
             'mapa' => $v->mapa_lat !== null ? ['lat' => $v->mapa_lat, 'lng' => $v->mapa_lng] : null,
-            'respostas' => (object) ($v->respostas ?? []), 'conclusao' => $v->conclusao,
+            'respostas' => (object) ($v->respostas ?? []), 'conclusao' => $v->conclusao, 'parecer' => $v->parecer,
+            'resultados' => $v->resultados(), 'situacao' => $v->situacao(),
             // Os artigos citados, para a tela mostrar o rótulo sem nova busca.
             'artigos' => (object) VgItem::rotulosArtigos(VgItem::artigosCitados($v->respostas ?? [])),
             'iniciada_em' => \App\Models\Vg\VgVistoria::local($v->iniciada_em, 'd/m/Y H:i'), 'concluida_em' => \App\Models\Vg\VgVistoria::local($v->concluida_em, 'd/m/Y H:i'),

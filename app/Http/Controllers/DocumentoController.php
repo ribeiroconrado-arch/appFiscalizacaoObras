@@ -113,7 +113,8 @@ class DocumentoController extends Controller
             // só os atos de campo. Entra aqui porque, para quem usa, os dois
             // estão na mesma lista e o filtro é um só.
             'tipo'   => ['nullable', Rule::in([...array_keys(Documento::TIPOS), 'vistoria'])],
-            'status' => ['nullable', Rule::in(['rascunho', 'gravado', 'lavrado', 'em_defesa', 'atendido', 'anulado', 'cancelado', 'defendido'])],
+            // "resultado:Regular" é o resultado de uma VISTORIA, no mesmo filtro.
+            'status' => ['nullable', Rule::in([...array_map(fn ($r) => 'resultado:' . $r, $this->resultadosDeVistoria()), 'rascunho', 'gravado', 'lavrado', 'em_defesa', 'atendido', 'anulado', 'cancelado', 'defendido'])],
             'agente' => ['nullable', 'in:eu,todos'],
             'busca'  => ['nullable', 'string', 'max:80'],
         ]);
@@ -123,6 +124,9 @@ class DocumentoController extends Controller
             ->with(['lote:id,bairro,quadra,numero_lote', 'agente:id,name', 'legislacao:id,numero,nome'])
             ->withCount('artigos')
             ->latest('created_at');
+
+        $d['resultado'] = str_starts_with($d['status'] ?? '', 'resultado:') ? substr($d['status'], 10) : null;
+        if ($d['resultado']) { $d['tipo'] = 'vistoria'; $d['status'] = null; }
 
         if (! empty($d['tipo']) && $d['tipo'] !== 'vistoria') { $q->where('tipo', $d['tipo']); }
         if (! empty($d['status'])) { $q->where('status', $d['status']); }
@@ -223,7 +227,8 @@ class DocumentoController extends Controller
         // módulos: em Posturas, é o auto de constatação.
         $guiadas = $this->guiadasNaLista($request, $d);
         // A vistoria de obra antiga é ato de Obras; Posturas não as lista.
-        if (\App\Support\Modulo::ativo() !== 'obras') { return $guiadas; }
+        // O resultado (Regular, Deferido…) também é só da guiada.
+        if (\App\Support\Modulo::ativo() !== 'obras' || ! empty($d['resultado'])) { return $guiadas; }
 
         $q = Vistoria::query()
             ->with(['lote:id,bairro,quadra,numero_lote', 'fiscal:id,name'])
@@ -280,9 +285,11 @@ class DocumentoController extends Controller
         if (($d['agente'] ?? 'eu') === 'eu') {
             $q->whereHas('fiscais', fn ($f) => $f->where('user_id', $request->user()->id));
         }
+        if (! empty($d['resultado'])) { $q->where('estado', 'concluida')->where('conclusao', $d['resultado']); }
         if ($texto = $d['busca'] ?? null) {
             $like = '%' . addcslashes($texto, '%_\\') . '%';
             $q->where(fn ($w) => $w->where('local', 'like', $like)
+                ->orWhere('conclusao', 'like', $like)
                 ->orWhereHas('vinculos', fn ($l) => $l->where('rotulo', 'like', $like)));
         }
         $vs = $q->limit(300)->get();
@@ -312,6 +319,20 @@ class DocumentoController extends Controller
                 '_ordem'      => $v->dataHora()?->format('Y-m-d H:i:s') ?? '',
             ];
         });
+    }
+
+    /**
+     * Os resultados que o filtro da lista oferece: os do módulo e os que já
+     * aparecem em vistoria concluída (modelo antigo, nome que saiu de uso).
+     *
+     * @return list<string>
+     */
+    public static function resultadosDeVistoria(): array
+    {
+        $m = \App\Support\Modulo::ativo();
+        $usados = \App\Models\Vg\VgVistoria::where('modulo', $m)->whereNotNull('conclusao')->distinct()->orderBy('conclusao')->pluck('conclusao')->all();
+
+        return array_column(\App\Models\Vg\VgResultado::opcoes($m, $usados), 'nome');
     }
 
     /** GET /api/documentos/opcoes — dados para montar o formulário. */

@@ -51,7 +51,7 @@ async function carregarAnexosDoc() {
     anxState.dados = null
     caixa.innerHTML = `
       <div class="anx-acoes">
-        <button type="button" class="btn out-cinza" onclick="document.getElementById('anx-camera').click()">Câmera</button>
+        <button type="button" class="btn out-cinza" onclick="fotografarAnexo()">Câmera</button>
         <button type="button" class="btn out-cinza" onclick="document.getElementById('anx-galeria').click()">Galeria</button>
         <button type="button" class="btn out-cinza" onclick="document.getElementById('anx-pdf').click()">Arquivo PDF</button>
       </div>
@@ -124,7 +124,7 @@ function pintarAnexosDoc() {
 
   caixa.innerHTML = `
     <div class="anx-acoes">
-      <button type="button" class="btn out-cinza" ${pode ? '' : 'disabled'} onclick="document.getElementById('anx-camera').click()">Câmera</button>
+      <button type="button" class="btn out-cinza" ${pode ? '' : 'disabled'} onclick="fotografarAnexo()">Câmera</button>
       <button type="button" class="btn out-cinza" ${pode ? '' : 'disabled'} onclick="document.getElementById('anx-galeria').click()">Galeria</button>
       <button type="button" class="btn out-cinza" ${pode ? '' : 'disabled'} onclick="document.getElementById('anx-pdf').click()">Arquivo PDF</button>
     </div>
@@ -456,6 +456,15 @@ function escolherPdfAnexo(inp) {
 }
 
 // ── PREPARAR A FOTO ──────────────────────────────────────────
+
+/**
+ * A câmera dentro da página (camera.js): no Android, sair para o aplicativo da
+ * câmera fazia o navegador descartar a página, e a foto se perdia.
+ */
+async function fotografarAnexo() {
+  const c = await Camera.abrir()
+  if (c) await abrirPreparoFotoAnexo(c.arquivo, { quando: c.quando, daCamera: c.daCamera })
+}
 
 /**
  * Foto escolhida (câmera ou galeria): abre a janela de preparo.

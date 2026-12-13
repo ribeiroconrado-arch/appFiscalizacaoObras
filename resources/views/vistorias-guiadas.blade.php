@@ -17,6 +17,7 @@
 <link rel="stylesheet" href="@assetv('css/temas.css')">
 <link rel="stylesheet" href="/vendor/leaflet-1.9.4/leaflet.css">
 <link rel="stylesheet" href="@assetv('css/vistorias-guiadas.css')">
+<link rel="stylesheet" href="@assetv('css/camera.css')">
 <script src="@assetv('js/tema.js')"></script>
 </head>
 <body class="{{ $embutida ? 'embutida' : '' }}">
@@ -43,6 +44,7 @@
         <button class="btn sm pri" onclick="novoModelo()"><svg class="i"><use href="#i-mais"/></svg>Novo</button></div>
       <div class="modelos" id="lista-modelos"></div>
       <button class="mod-link" title="Acrescenta os exemplos deste módulo que ainda não existem" onclick="carregarExemplos()">Carregar exemplos</button>
+      <button class="mod-link" onclick="abrirPareceres()">Textos padrão do parecer</button>
     </aside>
     <section class="caixa" id="editor"></section>
   </section>
@@ -62,7 +64,6 @@
   <div id="pdf-slot"></div>
 </div>
 
-<input type="file" id="cam" accept="image/*" capture="environment" hidden>
 <input type="file" id="arq-pdf" accept="application/pdf" hidden>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -97,7 +98,11 @@
      caixas de texto (o microfone aparece ao focar qualquer textarea). --}}
 <script src="@assetv('js/carimbo-foto.js')"></script>
 <script src="@assetv('js/borrao-foto.js')"></script>
+<script src="@assetv('js/numero-falado.js')"></script>
 <script src="@assetv('js/ditado.js')"></script>
+{{-- Câmera dentro da página e rascunho no aparelho: a foto e o que foi digitado sobrevivem a uma recarga. --}}
+<script src="@assetv('js/camera.js')"></script>
+<script src="@assetv('js/rascunho-vistoria.js')"></script>
 <script src="/vendor/leaflet-1.9.4/leaflet.js"></script>
 <script src="@assetv('js/vistorias-guiadas.js')"></script>
 </body>

@@ -333,7 +333,7 @@ class ParametroController extends Controller
     {
         if ($erro = $this->exigirAdmin($r)) { return $erro; }
 
-        $d = $r->validate(['valores' => ['required', 'array']]);
+        $d = $r->validate(['valores' => ['required', 'array'], 'valores.orgao_cnpj' => ['nullable', 'string', new \App\Rules\CpfCnpj]]);
 
         $modulo = \App\Support\Modulo::ativo($r->user());
         foreach ($d['valores'] as $chave => $valor) {

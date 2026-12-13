@@ -489,7 +489,7 @@ function limparFormDoc() {
   document.getElementById('nd-autuado-doc').value = ''
   Object.keys(CAMPOS_ENDERECO_AUTUADO_DOC).forEach(id => { document.getElementById(id).value = '' })
   // Peça nova: o CNPJ da anterior não pode impedir a consulta desta.
-  if (typeof _cnpjConsultadoDoc !== 'undefined') _cnpjConsultadoDoc = ''
+  esquecerCnpj('nd-autuado-doc')
   if (typeof fecharBalaoDataHora === 'function') fecharBalaoDataHora()
   CAMPOS_IMOVEL_DOC.forEach(id => { document.getElementById(id).value = '' })
   document.getElementById('nd-descricao').value = ''

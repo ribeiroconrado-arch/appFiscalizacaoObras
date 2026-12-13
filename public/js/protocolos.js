@@ -184,7 +184,9 @@ function novoProtocolo(tipo = null) {
   document.getElementById('np-requerente').value = ''
   document.getElementById('np-documento').value = ''
   conferirCpfCnpjCampo(document.getElementById('np-documento'))
+  esquecerCnpj('np-documento')
   document.getElementById('np-contato').value = ''
+  conferirContatoCampo(document.getElementById('np-contato'))
   document.getElementById('np-objeto').value = ''
   document.getElementById('np-data').value = dataHojeLocal()
   document.getElementById('np-prazo').value = ''
@@ -205,6 +207,13 @@ function ajustarFormProtocolo() {
   if (sec) sec.textContent = denuncia ? 'Denunciante (opcional)' : posturas ? 'Requerente (opcional)' : 'Requerente'
 }
 
+/** CNPJ do requerente: traz a razão social e, se não houver contato, o telefone. */
+async function cnpjDoProtocolo(inp) {
+  const d = await consultarCnpj(inp, { 'np-requerente': ['Requerente', 'nome'] })
+  const contato = document.getElementById('np-contato')
+  if (d && !contato.value.trim()) contato.value = d.telefone ? fmtTelefone(d.telefone) : d.email || ''
+}
+
 async function salvarNovoProtocolo() {
   const posturas = window.MODULO === 'posturas'
   const corpo = {
@@ -221,7 +230,10 @@ async function salvarNovoProtocolo() {
   }
   // Em Posturas quem denunciou ou requereu é opcional (denúncia anônima).
   if (!corpo.numero || !corpo.protocolado_em || (!posturas && !corpo.requerente_nome)) {
-    toast(posturas ? 'Número e data são obrigatórios' : 'Número, requerente e data são obrigatórios', 'err')
+    // O aviso fica no primeiro campo que falta.
+    if (!corpo.numero) exigirCampo('np-numero', 'Informe o número.')
+    else if (!posturas && !corpo.requerente_nome) exigirCampo('np-requerente', 'Informe o requerente.')
+    else exigirCampo('np-data', 'Informe a data.')
     return
   }
   if (!conferirCpfCnpjCampo(document.getElementById('np-documento'))) {
@@ -229,6 +241,8 @@ async function salvarNovoProtocolo() {
     document.getElementById('np-documento').focus()
     return
   }
+  const contato = document.getElementById('np-contato')
+  if (!conferirContatoCampo(contato)) { contato.focus(); return }
 
   try {
     const r = await fetch('/api/protocolos', {

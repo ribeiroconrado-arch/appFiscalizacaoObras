@@ -49,6 +49,6 @@ class SegurancaDaSessaoTest extends TestCase
             ->assertHeader('X-Frame-Options', 'SAMEORIGIN')
             ->assertHeader('X-Content-Type-Options', 'nosniff')
             ->assertHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
-            ->assertHeader('Permissions-Policy', 'geolocation=(self), camera=(self), microphone=()');
+            ->assertHeader('Permissions-Policy', 'geolocation=(self), camera=(self), microphone=(self)');
     }
 }

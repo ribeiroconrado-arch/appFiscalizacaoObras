@@ -59,3 +59,5 @@
   </tr>
 </table>
 <div class="cab-regua"></div>
+{{-- O relatório de vistoria repete em toda folha de qual vistoria se trata. --}}
+@isset($identificacao)<div class="cab-ident">{{ $identificacao }}</div>@endisset

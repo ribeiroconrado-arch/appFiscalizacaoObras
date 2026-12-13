@@ -78,17 +78,59 @@
 .den-voz{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--bord);border-radius:20px;
   background:transparent;padding:3px 10px 3px 8px;font:inherit;font-size:11px;font-weight:700;color:var(--tx3);cursor:pointer}
 .den-voz svg{width:13px;height:13px}
-.den-voz.ouvindo{border-color:var(--red);color:var(--red)}
+.den-voz.ouvindo{border-color:var(--red);background:var(--red);color:#fff;animation:ditado-pulso 1.2s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.den-voz.ouvindo{animation:none}}
 .den-lgpd{font-size:11px;color:var(--tx3);background:var(--bg);border:1px solid var(--blt);border-radius:var(--r);
   padding:8px 12px;margin:4px 0 0;line-height:1.5}
 
 /* ── FICHA ── */
-.den-ficha-topo{display:flex;align-items:center;gap:10px;margin-bottom:10px}
-/* A tabela é a do balão do mapa; na ficha, larga, o valor encostado à
-   direita ficava longe do rótulo — aqui ele vem logo depois. */
-.den-ficha-tab{width:100%}
-.den-ficha-tab td:first-child{width:130px}
-.den-ficha-tab td:last-child{text-align:left}
+/* A ficha (13/12/2026), no desenho do AppPOSTURAS: cartão bem arredondado sobre
+   o fundo desfocado; no celular, quase a tela inteira, com a rolagem dentro. */
+.dnv-fundo{background:rgba(15,30,22,.55);-webkit-backdrop-filter:blur(7px);backdrop-filter:blur(7px)}
+.modal.dnv{width:min(460px,calc(100vw - 24px));max-width:none;max-height:calc(100dvh - 32px);padding:0;border-radius:26px;overflow:hidden;
+  display:flex;flex-direction:column;background:var(--sur)}
+.dnv-cab{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:20px 20px 10px}
+.dnv-cab small,.dnv dt,.dnv h4{font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:#64796D}
+.dnv-cab small{display:block;margin-bottom:5px}
+.dnv code{font-family:'JetBrains Mono',ui-monospace,monospace;font-weight:700;color:var(--tx);background:var(--bg);border:1px solid var(--bord);border-radius:8px}
+.dnv-cab code{display:inline-block;font-size:18px;padding:5px 11px}
+.dnv-x{width:44px;height:44px;flex-shrink:0;border:1px solid var(--bord);border-radius:13px;background:var(--sur);color:var(--tx2);display:grid;place-items:center;cursor:pointer}
+.dnv-x svg{width:19px;height:19px}
+.dnv-corpo{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:4px 20px 18px}
+.dnv-selo{display:inline-flex;align-items:center;gap:7px;font-size:13.5px;padding:7px 14px;border-radius:999px;white-space:normal;text-align:left}
+.dnv-selo.badge::before{display:none}
+.dnv-selo svg{width:14px;height:14px;flex-shrink:0}
+.dnv .dnv-improc{background:#E3EAF0;color:#3E5466}
+.dnv-nota{margin:8px 0 0;font-size:13px;color:var(--tx2)}
+.dnv-grade{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:15px 18px;margin:18px 0}
+.dnv-grade .larga{grid-column:1 / -1}
+.dnv-grade dd{margin:3px 0 0;font-size:16px;font-weight:600;line-height:1.35;color:var(--tx);overflow-wrap:anywhere}
+.dnv-grade .larga dd{font-size:14.5px;font-weight:500}
+.dnv-obs{white-space:pre-line}
+.dnv section{margin-top:16px}
+.dnv h4{margin:0 0 8px;display:flex;align-items:center;gap:7px}
+.dnv-fonte{background:#EAF6EE;border:1px solid #A9D5B8;border-radius:16px;padding:13px 16px}
+.dnv-fonte h4{margin-bottom:5px}
+.dnv-fonte b{display:block;font-size:17px;color:#0B6B34}
+.dnv-fonte span{display:block;font-size:14.5px;color:#24392D;margin-top:2px;overflow-wrap:anywhere}
+.dnv-outras h4{color:#7A5B06}
+.dnv-outras h4 svg{width:16px;height:16px}
+.dnv-outras button{display:block;width:100%;text-align:left;font:inherit;cursor:pointer;background:#FFF9E3;border:1px solid #EBD27A;border-radius:14px;padding:10px 12px;margin-bottom:8px}
+.dnv-outras button > span{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:7px}
+.dnv-outras time{font-size:13px;color:#6B5A22;white-space:nowrap}
+.dnv-outras code{font-size:12.5px;padding:2px 8px;background:#fff}
+.dnv-hist{margin-top:16px}
+.dnv-hist summary{cursor:pointer;font-weight:700;font-size:14px;color:var(--tx2);padding:8px 0}
+.dnv-pe{padding:12px 20px max(16px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:9px;border-top:1px solid var(--blt)}
+.dnv-op{position:relative}
+.dnv-bt{width:100%;min-height:48px;border:0;border-radius:999px;display:flex;align-items:center;justify-content:center;gap:8px;font:inherit;font-size:15.5px;font-weight:700;cursor:pointer;background:#E6EEE9;color:#2B4436}
+.dnv-bt svg{width:18px;height:18px}
+.dnv-bt.verde{background:#0B7A3B;color:#fff;box-shadow:0 4px 12px rgba(11,122,59,.28)}
+.dnv-menu{position:absolute;left:0;right:0;bottom:calc(100% + 8px);background:var(--sur);border:1px solid var(--bord);border-radius:16px;box-shadow:0 10px 30px rgba(0,0,0,.2);padding:6px;z-index:2}
+.dnv-menu button{display:block;width:100%;min-height:44px;text-align:left;border:0;background:none;border-radius:11px;padding:0 14px;font:inherit;font-size:15px;font-weight:600;color:var(--tx);cursor:pointer}
+.dnv-menu button:hover{background:var(--blt)}
+.dnv-menu .perigo{color:var(--red)}
+.dnv button:focus-visible,.dnv summary:focus-visible{outline:3px solid #7DC79A;outline-offset:2px}
 .den-doc{display:flex;align-items:center;gap:8px;width:100%;border:1px solid var(--bord);border-radius:var(--r);
   background:var(--sur);padding:8px 10px;font:inherit;margin-bottom:6px;cursor:pointer;text-align:left}
 .den-doc:hover{background:var(--blt)}
@@ -140,24 +182,6 @@
   .den-card-end{overflow-wrap:anywhere}
 
   #m-den .mt-corpo{overflow-x:hidden}
-
-  /* Ficha: rótulo em cima do valor. Em duas colunas o rótulo fixo de 130px
-     deixava o endereço quebrando em cinco linhas. */
-  .den-ficha-tab tr{display:block;padding:7px 0}
-  .den-ficha-tab tr + tr{border-top:1px solid var(--blt)}
-  .den-ficha-tab tr + tr td{border-top:0}
-  .den-ficha-tab td{display:block;padding:0}
-  .den-ficha-tab td:first-child{width:auto;font-size:11px;text-transform:uppercase;letter-spacing:.04em}
-  .den-ficha-tab td:last-child{overflow-wrap:anywhere}
-
-  /* Ações da ficha: a principal em cima, larga; as outras dividem a linha de
-     baixo. Antes elas se embaralhavam em duas linhas sem ordem. */
-  #dv-acoes{display:flex;flex-wrap:wrap;gap:8px}
-  #dv-acoes > div{display:none}
-  #dv-acoes .btn{flex:1 1 0;min-width:0;justify-content:center;padding-left:8px;padding-right:8px}
-  #dv-acoes .btn.primary{order:-1;flex-basis:100%}
-  #dv-acoes .btn.danger{order:9}
-  .den-ficha-topo{flex-wrap:wrap;row-gap:4px}
 
   /* Campos de data lado a lado (filtros e painel): o date do iPhone tem
      largura mínima própria e, sem o min-width:0, o segundo saía da janela. */

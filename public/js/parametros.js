@@ -393,6 +393,9 @@ async function salvarUsuario() {
   const senha = document.getElementById('us-senha').value
   const senha2 = document.getElementById('us-senha2').value
   if (senha && senha !== senha2) { exigirCampo('us-senha2', 'As senhas não conferem.'); return }
+  if (!document.getElementById('us-nome').value.trim()) { exigirCampo('us-nome', 'Informe o nome.'); return }
+  const email = document.getElementById('us-email')
+  if (!conferirEmailCampo(email)) { email.focus(); return }
   const modulos = modulosMarcadosDoUsuario()
   if (!modulos.length) { toast('Marque ao menos um módulo.', 'err'); return }
 
@@ -1225,7 +1228,7 @@ function renderGeral() {
   document.getElementById('lista-geral').innerHTML = parEditando('geral', 'todos')
     ? parFormLinha('Editando ' + GERAL_ABAS.find(([id]) => id === aba)[1].toLowerCase(), `<div class="orgao-grade">${campos.map(p => `
         <label class="ed-campo"${largo(p)}><span>${esc(p.descricao)}</span>${p.chave === 'termo_recusa'
-          ? parTxt(p.chave, p.valor, 4) : parInp(p.chave, p.valor)}</label>`).join('')}</div>`, 'salvarGeral()')
+          ? parTxt(p.chave, p.valor, 4) : parInp(p.chave, p.valor, p.chave === 'orgao_cnpj' ? 'inputmode="numeric" maxlength="18" oninput="mascararCpfCnpj(this)" onblur="conferirCpfCnpjCampo(this)"' : '')}</label>`).join('')}</div>`, 'salvarGeral()')
     : `<div class="par-linha" style="align-items:flex-start">
         <div class="orgao-grade">${campos.map(p => `
           <div class="ed-campo"${largo(p)}><span>${esc(p.descricao)}</span>
@@ -1238,6 +1241,7 @@ function renderGeral() {
 async function salvarGeral() {
   const valores = {}
   geralDaAba(parState.subGeral || 'orgao').forEach(p => { valores[p.chave] = parCampo(p.chave) })
+  if (erroDeCpfCnpj(valores.orgao_cnpj)) { toast('O CNPJ do órgão está incorreto.', 'err'); return }
   await parGravar('/api/parametros/geral', { valores }, carregarParametros)
 }
 

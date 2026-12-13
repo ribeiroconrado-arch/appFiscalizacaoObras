@@ -4398,3 +4398,10 @@ body.prancheta-aberta .mapa-fundo-seletor{display:none}
 textarea.ditando{border-color:var(--red)!important;box-shadow:0 0 0 2px rgba(220,38,38,.15)}
 .ditado-parcial{position:fixed;z-index:3000;background:var(--tx);color:#fff;font-size:12px;padding:4px 8px;border-radius:6px;
   pointer-events:none;opacity:.9;white-space:normal}
+
+/* A linha da consulta de CNPJ sob o campo (ui.js › consultarCnpj). */
+.cnpj-nota{display:block;font-size:12px;line-height:1.35;color:var(--tx2);margin-top:3px}
+.cnpj-nota.erro{color:var(--red);font-weight:600}
+.cnpj-nota.buscando::before{content:'';display:inline-block;width:10px;height:10px;margin-right:6px;vertical-align:-1px;border:2px solid var(--bord);border-top-color:var(--gd);border-radius:50%;animation:cnpj-gira .8s linear infinite}
+@keyframes cnpj-gira{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.cnpj-nota.buscando::before{animation:none}}

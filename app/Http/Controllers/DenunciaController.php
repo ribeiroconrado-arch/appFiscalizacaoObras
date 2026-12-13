@@ -173,6 +173,12 @@ class DenunciaController extends Controller
                     'quando' => \App\Models\Vg\VgVistoria::local($v->concluida_em ?? $v->dataHora()),
                     'classe' => $v->situacaoBadge()[1],
                 ])->values(),
+            // As outras do mesmo endereço (o alerta de reincidência), da mais nova para a mais antiga.
+            'outras'        => $denuncia->logradouro
+                ? Denuncia::noEndereco($denuncia->logradouro, $denuncia->numero)->where('id', '<>', $denuncia->id)
+                    ->limit(5)->get(['id', 'protocolo', 'tratativa', 'data_hora'])
+                    ->map(fn ($x) => ['id' => $x->id, 'protocolo' => $x->protocolo, 'tratativa' => $x->tratativa ?: null, 'data' => $x->data_hora?->format('d/m/Y H:i')])
+                : [],
             'pode_editar'   => $denuncia->podeEditar($r->user()),
             'pode_notificar' => ! $denuncia->cancelada() && $r->user()->podeLavrarDocumento(),
         ]]);

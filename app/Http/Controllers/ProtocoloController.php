@@ -134,7 +134,7 @@ class ProtocoloController extends Controller
             // Em Posturas a denúncia pode ser anônima: quem denunciou é opcional.
             'requerente_nome'      => [$modulo === 'posturas' ? 'nullable' : 'required', 'string', 'max:160'],
             'requerente_documento' => ['nullable', 'string', 'max:20', new \App\Rules\CpfCnpj],
-            'requerente_contato'   => ['nullable', 'string', 'max:120'],
+            'requerente_contato'   => ['nullable', 'string', 'max:120', new \App\Rules\TelefoneOuEmail],
             'protocolado_em'       => ['required', 'date'],
             'prazo_resposta'       => ['nullable', 'date', 'after_or_equal:protocolado_em'],
             'objeto'               => ['nullable', 'string', 'max:2000'],
