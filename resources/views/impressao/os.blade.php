@@ -92,6 +92,14 @@
   .rodape { margin-top: 10px; border-top: 1px solid #bbb; padding-top: 4px;
             font-size: 7.5px; color: #666; text-align: center; }
   .vazio { color: #666; font-style: italic; }
+@if ($navegador)
+  .imp-barra { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid #ddd; padding: 10px 14px; text-align: center; z-index: 999; }
+  .imp-barra button { width: 48%; border: 0; border-radius: 999px; padding: 12px 0; font-size: 15px; font-weight: bold; font-family: Arial, sans-serif; cursor: pointer; }
+  .imp-fechar { background: #ECEFF1; color: #37474F; }
+  .imp-print { background: var(--imp-cor, #006B28); color: #fff; }
+  body { padding-bottom: 62px; }
+  @media print { .imp-barra { display: none; } body { padding-bottom: 0; } }
+@endif
 </style>
 @if ($navegador)
   {{-- A janela de impressão se abre sozinha: quem clicou em "imprimir" já
@@ -257,5 +265,12 @@
 
 @include('impressao._pagina-fecha')
 
+@if ($navegador)
+  @include('impressao._tema-janela')
+  <div class="imp-barra">
+    <button type="button" class="imp-fechar" onclick="fecharImpressao()">Fechar</button>
+    <button type="button" class="imp-print" onclick="window.print()">Imprimir</button>
+  </div>
+@endif
 </body>
 </html>

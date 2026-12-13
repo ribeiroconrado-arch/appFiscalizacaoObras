@@ -1490,8 +1490,11 @@ function imprimirDoc(comAnexos) {
     ? `/documentos/${id}/pdf?anexos=${a}`
     : `/documentos/${id}/impressao?formato=${dFicha.saida === 'termica' ? 'termica' : 'a4'}&anexos=${a}`
 
-  const win = window.open(url, '_blank')
-  if (!win) toast('Permita pop-ups para imprimir', 'err')
+  const num = dFicha.doc.numero
+  const abriu = dFicha.saida === 'pdf'
+    ? VisorPdf.abrirOuAba({ url, titulo: num ? 'Documento ' + num : 'Documento', nome: num })
+    : window.open(url, '_blank')
+  if (!abriu) toast('Permita pop-ups para imprimir', 'err')
 }
 
 // ── AÇÕES DA FICHA ───────────────────────────────────────────

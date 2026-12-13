@@ -21,8 +21,6 @@ const dnState = {
   sub: 'lista',
   /** @type {Object|null} a denúncia aberta na ficha */ ficha: null,
   fonte: 'Residência',
-  bairrosCarregados: false,
-  /** @type {string[]} os bairros ligados à rua escolhida (vazio: rua sem ligação) */ bairrosDaRua: [],
   /** @type {{parar:()=>void}|null} o endereço falado em curso (Ditado.ouvir) */ vozEnd: null,
   /** @type {number|null} a denúncia a destacar quando o mapa carregar */ focoNoMapa: null,
 }
@@ -598,8 +596,7 @@ function _dnLimparForm() {
   document.getElementById('dn-tratativa').value = ''
   document.getElementById('dn-sugestao').hidden = true
   document.getElementById('dn-aviso-bairro').hidden = true
-  dnState.bairrosDaRua = []
-  dnState.bairrosCarregados = false
+  _enderecoDen()?.zerar()
   document.getElementById('dn-reincid').hidden = true
   _dnLimparGps()
   fonteDen('Residência')
@@ -675,86 +672,37 @@ function salvarDenuncia() {
 
 // ── RUA → BAIRRO ─────────────────────────────────────────────
 //
-// A relação rua↔bairro do Posturas (Parâmetros → Ruas e bairros): escolhida
-// a rua, os bairros por onde ela passa aparecem primeiro, para um toque; se
-// for um só e o bairro estiver vazio, ele vem preenchido.
+// A busca da rua e a sugestão do bairro são do combo-endereco.js, o mesmo dos
+// documentos. Aqui ficam o aviso do bairro e a reincidência.
 
-let _dnRuaTimer = null
-/** Enquanto se digita: sugestões de rua e a reincidência. */
-function ruaDigitadaDen() {
-  clearTimeout(_dnRuaTimer)
-  _dnRuaTimer = setTimeout(async () => {
-    const q = document.getElementById('dn-logradouro').value.trim()
-    if (q.length >= 2) {
-      try {
-        const d = await _dnPedir('/api/enderecos/logradouros?q=' + encodeURIComponent(q))
-        document.getElementById('dn-lista-ruas').innerHTML =
-          d.logradouros.map(l => `<option value="${esc(l.nome)}">`).join('')
-      } catch { /* sem sugestão; o campo continua aceitando o que se digitar */ }
-    }
-    ruaEscolhidaDen()
-  }, 250)
+let _dnEndereco = null
+/** O combo dos dois campos, ligado uma vez. */
+function _enderecoDen() {
+  return (_dnEndereco ??= ComboEndereco.ligar({ rua: 'dn-logradouro', bairro: 'dn-bairro', sugestao: 'dn-sugestao',
+    aoMudar: () => { agendarReincidenciaDen(); conferirBairroDen() } }))
 }
-
-/**
- * Rua definida: os bairros ligados a ela, e a reincidência no endereço. Rua
- * com bairros ligados sugere SÓ eles; sem ligação, a lista é a da aba Bairros.
- */
-async function ruaEscolhidaDen() {
-  const rua = document.getElementById('dn-logradouro').value.trim()
-  const caixa = document.getElementById('dn-sugestao')
-  agendarReincidenciaDen()
-  dnState.bairrosDaRua = []
-  if (!rua) { caixa.hidden = true; dnState.bairrosCarregados = false; conferirBairroDen(); return }
-  try {
-    const d = await _dnPedir('/api/enderecos/bairros?rua=' + encodeURIComponent(rua))
-    const ligados = d.da_rua ? d.bairros.map(b => b.nome) : []
-    dnState.bairrosDaRua = ligados
-    document.getElementById('dn-lista-bairros').innerHTML = d.bairros.map(b => `<option value="${esc(b.nome)}">`).join('')
-    dnState.bairrosCarregados = true
-    const campo = document.getElementById('dn-bairro')
-    if (ligados.length === 1 && !campo.value.trim()) {
-      campo.value = ligados[0]
-      caixa.hidden = true
-      conferirBairroDen()
-      return
-    }
-    caixa.hidden = !ligados.length
-    caixa.innerHTML = ligados.length ? '<span>Bairros desta rua:</span> ' + ligados.map(b =>
-      `<button type="button" onclick="escolherBairroDen(${jsArg(b)})">${esc(b)}</button>`).join('') : ''
-    conferirBairroDen()
-  } catch { caixa.hidden = true }
-}
-
-/** @param {string} b */
-function escolherBairroDen(b) {
-  document.getElementById('dn-bairro').value = b
-  document.getElementById('dn-sugestao').hidden = true
-  conferirBairroDen()
-}
+document.addEventListener('DOMContentLoaded', _enderecoDen)
 
 /**
  * Bairro que a rua não tem ligado: pode ser a ponta de rua que ninguém ligou,
  * então grava — só avisa, e o administrador acerta a ligação depois. Bairro
- * fora da aba Bairros quem recusa é o servidor.
+ * fora da aba Bairros o servidor recusa: avisa já, e não só no Salvar.
  */
-function conferirBairroDen() {
+async function conferirBairroDen() {
   const aviso = document.getElementById('dn-aviso-bairro')
-  const b = document.getElementById('dn-bairro').value.trim().toUpperCase()
-  const ligados = dnState.bairrosDaRua || []
-  const fora = !!b && ligados.length > 0 && !ligados.includes(b)
-  aviso.hidden = !fora
-  aviso.textContent = fora ? 'Este bairro não está ligado a esta rua em Ruas e bairros. Confira — dá para gravar assim mesmo.' : ''
-}
-
-/** A lista de bairros para o campo (a da aba Bairros), uma vez por abertura da tela. */
-async function carregarBairrosDen() {
-  if (dnState.bairrosCarregados) return
-  dnState.bairrosCarregados = true
-  try {
-    const d = await _dnPedir('/api/enderecos/bairros')
-    document.getElementById('dn-lista-bairros').innerHTML = d.bairros.map(b => `<option value="${esc(b.nome)}">`).join('')
-  } catch { dnState.bairrosCarregados = false }
+  const campo = document.getElementById('dn-bairro')
+  const b = campo.value.trim().toUpperCase()
+  const ligados = _enderecoDen()?.bairrosDaRua() || []
+  let texto = ''
+  if (b && !ligados.includes(b)) {
+    if (ligados.length) texto = 'Este bairro não está ligado a esta rua em Ruas e bairros. Confira — dá para gravar assim mesmo.'
+    try {
+      if (!(await ComboEndereco.todosOsBairros()).includes(b)) texto = 'Este bairro não está na lista. Escolha um bairro da lista.'
+    } catch { /* sem a lista, quem confere é o servidor */ }
+    if (campo.value.trim().toUpperCase() !== b) return   // já mudou
+  }
+  aviso.hidden = !texto
+  aviso.textContent = texto
 }
 
 // ── REINCIDÊNCIA ─────────────────────────────────────────────
@@ -859,7 +807,7 @@ function ditarObsDen() {
 // (Parâmetros → Ruas e bairros). O que não achar com segurança vai como foi
 // dito (a rua) ou fica em branco (o bairro): melhor conferir do que gravar
 // errado. Sem a palavra "bairro", o que vem depois do número é tentado como
-// bairro; e a rua com um bairro só ligado já o preenche (ruaEscolhidaDen).
+// bairro; e a rua com um bairro só ligado já o preenche (combo-endereco.js).
 
 const _dnSemAcento = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const _DN_TIPOS = /^(rua|r|avenida|av|travessa|tv|alameda|al|estrada|est|rodovia|rod|praca|pc|beco|via)\.?\s+/
@@ -1017,8 +965,7 @@ async function preencherEnderecoFaladoDen(texto) {
     else achados.push('bairro não encontrado na lista — escolha')
   }
   // A rua escolhida traz os bairros dela (e preenche se for um só), e a reincidência.
-  await ruaEscolhidaDen()
-  conferirBairroDen()
+  await _enderecoDen()?.definir()
   res.innerHTML += '<br>' + esc(achados.join(' · ')) + '.'
 }
 

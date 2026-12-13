@@ -1134,13 +1134,13 @@ async function fotografar(alvo) {
   reg.id = await RascunhoVistoria.guardarFoto(EU.id, R.v.id, reg)
   await prepararEEnviar(reg)
 }
-/** Borra, carimba e envia. Desistir no "Proteger a foto" descarta a foto. */
+/** Borra (já com o carimbo à vista) e envia. Desistir no "Proteger a foto" descarta a foto. */
 async function prepararEEnviar(reg) {
   const r = R
   try {
     const p = await prepararFoto(reg.blob, reg.quando)
     if (!p) { RascunhoVistoria.apagarFoto(reg.id); return }
-    reg.blob = await carimbar(p.canvas, p.quando); reg.pronta = true
+    reg.blob = p.blob; reg.pronta = true
     const { id, ...dados } = reg
     await RascunhoVistoria.trocarFoto(EU.id, r.v.id, id, dados)
   } catch (e) { RascunhoVistoria.apagarFoto(reg.id); toast(e.message, true); return }
@@ -1225,7 +1225,9 @@ function verFoto(id, ids) {
  * peça (borrao-foto.js): os rostos são procurados e borrados sozinhos, NO
  * APARELHO; placas, documentos e o que mais for sensível, o fiscal borra
  * tocando na foto (três tamanhos; Desfazer tira o último). A foto só sai daqui
- * borrada. Devolve { canvas, quando } ou null se ele cancelar.
+ * borrada. A foto já aparece COM o carimbo (data, hora, local e posição) e a
+ * marca d'água: o que se vê é o que vai para a vistoria (13/12/2026).
+ * Devolve { blob, quando } ou null se ele cancelar.
  *
  * A hora é a da FOTO: `lastModified` é o instante em que a câmera gravou o
  * arquivo (da galeria, quando foi tirada); sem ele, agora.
@@ -1242,7 +1244,8 @@ function prepararFoto(arquivo, quandoFoi) {
       orig.getContext('2d').drawImage(img, 0, 0, w, h)
       const quando = quandoFoi || (arquivo.lastModified ? new Date(arquivo.lastModified) : new Date())
       const borroes = []
-      let tamanho = 6, procurando = true, fechada = false
+      let tamanho = 6, procurando = true, fechada = false, brasao = null
+      const brasaoP = CarimboFoto.brasao(window.VG_BRASAO || null).then(b => { brasao = b; if (!fechada) desenhar() })
 
       const d = document.createElement('div'); d.className = 'pf'
       d.innerHTML = `
@@ -1265,6 +1268,7 @@ function prepararFoto(arquivo, quandoFoi) {
       const desenhar = () => {
         const x = cv.getContext('2d'); x.drawImage(orig, 0, 0)
         BorraoFoto.aplicar(cv, borroes)
+        carimbar(cv, quando, brasao)   // por último: o borrão nunca cobre a data
         bDesf.disabled = !borroes.length
       }
       const status = t => { st.textContent = t }
@@ -1300,19 +1304,23 @@ function prepararFoto(arquivo, quandoFoi) {
       })
       bDesf.onclick = () => { borroes.pop(); desenhar() }
       d.querySelector('[data-a=cancelar]').onclick = () => { clearTimeout(espera); fechar(null) }
-      bUsar.onclick = () => { clearTimeout(espera); fechar({ canvas: cv, quando }) }
+      bUsar.onclick = async () => {
+        clearTimeout(espera); bUsar.disabled = true
+        await brasaoP
+        desenhar()
+        cv.toBlob(b => { if (b) fechar({ blob: b, quando }); else { bUsar.disabled = false; status('Não foi possível preparar a foto. Tente de novo.') } }, 'image/jpeg', .8)
+      }
     }
     img.src = url
   })
 }
 
 /**
- * Grava o CARIMBO na foto já reduzida e borrada — o mesmo dos anexos da peça
+ * Desenha o CARIMBO sobre a foto já reduzida e borrada — o mesmo dos anexos da peça
  * (carimbo-foto.js, o clean de 07/12/2026): o brasão como marca d'água e, no
  * canto, data e hora da foto, o local e a posição.
  */
-async function carimbar(cv, quando) {
-  const brasao = await CarimboFoto.brasao(window.VG_BRASAO || null)
+function carimbar(cv, quando, brasao) {
   const x = cv.getContext('2d')
   const p = R.gps || R.mapa
   // O vínculo chega como "Qd. 3 · Lt. 10 — JARDIM EUROPA IV" (com ou sem
@@ -1326,7 +1334,6 @@ async function carimbar(cv, quando) {
     local: imovel || R.v.local || null,
     pos: p ? { lat: p.lat, lon: p.lng } : null,
   })
-  return new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error('Não foi possível preparar a foto.')), 'image/jpeg', .8))
 }
 
 // ── itens livres ──
@@ -1681,7 +1688,7 @@ function janelaPdfHtml(an) {
       ${lista.length > 1 ? `<select id="pdf-qual" onchange="R.pdf.anexo=+this.value;renderPdf()" aria-label="Anexo">${lista.map(a => `<option value="${a.id}" ${a.id === an.id ? 'selected' : ''}>${esc(a.nome)}</option>`).join('')}</select>` : ''}
       <span class="pdf-pag"><button class="ib" onclick="pagPdf(-1)" title="Página anterior">${ic('esq')}</button><span id="pdf-num">…</span><button class="ib" onclick="pagPdf(1)" title="Próxima página">${ic('dir')}</button></span>
       <span class="zm"><button class="ib" onclick="zoomPdf(1/1.5)" title="Afastar">${ic('zmenos')}</button><button class="zm-n" id="pdf-zoom" onclick="ajustarPdf()" title="Ajustar à tela">100%</button><button class="ib" onclick="zoomPdf(1.5)" title="Aproximar">${ic('zmais')}</button></span>
-      <a class="ib" href="${an.url}" target="_blank" rel="noopener" title="Abrir em outra aba">${ic('jan')}</a>
+      <a class="ib" href="${an.url}" target="_blank" rel="noopener" onclick="return VisorPdf.link(this,this.dataset.t)" data-t="${esc(an.nome)}" title="Abrir em outra aba">${ic('jan')}</a>
       <button class="btn pdf-minim" onclick="minimizarPdf()" title="Minimizar: o zoom e a posição ficam guardados">${ic('min')}Minimizar</button></div>
     <div class="pdf-view" id="pdf-view"><div class="pdf-palco" id="pdf-palco"><div class="pdf-carregando">Abrindo…</div></div></div>`
 }
@@ -1890,91 +1897,8 @@ async function desenharPagina(raiz, an) {
   }
 }
 
-// ══════════════ O RELATÓRIO NA PRÓPRIA TELA (13/12/2026) ══════════════
-// Antes abria outra aba. Com o sistema instalado na tela inicial do celular não
-// existe aba: o PDF tomava a tela, sem voltar nem fechar. Agora ele abre por
-// cima da vistoria, as folhas uma embaixo da outra, com Fechar sempre à vista.
-let REL = null   // { doc, arq, zoom, larg, obs, url }
-async function abrirRelatorio() {
-  fecharRelatorio()
-  const v = R.v, el = document.createElement('div')
-  el.id = 'rel'; el.className = 'rel'
-  el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Relatório da vistoria')
-  el.innerHTML = `<div class="rel-barra"><b>Relatório <span>${esc(v.numero)}</span></b>
-      <span class="rel-zoom"><button class="ib" onclick="zoomRelatorio(-1)" title="Afastar" aria-label="Afastar">${ic('zmenos')}</button><button class="ib" onclick="zoomRelatorio(1)" title="Aproximar" aria-label="Aproximar">${ic('zmais')}</button></span>
-      <span id="rel-acao"></span>
-      <button class="btn pri" id="rel-fechar" onclick="fecharRelatorio()">${ic('x')}Fechar</button></div>
-    <div class="rel-corpo" id="rel-corpo"><div class="pdf-carregando">Gerando o relatório…</div></div>`
-  document.body.appendChild(el)
-  const meu = REL = { zoom: 1, foco: document.activeElement }
-  $('#rel-fechar').focus()
-  try {
-    const [lib, r] = await Promise.all([carregarPdfjs(), fetch(v.relatorio_pdf)])
-    if (!r.ok) throw new Error(r.status === 429 ? 'Muitos relatórios em pouco tempo. Espere um minuto.' : 'Não foi possível gerar o relatório.')
-    const blob = await r.blob()
-    const doc = await lib.getDocument({ data: await blob.arrayBuffer() }).promise
-    if (REL !== meu) { doc.destroy(); return }
-    meu.doc = doc
-    meu.arq = new File([blob], v.numero.replace(/[\/ ]+/g, '-') + '.pdf', { type: 'application/pdf' })
-    // No celular e no tablet, o menu do aparelho: enviar, salvar, imprimir. No
-    // computador, a aba do navegador, que imprime e baixa.
-    $('#rel-acao').innerHTML = matchMedia('(pointer:coarse)').matches && navigator.canShare?.({ files: [meu.arq] })
-      ? '<button class="btn" onclick="compartilharRelatorio()">Enviar</button>'
-      : matchMedia('(pointer:coarse)').matches
-        ? `<a class="btn" href="${meu.url = URL.createObjectURL(blob)}" download="${esc(meu.arq.name)}">Baixar</a>`
-        : `<a class="btn" href="${v.relatorio_pdf}" target="_blank" rel="noopener" title="Abrir em outra aba, para imprimir ou baixar">${ic('jan')}Imprimir</a>`
-    await montarFolhas()
-  } catch (e) {
-    console.warn('relatório', e)
-    if (REL === meu) $('#rel-corpo').innerHTML = `<div class="pdf-carregando">${esc(e.message?.startsWith('M') || e.message?.startsWith('N') ? e.message : 'Não foi possível abrir o relatório. Confira a internet e tente de novo.')}</div>`
-  }
-}
-/** Uma moldura por folha; a folha só é desenhada perto de aparecer, e solta a memória ao se afastar. */
-async function montarFolhas() {
-  const meu = REL, corpo = $('#rel-corpo')
-  const antes = corpo.scrollHeight ? (corpo.scrollTop + corpo.clientHeight / 2) / corpo.scrollHeight : 0
-  meu.obs?.disconnect()
-  corpo.querySelectorAll('canvas').forEach(pdfSoltar)
-  const larg = Math.min(corpo.clientWidth - 16, 900) * meu.zoom
-  const pags = await Promise.all(Array.from({ length: meu.doc.numPages }, (_, i) => meu.doc.getPage(i + 1)))
-  if (REL !== meu) return
-  corpo.innerHTML = pags.map((p, i) => { const b = p.getViewport({ scale: 1 })
-    return `<div class="rel-folha" data-i="${i}" style="width:${larg}px;height:${larg * b.height / b.width}px" role="img" aria-label="Folha ${i + 1} de ${pags.length}"></div>` }).join('')
-  if (meu.montado) { corpo.scrollTop = antes * corpo.scrollHeight - corpo.clientHeight / 2; corpo.scrollLeft = (corpo.scrollWidth - corpo.clientWidth) / 2 }
-  meu.montado = true
-  meu.obs = new IntersectionObserver(vs => vs.forEach(({ target: f, isIntersecting }) => {
-    if (!isIntersecting) { f._t?.cancel(); f.querySelectorAll('canvas').forEach(pdfSoltar); f._t = null; return }
-    if (f._t) return
-    const p = pags[+f.dataset.i], b = p.getViewport({ scale: 1 })
-    const px = Math.min(larg * Math.min(window.devicePixelRatio || 1, 3), 2400)
-    const vp = p.getViewport({ scale: px / b.width }), cv = document.createElement('canvas')
-    cv.width = Math.round(vp.width); cv.height = Math.round(vp.height)
-    f.appendChild(cv)
-    f._t = p.render({ canvasContext: cv.getContext('2d'), viewport: vp })
-    f._t.promise.catch(() => {})
-  }), { root: corpo, rootMargin: '60% 0px' })
-  corpo.querySelectorAll('.rel-folha').forEach(f => meu.obs.observe(f))
-}
-function zoomRelatorio(d) {
-  if (!REL?.doc) return
-  const passos = [1, 1.5, 2, 3], i = Math.min(passos.length - 1, Math.max(0, passos.indexOf(REL.zoom) + d))
-  if (passos[i] !== REL.zoom) { REL.zoom = passos[i]; montarFolhas() }
-}
-async function compartilharRelatorio() {
-  try { await navigator.share({ files: [REL.arq], title: REL.arq.name }) }
-  catch (e) { if (e.name !== 'AbortError') toast('Não foi possível enviar o relatório por este aparelho.', true) }
-}
-function fecharRelatorio() {
-  if (!REL) return
-  const { obs, doc, url, foco } = REL
-  REL = null
-  obs?.disconnect(); $('#rel')?.querySelectorAll('canvas').forEach(pdfSoltar); $('#rel')?.remove()
-  doc?.destroy(); if (url) URL.revokeObjectURL(url)
-  if (foco?.isConnected) foco.focus()
-}
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && REL) { e.stopPropagation(); fecharRelatorio() } })
-let _tRel = null
-window.addEventListener('resize', () => { clearTimeout(_tRel); _tRel = setTimeout(() => { if (REL?.montado) montarFolhas() }, 250) })
+/** O relatório abre por cima da vistoria (visor-pdf.js): no celular não há outra aba para voltar. */
+function abrirRelatorio() { VisorPdf.abrir({ url: R.v.relatorio_pdf, titulo: 'Relatório ' + R.v.numero, nome: R.v.numero }) }
 
 // ══════════════ ABERTURA PELO ENDEREÇO ══════════════
 // O mapa, a Documentos, o protocolo e a sinalização abrem esta página já

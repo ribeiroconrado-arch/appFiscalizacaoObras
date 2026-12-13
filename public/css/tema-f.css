@@ -3941,6 +3941,8 @@ body.prancheta-aberta .mapa-barras{visibility:hidden}
 .ac-sub{display:block;color:var(--tx3);font-size:11px;margin-top:1px}
 .ac-empty{padding:7px 9px;color:var(--tx3);font-size:12px}
 .ac-grupo{padding:8px 9px 3px;font-size:10px;font-weight:700;color:var(--tx3);text-transform:uppercase;letter-spacing:.06em}
+/* Rua e bairro (combo-endereco.js): o × some com o campo vazio ou travado. */
+.combo-end > input:placeholder-shown ~ .clr-btn,.combo-end > input:read-only ~ .clr-btn,.combo-end > input:disabled ~ .clr-btn{display:none}
 /* O select vestido continua na página, só não aparece. */
 select.combo-oculto{display:none !important}
 /* Fora do campo "Modelo E" (barras de filtro): o campo é a própria moldura, e

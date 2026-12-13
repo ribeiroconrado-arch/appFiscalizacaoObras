@@ -78,6 +78,25 @@ final class TipoDoLogradouro
         return $tipo === null ? $nome : trim(mb_substr($nome, mb_strlen($tipo)));
     }
 
+    /** A mesma rua em qualquer grafia: "Avenida Cuiabá", "AV CUIABA" e "AV. CUIABÁ" dão a mesma chave. */
+    public static function chaveDaRua(?string $nome): string
+    {
+        return self::chave(self::abreviar(Logradouro::normalizar($nome)));
+    }
+
+    /**
+     * O nome para PROCURAR: sem acento nem pontuação, com o tipo por extenso e
+     * abreviado — quem digita "avenida ama" ou "av ama" acha "AV. AMAZONAS".
+     */
+    public static function paraBusca(?string $nome): string
+    {
+        $nome = Logradouro::normalizar($nome);
+        $tipo = self::tipo($nome);
+        $ab = $tipo === null ? null : self::ABREVIACOES[Str::upper(Str::ascii(rtrim($tipo, '.')))] ?? null;
+
+        return self::chave(($ab === null ? '' : array_search($ab, self::ABREVIACOES, true) . ' ' . $ab . ' ') . $nome);
+    }
+
     /**
      * O que o cruzamento não resolve, de uma lista de [logradouro, bairro,
      * código do bairro, imóveis]: nome sem tipo e sem rua que case, ou com

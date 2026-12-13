@@ -20,3 +20,12 @@
     }
   } catch (e) { /* sem acesso ao armazenamento: fica o padrão */ }
 </script>
+
+{{-- FECHAR (13/12/2026). No sistema instalado no celular a impressão abre no
+     lugar da tela, e window.close() não faz nada: aí volta para onde estava. --}}
+<script>
+  function fecharImpressao() {
+    window.close()
+    setTimeout(function () { history.length > 1 ? history.back() : location.replace('/') }, 250)
+  }
+</script>

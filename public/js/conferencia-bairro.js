@@ -350,7 +350,7 @@ function baixarPdfDaConferencia() {
   if (!confState.bairro || !confState.resultado) return
   const q = new URLSearchParams({ bairro: confState.bairro })
   if (confState.filtro) q.set('tipo', confState.filtro)
-  window.open('/conferencias/bairro/pdf?' + q, '_blank')
+  VisorPdf.abrirOuAba({ url: '/conferencias/bairro/pdf?' + q, titulo: 'Conferência do bairro' })
 }
 
 /** "Conferir de novo": abre (ou fecha) as opções da conferência. */

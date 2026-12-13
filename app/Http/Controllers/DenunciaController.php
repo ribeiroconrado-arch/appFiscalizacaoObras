@@ -351,7 +351,8 @@ class DenunciaController extends Controller
      */
     private function cadastrarEndereco(string $logradouro): void
     {
-        if (! Logradouro::where('nome', $logradouro)->exists()) {
+        // A mesma rua com outra grafia ("AVENIDA X" e "AV X") não vira rua nova.
+        if (Logradouro::mesmaRua($logradouro)->isEmpty() && ! Logradouro::where('nome', $logradouro)->exists()) {
             Logradouro::create(['nome' => $logradouro]);
             \App\Cadastro\TipoDoLogradouro::esquecer();
         }

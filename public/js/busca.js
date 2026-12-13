@@ -395,7 +395,7 @@ function ordenarBusca(campo) {
 /** O PDF da busca: os mesmos filtros, todas as páginas (até 400 imóveis). */
 function exportarBuscaPdf() {
   if (!bState.params) return
-  window.open('/imoveis/busca.pdf?' + bState.params, '_blank')
+  VisorPdf.abrirOuAba({ url: '/imoveis/busca.pdf?' + bState.params, titulo: 'Consulta de imóveis' })
 }
 
 /** Ficha técnica do imóvel, carregada na própria tela. @param {number} id */

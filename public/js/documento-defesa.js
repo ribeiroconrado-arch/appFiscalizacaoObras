@@ -94,7 +94,7 @@ function pintarDefesaDoc() {
 /** @param {{nome:string,url:string}|null} a @param {string} vazio */
 function linkArquivoDefesa(a, vazio) {
   return a
-    ? `<a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.nome)}</a>`
+    ? `<a href="${esc(a.url)}" target="_blank" rel="noopener" onclick="return VisorPdf.link(this)">${esc(a.nome)}</a>`
     : esc(vazio)
 }
 

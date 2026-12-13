@@ -28,7 +28,6 @@ const anxState = {
   /** @type {{img:CanvasImageSource, w:number, h:number, quando:Date, pos:{lat:number,lon:number}|null, daVistoria?:number, borroes:{x:number,y:number,r:number}[]}|null} */ foto: null,
   /** @type {HTMLCanvasElement|null} o brasão já em tons de cinza */ brasao: null,
   /** @type {Promise<Object>|null} o reconhecedor de rostos, carregado uma vez */ detector: null,
-  /** @type {boolean} a procura de rostos da foto aberta ainda não terminou */ procurando: false,
 }
 
 /** Onde está a biblioteca de reconhecimento de rostos (public/vendor). */
@@ -521,10 +520,16 @@ async function abrirPreparoFotoAnexo(arq, { quando, daCamera = false, titulo = '
   const f = anxState.foto
   const status = document.getElementById('anxf-status')
   status.textContent = 'Procurando rostos na foto… Você já pode borrar pelo toque.'
-  anxState.procurando = true
+  // "Juntar" espera a procura: antes ele perguntava "juntar assim mesmo?", uma
+  // confirmação a mais. Em 15 s sem resposta (sinal fraco), libera.
+  const bJuntar = document.getElementById('anxf-juntar')
+  const liberar = () => { if (anxState.foto === f) { bJuntar.disabled = false; bJuntar.textContent = 'Juntar ao documento' } }
+  bJuntar.disabled = true; bJuntar.textContent = 'Procurando rostos…'
+  const espera = setTimeout(() => { liberar(); if (anxState.foto === f) status.textContent = 'O reconhecimento está demorando. Toque sobre cada rosto para borrar.' }, 15000)
   const achados = await detectarRostosAnexo()
+  clearTimeout(espera)
   if (anxState.foto !== f) return   // a janela já foi fechada ou trocada
-  anxState.procurando = false
+  liberar()
   if (achados === null) status.textContent = 'A procura automática de rostos não funcionou neste aparelho. Toque sobre cada rosto para borrar.'
   else status.textContent = achados
     ? `${achados} rosto(s) borrado(s) automaticamente. Confira, e toque para borrar outros.`
@@ -977,25 +982,13 @@ function desfazerBorraoAnexo() {
 
 function fecharFotoAnexo() {
   anxState.foto = null
-  anxState.procurando = false
   fModalBtn('m-anexo-foto')
 }
 
 /** Junta a foto como está na tela — já com carimbo, marca d'água e borrões. */
-function juntarFotoAnexo(mesmoProcurando = false) {
+function juntarFotoAnexo() {
   const f = anxState.foto
   if (!f) return
-  // A procura de rostos ainda não terminou: a foto subiria sem os borrões
-  // automáticos. O fiscal decide — pode já ter borrado pelo toque.
-  if (anxState.procurando && !mesmoProcurando) {
-    confirmarAcao({
-      titulo: 'A procura de rostos não terminou',
-      mensagem: 'Os rostos que você não borrou pelo toque vão aparecer na foto. Juntar assim mesmo?',
-      textoBtn: 'Juntar assim mesmo',
-      onConfirm: async () => juntarFotoAnexo(true),
-    })
-    return
-  }
   const titulo = document.getElementById('anxf-titulo').value.trim()
   document.getElementById('anxf-canvas').toBlob(async blob => {
     if (!blob) { toast('Não foi possível preparar a foto.', 'err'); return }

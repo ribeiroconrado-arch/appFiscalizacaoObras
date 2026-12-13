@@ -255,7 +255,7 @@ function limparPosturasDoc() {
   delete lav.dataset.lei
   g('nd-mesmo-endereco').checked = false
   mesmoEnderecoDoc(false)
-  for (const q of ['aut', 'local']) { const c = g(_campoEndDoc[q].sugestao); c.hidden = true; c.innerHTML = '' }
+  _enderecosDoc.forEach(e => e.zerar())
   // Prazo em branco, como no AppPOSTURAS: o fiscal informa (0 = imediato).
   g('nd-prazo').value = ''
   g('nd-prazo-imediato').hidden = true
@@ -301,70 +301,17 @@ async function buscarContribuinteDoc(inp) {
 // denúncia: escolhida a rua, os bairros dela aparecem para um toque, e se for
 // um só e o bairro estiver vazio, ele vem preenchido.
 
-const _campoEndDoc = {
-  aut:   { rua: 'nd-aut-logradouro', bairro: 'nd-aut-bairro', ruas: 'nd-lista-ruas-aut', bairros: 'nd-lista-bairros-aut', sugestao: 'nd-aut-sugestao' },
-  local: { rua: 'nd-im-logradouro', bairro: 'nd-im-bairro', ruas: 'nd-lista-ruas-local', bairros: 'nd-lista-bairros-local', sugestao: 'nd-local-sugestao' },
-}
-const _ruaTimerDoc = {}
-
-/** @param {'aut'|'local'} q */
-function ruaDigitadaDoc(q) {
-  const c = _campoEndDoc[q]
-  clearTimeout(_ruaTimerDoc[q])
-  _ruaTimerDoc[q] = setTimeout(async () => {
-    const termo = document.getElementById(c.rua).value.trim()
-    if (termo.length >= 2) {
-      try {
-        const r = await fetch('/api/enderecos/logradouros?q=' + encodeURIComponent(termo), { headers: { Accept: 'application/json' } })
-        if (r.ok) document.getElementById(c.ruas).innerHTML = (await r.json()).logradouros.map(l => `<option value="${esc(l.nome)}">`).join('')
-      } catch { /* sem sugestão: o campo aceita o que se digitar */ }
-    }
-    ruaEscolhidaDoc(q)
-  }, 250)
-  if (q === 'aut' && document.getElementById('nd-mesmo-endereco').checked) mesmoEnderecoDoc(true)
-}
-
-/** Rua definida: os bairros por onde ela passa. @param {'aut'|'local'} q */
-async function ruaEscolhidaDoc(q) {
-  const c = _campoEndDoc[q]
-  const rua = document.getElementById(c.rua).value.trim()
-  const caixa = document.getElementById(c.sugestao)
-  if (!rua) { caixa.hidden = true; return }
-  try {
-    const r = await fetch('/api/enderecos/bairros?rua=' + encodeURIComponent(rua), { headers: { Accept: 'application/json' } })
-    if (!r.ok) return
-    const d = await r.json()
-    const ligados = d.da_rua ? d.bairros.map(b => b.nome) : []
-    document.getElementById(c.bairros).innerHTML = d.bairros.map(b => `<option value="${esc(b.nome)}">`).join('')
-    const campo = document.getElementById(c.bairro)
-    if (ligados.length === 1 && !campo.value.trim() && !campo.readOnly) {
-      campo.value = ligados[0]
-      caixa.hidden = true
-      if (q === 'aut' && document.getElementById('nd-mesmo-endereco').checked) mesmoEnderecoDoc(true)
-      return
-    }
-    caixa.hidden = !ligados.length || campo.readOnly
-    caixa.innerHTML = ligados.length ? '<span>Bairros desta rua:</span> ' + ligados.map(b =>
-      `<button type="button" onclick="escolherBairroDoc('${q}', ${jsArg(b)})">${esc(b)}</button>`).join('') : ''
-  } catch { caixa.hidden = true }
-}
-
-/** @param {'aut'|'local'} q @param {string} b */
-function escolherBairroDoc(q, b) {
-  document.getElementById(_campoEndDoc[q].bairro).value = b
-  document.getElementById(_campoEndDoc[q].sugestao).hidden = true
-  if (q === 'aut' && document.getElementById('nd-mesmo-endereco').checked) mesmoEnderecoDoc(true)
-}
-
-/** A lista de bairros (a da aba Bairros), quando o campo ainda não tem a da rua. @param {'aut'|'local'} q */
-async function carregarBairrosDoc(q) {
-  const lista = document.getElementById(_campoEndDoc[q].bairros)
-  if (lista.children.length) return
-  try {
-    const r = await fetch('/api/enderecos/bairros', { headers: { Accept: 'application/json' } })
-    if (r.ok) lista.innerHTML = (await r.json()).bairros.map(b => `<option value="${esc(b.nome)}">`).join('')
-  } catch { /* sem lista: o campo aceita o que se digitar */ }
-}
+// A busca e a sugestão são do combo-endereco.js. Aqui o bairro de fora da
+// lista vale: o contribuinte pode morar em outra cidade.
+/** Os dois endereços da peça, depois de ligados. */
+let _enderecosDoc = []
+document.addEventListener('DOMContentLoaded', () => {
+  _enderecosDoc = [
+    ComboEndereco.ligar({ rua: 'nd-aut-logradouro', bairro: 'nd-aut-bairro', sugestao: 'nd-aut-sugestao',
+      aoMudar: () => { if (document.getElementById('nd-mesmo-endereco').checked) mesmoEnderecoDoc(true) } }),
+    ComboEndereco.ligar({ rua: 'nd-im-logradouro', bairro: 'nd-im-bairro', sugestao: 'nd-local-sugestao' }),
+  ].filter(Boolean)
+})
 
 /**
  * "Mesmo endereço do domicílio fiscal": o local da infração copia rua,

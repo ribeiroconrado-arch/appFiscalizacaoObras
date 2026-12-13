@@ -1,0 +1,21 @@
+/* O PDF na própria tela (visor-pdf.js). Só usa os tokens de temas.css: serve ao
+   mapa e à página da vistoria, que não dividem folha de estilo. */
+.vpdf{position:fixed;inset:0;z-index:4500;display:flex;flex-direction:column;background:#6B6560;font-family:'Inter',system-ui,sans-serif}
+.vpdf-barra{display:flex;align-items:center;gap:8px;background:var(--sur);color:var(--tx);border-bottom:1px solid var(--bord);
+  padding:max(8px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) 8px max(14px,env(safe-area-inset-left))}
+.vpdf-barra b{flex:1;min-width:0;font-size:14.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vpdf-barra svg{width:17px;height:17px;flex:none}
+.vpdf-barra [hidden]{display:none!important}
+.vpdf-bt{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 13px;border:1px solid var(--bord);border-radius:10px;background:var(--sur);color:var(--tx);
+  font:600 13.5px 'Inter',system-ui,sans-serif;text-decoration:none;white-space:nowrap;cursor:pointer}
+.vpdf-fechar{background:var(--gd);border-color:var(--gd);color:#fff}
+.vpdf-zoom{display:flex}
+.vpdf-zoom button{width:36px;height:40px;border:0;background:none;color:var(--tx2);display:grid;place-items:center;cursor:pointer}
+.vpdf-corpo{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:8px 8px max(16px,env(safe-area-inset-bottom))}
+.vpdf-folha{background:#fff;margin:0 auto 10px;box-shadow:0 2px 10px rgba(0,0,0,.35)}
+.vpdf-folha canvas{display:block;width:100%;height:100%}
+.vpdf-img{display:block;margin:0 auto;max-width:100%;background:#fff}
+.vpdf-aviso{color:#fff;font-size:14px;line-height:1.5;text-align:center;padding:40px 20px}
+.vpdf-barra button:focus-visible,.vpdf-barra a:focus-visible{outline:2px solid var(--g);outline-offset:2px}
+/* No celular o título ocupa duas linhas em vez de perder o número do documento. */
+@media (max-width:520px){.vpdf-barra{gap:4px}.vpdf-barra b{white-space:normal;font-size:12.5px;line-height:1.25;max-height:2.5em}}

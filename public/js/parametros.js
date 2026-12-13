@@ -1542,7 +1542,7 @@ function formDecibelimetro(d) {
       ${parChk('ativo', d.ativo ?? true, 'Em uso')}
     </div>${d.certificado_pdf_url ? `
     <p class="cad-dica">Certificado de calibração em PDF:
-      <a href="${esc(d.certificado_pdf_url)}" target="_blank" rel="noopener">abrir</a>.</p>` : ''}`, 'salvarDecibelimetro()')
+      <a href="${esc(d.certificado_pdf_url)}" target="_blank" rel="noopener" onclick="return VisorPdf.link(this,'Certificado de calibração')">abrir</a>.</p>` : ''}`, 'salvarDecibelimetro()')
 }
 
 async function salvarDecibelimetro() {

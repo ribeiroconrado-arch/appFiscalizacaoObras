@@ -467,6 +467,7 @@ class ParametroController extends Controller
 
         $bairro = CadastroBairro::find($d['id'] ?? null) ?? new CadastroBairro();
         $anterior = $bairro->nome_gis;
+        $nomeAnterior = $bairro->nome_cadastro;
         $novo = ($d['nome_gis'] ?? null) ?: null;
 
         // O NOME NO DESENHO TRAVA QUANDO HÁ LOTE NELE.
@@ -491,6 +492,9 @@ class ParametroController extends Controller
                 'nome_gis'      => $novo,
                 'apelido'       => trim((string) ($d['apelido'] ?? '')) ?: null,
             ])->save();
+            // As ruas guardam o NOME do bairro: renomeado, a ligação vai junto
+            // (antes ficava no nome velho, que a denúncia não aceita).
+            \App\Models\LogradouroBairro::renomear($nomeAnterior, $bairro->nome_cadastro);
 
             if (array_key_exists('atos', $d)) {
                 // Linha a linha, e não "apaga tudo e recria": cada ato guarda a

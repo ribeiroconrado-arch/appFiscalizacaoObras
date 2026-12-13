@@ -18,6 +18,7 @@
 <link rel="stylesheet" href="/vendor/leaflet-1.9.4/leaflet.css">
 <link rel="stylesheet" href="@assetv('css/vistorias-guiadas.css')">
 <link rel="stylesheet" href="@assetv('css/camera.css')">
+<link rel="stylesheet" href="@assetv('css/visor-pdf.css')">
 <script src="@assetv('js/tema.js')"></script>
 </head>
 <body class="{{ $embutida ? 'embutida' : '' }}">
@@ -102,6 +103,7 @@
 <script src="@assetv('js/ditado.js')"></script>
 {{-- Câmera dentro da página e rascunho no aparelho: a foto e o que foi digitado sobrevivem a uma recarga. --}}
 <script src="@assetv('js/camera.js')"></script>
+<script src="@assetv('js/visor-pdf.js')"></script>
 <script src="@assetv('js/rascunho-vistoria.js')"></script>
 <script src="/vendor/leaflet-1.9.4/leaflet.js"></script>
 <script src="@assetv('js/vistorias-guiadas.js')"></script>

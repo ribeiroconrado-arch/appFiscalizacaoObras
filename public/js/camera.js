@@ -7,9 +7,10 @@
  * para onde ir. Aqui a câmera é um <video> (getUserMedia) na própria tela, com
  * o disparador: a página nunca sai da frente, e a foto não se perde.
  *
- * "Câmera do aparelho" e "Galeria" continuam à mão. São também o caminho
- * quando o navegador não dá a câmera (permissão negada, aparelho antigo): a
- * tela diz o motivo em vez de falhar calada.
+ * O disparador já leva a foto para a tela do borrão, sem confirmação no meio.
+ * Por isso a "Câmera do aparelho", que pede "Usar foto" antes de devolver, só
+ * aparece quando o navegador não dá a câmera (permissão negada, aparelho
+ * antigo): a tela diz o motivo em vez de falhar calada. A "Galeria" fica.
  *
  * Usada pelas fotos da vistoria (vistorias-guiadas.js) e pelas dos anexos das
  * peças (documento-anexos.js). Estilo em camera.css.

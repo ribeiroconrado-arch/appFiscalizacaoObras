@@ -32,6 +32,7 @@
 <link rel="stylesheet" href="@assetv('css/app.css')">
 <link rel="stylesheet" href="@assetv('css/tema-f.css')">
 <link rel="stylesheet" href="@assetv('css/camera.css')">
+<link rel="stylesheet" href="@assetv('css/visor-pdf.css')">
 <link rel="stylesheet" href="@assetv('css/importacoes.css')">
 <link rel="stylesheet" href="@assetv('css/identidades.css')">
 <link rel="stylesheet" href="@assetv('css/painel-responsivo.css')">
@@ -2463,9 +2464,8 @@
       <div class="sec-title">Domicílio fiscal</div>
       <div class="field">
         <label for="nd-aut-logradouro">Logradouro *</label>
-        <input type="text" id="nd-aut-logradouro" maxlength="160" data-lock list="nd-lista-ruas-aut" autocomplete="off"
-               placeholder="Digite para buscar…" oninput="ruaDigitadaDoc('aut')" onchange="ruaEscolhidaDoc('aut')">
-        <datalist id="nd-lista-ruas-aut"></datalist>
+        <input type="text" id="nd-aut-logradouro" maxlength="160" data-lock autocomplete="off"
+               placeholder="Digite para buscar…">
       </div>
       <div class="doc-lin doc-lin-num-bairro">
         <div class="field">
@@ -2475,9 +2475,8 @@
         <div class="field">
           <label for="nd-aut-bairro">Bairro *</label>
           <div class="den-sugestao" id="nd-aut-sugestao" hidden></div>
-          <input type="text" id="nd-aut-bairro" maxlength="120" data-lock list="nd-lista-bairros-aut" autocomplete="off"
-                 placeholder="Digite para buscar…" onfocus="carregarBairrosDoc('aut')">
-          <datalist id="nd-lista-bairros-aut"></datalist>
+          <input type="text" id="nd-aut-bairro" maxlength="120" data-lock autocomplete="off"
+                 placeholder="Digite para buscar…">
         </div>
       </div>
       <div class="doc-lin doc-lin-cidade-uf">
@@ -2641,9 +2640,8 @@
       </label>
       <div class="field">
         <label for="nd-im-logradouro">Logradouro *</label>
-        <input type="text" id="nd-im-logradouro" maxlength="160" data-lock list="nd-lista-ruas-local" autocomplete="off"
-               placeholder="Digite para buscar…" oninput="ruaDigitadaDoc('local')" onchange="ruaEscolhidaDoc('local')">
-        <datalist id="nd-lista-ruas-local"></datalist>
+        <input type="text" id="nd-im-logradouro" maxlength="160" data-lock autocomplete="off"
+               placeholder="Digite para buscar…">
       </div>
       <div class="den-num-local doc-num-gps-bairro">
         <div class="field">
@@ -2657,9 +2655,8 @@
         <div class="field">
           <label for="nd-im-bairro">Bairro *</label>
           <div class="den-sugestao" id="nd-local-sugestao" hidden></div>
-          <input type="text" id="nd-im-bairro" maxlength="160" data-lock list="nd-lista-bairros-local" autocomplete="off"
-                 placeholder="Digite para buscar…" onfocus="carregarBairrosDoc('local')">
-          <datalist id="nd-lista-bairros-local"></datalist>
+          <input type="text" id="nd-im-bairro" maxlength="160" data-lock autocomplete="off"
+                 placeholder="Digite para buscar…">
         </div>
       </div>
       <div class="den-gps-info" id="nd-gps-info" hidden></div>
@@ -3935,9 +3932,8 @@
       <small class="den-voz-res" id="dn-voz-end-res" hidden></small>
       <div class="field">
         <label for="dn-logradouro">Logradouro *</label>
-        <input type="text" id="dn-logradouro" list="dn-lista-ruas" autocomplete="off" maxlength="180"
-               placeholder="Digite para buscar…" oninput="ruaDigitadaDen()" onchange="ruaEscolhidaDen()">
-        <datalist id="dn-lista-ruas"></datalist>
+        <input type="text" id="dn-logradouro" autocomplete="off" maxlength="180"
+               placeholder="Digite para buscar…">
       </div>
       <div class="den-num-local">
         <div class="field"><label for="dn-numero">Número</label>
@@ -3959,9 +3955,8 @@
       <div class="field">
         <label for="dn-bairro">Bairro *</label>
         <div class="den-sugestao" id="dn-sugestao" hidden></div>
-        <input type="text" id="dn-bairro" list="dn-lista-bairros" autocomplete="off" maxlength="160"
-               placeholder="Digite para buscar…" onfocus="carregarBairrosDen()" onchange="conferirBairroDen()">
-        <datalist id="dn-lista-bairros"></datalist>
+        <input type="text" id="dn-bairro" autocomplete="off" maxlength="160"
+               placeholder="Digite para buscar…">
         {{-- Bairro da lista, mas que a rua não tem ligado: grava, só avisa. --}}
         <small class="den-aviso-bairro" id="dn-aviso-bairro" hidden></small>
       </div>
@@ -4524,7 +4519,7 @@
     </div>
     <div class="btn-row" style="justify-content:flex-end;margin-top:12px">
       <button type="button" class="btn" onclick="fecharFotoAnexo()">Cancelar</button>
-      <button type="button" class="btn primary" onclick="juntarFotoAnexo()">Juntar ao documento</button>
+      <button type="button" class="btn primary" id="anxf-juntar" onclick="juntarFotoAnexo()">Juntar ao documento</button>
     </div>
   </div>
 </div>
@@ -4697,6 +4692,7 @@ window.SATELITE_ALT = {{ Js::from($sateliteAlt) }}
 </script>
 <script src="{{ asset('vendor/leaflet-1.9.4/leaflet.js') }}"></script>
 <script src="@assetv('js/ui.js')"></script>
+<script src="@assetv('js/visor-pdf.js')"></script>
 {{-- Ditado por voz em todo campo de texto longo (Web Speech, acertado para o Android). --}}
 <script src="@assetv('js/numero-falado.js')"></script>
 <script src="@assetv('js/ditado.js')"></script>
@@ -4760,6 +4756,8 @@ window.SATELITE_ALT = {{ Js::from($sateliteAlt) }}
 <script src="@assetv('js/documento-defesa.js')"></script>
 {{-- Medição de ruído, veículo e bens apreendidos — só nas peças de Posturas. --}}
 @if ($modulo === 'posturas')
+  {{-- Antes de quem o usa: documento-posturas.js e denuncias.js. --}}
+  <script src="@assetv('js/combo-endereco.js')"></script>
   <script src="@assetv('js/documento-posturas.js')"></script>
 @endif
 <script src="@assetv('js/protocolos.js')"></script>

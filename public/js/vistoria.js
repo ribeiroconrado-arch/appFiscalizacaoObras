@@ -556,8 +556,10 @@ function fecharVistoriaVer() { fModalBtn('m-vistoria-ver') }
 /** Abre o relatório em A4 na janela de impressão. @see VistoriaImpressao */
 function imprimirVistoria() {
   if (!vState.lendo) { return }
-  // Aba nova, e não fetch: é uma página que se manda para a impressora.
-  window.open('/vistorias/' + vState.lendo.id + '/impressao', '_blank')
+  // No celular, o PDF do mesmo relatório, com Fechar; no computador, a página
+  // que se manda para a impressora.
+  if (matchMedia('(pointer:coarse)').matches) VisorPdf.abrir({ url: '/vistorias/' + vState.lendo.id + '/pdf', titulo: 'Relatório de vistoria' })
+  else window.open('/vistorias/' + vState.lendo.id + '/impressao', '_blank')
 }
 
 /** O botão do rodapé da janela de leitura. @param {Event} ev */
@@ -769,7 +771,7 @@ function itemAnexo(i) {
   }
 
   return `
-    <a class="vv-arquivo" href="${esc(i.url ?? '#')}" target="_blank" rel="noopener">
+    <a class="vv-arquivo" href="${esc(i.url ?? '#')}" target="_blank" rel="noopener" onclick="return VisorPdf.link(this,'Anexo da vistoria')">
       <span class="vv-arquivo-ico">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
              stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>

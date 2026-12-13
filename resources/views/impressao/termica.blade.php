@@ -347,7 +347,7 @@
 @if ($navegador)
   @include('impressao._tema-janela')
   <div class="imp-barra">
-    <button type="button" class="imp-fechar" onclick="window.close()">Fechar</button>
+    <button type="button" class="imp-fechar" onclick="fecharImpressao()">Fechar</button>
     <button type="button" class="imp-print" onclick="window.print()">Imprimir</button>
   </div>
   <script>

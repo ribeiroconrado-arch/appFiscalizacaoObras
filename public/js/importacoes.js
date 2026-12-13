@@ -1280,7 +1280,7 @@ function _htmlConferenciaCadastro(i, c) {
     <div class="imp-rodape-conf">
       <span class="imp-sub">${esc(c.fonte_descricao)} · conferido em ${esc(c.conferido_em)} por ${esc(c.conferido_por || '—')}${c.revisao ? ` · revisado sem planilha em ${esc(c.revisao.em)} (${c.revisao.resolvidas} resolvida(s))` : ''}
         · código do bairro ${esc(c.codigo_bairro)}</span>
-      ${c.total_divergencias ? `<span class="jt-rodape-links"><a class="btn sm" href="/importacoes/${i.id}/divergencias.pdf" target="_blank" rel="noopener">Gerar PDF</a>
+      ${c.total_divergencias ? `<span class="jt-rodape-links"><a class="btn sm" href="/importacoes/${i.id}/divergencias.pdf" target="_blank" rel="noopener" onclick="return VisorPdf.link(this,'Divergências da importação')">Gerar PDF</a>
       <a class="btn sm" href="/api/importacoes/${i.id}/divergencias.csv">Baixar CSV</a></span>` : ''}
     </div>`,
   }
