@@ -838,7 +838,7 @@ class VistoriaGuiadaController extends Controller
             'v' => $v, 'def' => $def,
             'endereco' => $this->enderecoDoRelatorio($v), 'responsavel' => $this->responsavelDoRelatorio($v),
             'ponto' => $ponto, 'porGps' => (bool) $gps,
-            'mapaImg' => $ponto ? app(MapaEstatico::class)->imagem($ponto['lat'], $ponto['lng']) : null,
+            'mapaImg' => $ponto ? app(MapaEstatico::class)->imagem($ponto['lat'], $ponto['lng'], 600, 330) : null,
             'irregulares' => $irregulares, 'itensNaCapa' => array_column($irregulares, 'n'),
             'demaisFotos' => array_values(array_filter($registro, fn ($f) => ! $naCapa->has($f['n']))),
             'situacao' => $v->situacao(),

@@ -703,8 +703,12 @@ function renderCab() {
   const sub = `${v.numero} · ${v.modelo}`, tit = nomeV(v)
   const prog = ['portao', 'fim', 'complemento'].includes(R.fase) || !def.etapas.length ? '' :
     `<div class="prog">${def.etapas.map((_, k) => `<i class="${estadoEtapa(k)}"></i>`).join('')}<i class="${R.fase === 'final' ? 'at' : ''}"></i></div>`
-  $('#cab').innerHTML = `<div class="l1"><button class="ib" title="${EMB ? 'Fechar' : 'Voltar à lista'}" onclick="fecharVistoria()">${ic(EMB ? 'x' : 'esq')}</button>
-    <div class="tt"><small>${esc(sub)}</small><b title="${esc(tit)}">${esc(tit)}</b></div>${pdfBt}</div>${prog}`
+  // Fechar fica à direita, como em todas as janelas do sistema (13/12/2026);
+  // só a página avulsa, que volta para a lista, usa a seta à esquerda.
+  const volta = EMB ? '' : `<button class="ib" title="Voltar à lista" onclick="fecharVistoria()">${ic('esq')}</button>`
+  const fecha = EMB ? `<button class="btn-pdf cab-ficha cab-fechar" onclick="fecharVistoria()" title="Fechar a vistoria" aria-label="Fechar a vistoria">${ic('x')}<span>Fechar</span></button>` : ''
+  $('#cab').innerHTML = `<div class="l1">${volta}
+    <div class="tt"><small>${esc(sub)}</small><b title="${esc(tit)}">${esc(tit)}</b></div>${pdfBt}${fecha}</div>${prog}`
 }
 function renderTrilho() {
   const t = $('#trilho'), def = R.def
@@ -917,6 +921,19 @@ function etapaHtmlRun(et) {
  * e exigência ficam atrás de um toque, e abertos quando já têm conteúdo.
  * Escolhas, número, data e texto seguem o mesmo cartão, em chips menores.
  */
+/**
+ * Uma escolha entre várias. No computador e no tablet, os botões de sempre; no
+ * celular, quando há quatro opções ou mais, uma caixa de seleção: seis botões
+ * tomavam três linhas da tela (13/12/2026). Com até três, o botão continua,
+ * que é um toque só. O CSS decide qual dos dois aparece.
+ * @param {Array<[string,string]>} pares [valor, texto]
+ * @param {string} acao o que fazer, com ESC no lugar do valor escolhido
+ */
+function escolhaHtml(pares, atual, dis, rotulo, acao, vazio = 'Escolha…') {
+  const combo = pares.length > 3
+  const bts = `<div class="ops livre ${combo ? 'so-largo' : ''}">${pares.map(([v, t]) => `<button class="op ${atual === v ? 'on' : ''}" data-v="${esc(v)}" aria-pressed="${atual === v}" ${dis} onclick="${acao.replace('ESC', "(this.classList.contains('on')?'':this.dataset.v)")}">${esc(t)}</button>`).join('')}</div>`
+  return bts + (combo ? `<select class="in so-cel ${atual ? '' : 'vazia'}" aria-label="${esc(rotulo)}" ${dis} onchange="${acao.replace('ESC', 'this.value')}"><option value="">${vazio}</option>${pares.map(([v, t]) => `<option value="${esc(v)}" ${atual === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>` : '')
+}
 const ITEM_ABRE = {}   // { [item]: { art, exig } } — o que o fiscal abriu no "não confere"
 function itemHtmlRun(it) {
   const r = R.resp[it.id] || {}, f = fotoItem(it.id), t = tipoI(it), ed = podeEditar(), q = `'${it.id}'`
@@ -949,9 +966,9 @@ function itemHtmlRun(it) {
   if (t === 'numero') {
     campo = `<div class="val-num"><input class="in" id="nv-${it.id}" inputmode="decimal" placeholder="0,00" value="${esc(fmtNum(r.v))}" ${ro}
         onchange="gravarNum(${q},this)">${it.unidade ? `<span class="un">${esc(it.unidade)}</span>` : ''}</div>`
-      + (it.metodo ? `<div class="ops livre">${Object.entries(METODOS).map(([k, n]) => `<button class="op ${r.m === k ? 'on' : ''}" ${dis} onclick="anotar(${q},'m',R.resp[${q}]?.m==='${k}'?null:'${k}',true)">${n}</button>`).join('')}</div>` : '')
+      + (it.metodo ? escolhaHtml(Object.entries(METODOS), r.m, dis, 'Como a medida foi obtida', `anotar(${q},'m',ESC||null,true)`, 'Como foi medida?') : '')
   } else if (t === 'opcoes') {
-    campo = `<div class="ops livre">${(it.opcoes || []).map(o => `<button class="op ${r.v === o ? 'on' : ''}" data-v="${esc(o)}" ${dis} onclick="responder(${q},this.dataset.v)">${esc(o)}</button>`).join('')}</div>`
+    campo = escolhaHtml((it.opcoes || []).map(o => [o, o]), r.v, dis, it.rotulo, `anotar(${q},'v',ESC||null,true)`)
   } else if (t === 'data') {
     campo = `<input class="in" type="date" id="dt-${it.id}" value="${esc(r.v || '')}" ${ro} onchange="anotar(${q},'v',this.value||null,true)">`
   } else {
@@ -1383,7 +1400,7 @@ function renderRodape() {
     bts = `<button class="btn pri" onclick="R.novoLivre=null;R.fase='fim';renderExec()">${ic('ok')}Terminar complemento</button>`
   } else {
     bts = `<button class="btn" onclick="fecharVistoria()">${ic(EMB ? 'x' : 'esq')}${EMB ? 'Fechar' : 'Lista'}</button>`
-      + `<a class="btn" href="${R.v.relatorio}" target="_blank" rel="noopener">${ic('doc')}Relatório</a>`
+      + `<button class="btn" onclick="abrirRelatorio()">${ic('doc')}Relatório</button>`
       // A peça nasce no mapa, presa a esta vistoria: artigos citados, área e
       // exigências já vêm preenchidos (DocumentoController::sugestaoGuiada).
       + (EU.lavra ? (EMB ? `<button class="btn" onclick="avisarMapa('doc',{id:${R.v.id}})">${ic('nota')}Notificação ou auto</button>`
@@ -1501,8 +1518,7 @@ function assinaturasHtml() {
   return `<div class="cartao"><div class="cab-sec"><span>Relatório e assinaturas</span><span class="tag-o ${falta ? '' : 'opc'}">${falta ? `${falta} sem assinar` : 'todos assinaram'}</span></div>
     ${v.fiscais.map(f => `<div class="assina-l">${ic(f.assinada_em ? 'ok' : 'nota')}<span><b>${esc(f.nome)}</b>${f.matricula ? ` · ${esc(f.matricula)}` : ''}<small>${f.assinada_em ? 'assinou em ' + esc(f.assinada_em) : 'ainda não assinou'}</small></span></div>`).join('')}
     <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <a class="btn" href="${v.relatorio}" target="_blank" rel="noopener">${ic('doc')}Ver relatório</a>
-      <a class="btn" href="${v.relatorio_pdf}" target="_blank" rel="noopener">${ic('doc')}PDF</a>
+      <button class="btn" onclick="abrirRelatorio()">${ic('doc')}Ver relatório</button>
       ${eu && !eu.assinada_em && podeEditar() ? (EU.tem_assinatura ? `<button class="btn pri" onclick="assinar()">${ic('ok')}Assinar</button>`
         : `<span class="falta-lista">${ic('alerta')}Cadastre sua assinatura no perfil para assinar.</span>`) : ''}</div></div>`
 }
@@ -1557,8 +1573,7 @@ function renderFicha() {
         ${ed ? `<div><button class="btn sm" onclick="escolherPdf('ficha:')">${ic('mais')}Outro PDF</button></div>` : ''}
         <p class="nada">Só quem anexou pode remover.</p></section>
       <section><h3>Relatório</h3><div style="display:flex;gap:8px;flex-wrap:wrap">
-        <a class="btn sm" href="${v.relatorio}" target="_blank" rel="noopener">${ic('doc')}Ver relatório</a>
-        <a class="btn sm" href="${v.relatorio_pdf}" target="_blank" rel="noopener">${ic('doc')}PDF</a></div></section>
+        <button class="btn sm" onclick="abrirRelatorio()">${ic('doc')}Ver relatório</button></div></section>
     </div></div>`
 }
 async function salvarCampo(k, val) {
@@ -1874,6 +1889,92 @@ async function desenharPagina(raiz, an) {
     if (view.isConnected) palco.innerHTML = `<div class="pdf-carregando">Não foi possível abrir este PDF aqui. Use o botão de abrir em outra aba.</div>`
   }
 }
+
+// ══════════════ O RELATÓRIO NA PRÓPRIA TELA (13/12/2026) ══════════════
+// Antes abria outra aba. Com o sistema instalado na tela inicial do celular não
+// existe aba: o PDF tomava a tela, sem voltar nem fechar. Agora ele abre por
+// cima da vistoria, as folhas uma embaixo da outra, com Fechar sempre à vista.
+let REL = null   // { doc, arq, zoom, larg, obs, url }
+async function abrirRelatorio() {
+  fecharRelatorio()
+  const v = R.v, el = document.createElement('div')
+  el.id = 'rel'; el.className = 'rel'
+  el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Relatório da vistoria')
+  el.innerHTML = `<div class="rel-barra"><b>Relatório <span>${esc(v.numero)}</span></b>
+      <span class="rel-zoom"><button class="ib" onclick="zoomRelatorio(-1)" title="Afastar" aria-label="Afastar">${ic('zmenos')}</button><button class="ib" onclick="zoomRelatorio(1)" title="Aproximar" aria-label="Aproximar">${ic('zmais')}</button></span>
+      <span id="rel-acao"></span>
+      <button class="btn pri" id="rel-fechar" onclick="fecharRelatorio()">${ic('x')}Fechar</button></div>
+    <div class="rel-corpo" id="rel-corpo"><div class="pdf-carregando">Gerando o relatório…</div></div>`
+  document.body.appendChild(el)
+  const meu = REL = { zoom: 1, foco: document.activeElement }
+  $('#rel-fechar').focus()
+  try {
+    const [lib, r] = await Promise.all([carregarPdfjs(), fetch(v.relatorio_pdf)])
+    if (!r.ok) throw new Error(r.status === 429 ? 'Muitos relatórios em pouco tempo. Espere um minuto.' : 'Não foi possível gerar o relatório.')
+    const blob = await r.blob()
+    const doc = await lib.getDocument({ data: await blob.arrayBuffer() }).promise
+    if (REL !== meu) { doc.destroy(); return }
+    meu.doc = doc
+    meu.arq = new File([blob], v.numero.replace(/[\/ ]+/g, '-') + '.pdf', { type: 'application/pdf' })
+    // No celular e no tablet, o menu do aparelho: enviar, salvar, imprimir. No
+    // computador, a aba do navegador, que imprime e baixa.
+    $('#rel-acao').innerHTML = matchMedia('(pointer:coarse)').matches && navigator.canShare?.({ files: [meu.arq] })
+      ? '<button class="btn" onclick="compartilharRelatorio()">Enviar</button>'
+      : matchMedia('(pointer:coarse)').matches
+        ? `<a class="btn" href="${meu.url = URL.createObjectURL(blob)}" download="${esc(meu.arq.name)}">Baixar</a>`
+        : `<a class="btn" href="${v.relatorio_pdf}" target="_blank" rel="noopener" title="Abrir em outra aba, para imprimir ou baixar">${ic('jan')}Imprimir</a>`
+    await montarFolhas()
+  } catch (e) {
+    console.warn('relatório', e)
+    if (REL === meu) $('#rel-corpo').innerHTML = `<div class="pdf-carregando">${esc(e.message?.startsWith('M') || e.message?.startsWith('N') ? e.message : 'Não foi possível abrir o relatório. Confira a internet e tente de novo.')}</div>`
+  }
+}
+/** Uma moldura por folha; a folha só é desenhada perto de aparecer, e solta a memória ao se afastar. */
+async function montarFolhas() {
+  const meu = REL, corpo = $('#rel-corpo')
+  const antes = corpo.scrollHeight ? (corpo.scrollTop + corpo.clientHeight / 2) / corpo.scrollHeight : 0
+  meu.obs?.disconnect()
+  corpo.querySelectorAll('canvas').forEach(pdfSoltar)
+  const larg = Math.min(corpo.clientWidth - 16, 900) * meu.zoom
+  const pags = await Promise.all(Array.from({ length: meu.doc.numPages }, (_, i) => meu.doc.getPage(i + 1)))
+  if (REL !== meu) return
+  corpo.innerHTML = pags.map((p, i) => { const b = p.getViewport({ scale: 1 })
+    return `<div class="rel-folha" data-i="${i}" style="width:${larg}px;height:${larg * b.height / b.width}px" role="img" aria-label="Folha ${i + 1} de ${pags.length}"></div>` }).join('')
+  if (meu.montado) { corpo.scrollTop = antes * corpo.scrollHeight - corpo.clientHeight / 2; corpo.scrollLeft = (corpo.scrollWidth - corpo.clientWidth) / 2 }
+  meu.montado = true
+  meu.obs = new IntersectionObserver(vs => vs.forEach(({ target: f, isIntersecting }) => {
+    if (!isIntersecting) { f._t?.cancel(); f.querySelectorAll('canvas').forEach(pdfSoltar); f._t = null; return }
+    if (f._t) return
+    const p = pags[+f.dataset.i], b = p.getViewport({ scale: 1 })
+    const px = Math.min(larg * Math.min(window.devicePixelRatio || 1, 3), 2400)
+    const vp = p.getViewport({ scale: px / b.width }), cv = document.createElement('canvas')
+    cv.width = Math.round(vp.width); cv.height = Math.round(vp.height)
+    f.appendChild(cv)
+    f._t = p.render({ canvasContext: cv.getContext('2d'), viewport: vp })
+    f._t.promise.catch(() => {})
+  }), { root: corpo, rootMargin: '60% 0px' })
+  corpo.querySelectorAll('.rel-folha').forEach(f => meu.obs.observe(f))
+}
+function zoomRelatorio(d) {
+  if (!REL?.doc) return
+  const passos = [1, 1.5, 2, 3], i = Math.min(passos.length - 1, Math.max(0, passos.indexOf(REL.zoom) + d))
+  if (passos[i] !== REL.zoom) { REL.zoom = passos[i]; montarFolhas() }
+}
+async function compartilharRelatorio() {
+  try { await navigator.share({ files: [REL.arq], title: REL.arq.name }) }
+  catch (e) { if (e.name !== 'AbortError') toast('Não foi possível enviar o relatório por este aparelho.', true) }
+}
+function fecharRelatorio() {
+  if (!REL) return
+  const { obs, doc, url, foco } = REL
+  REL = null
+  obs?.disconnect(); $('#rel')?.querySelectorAll('canvas').forEach(pdfSoltar); $('#rel')?.remove()
+  doc?.destroy(); if (url) URL.revokeObjectURL(url)
+  if (foco?.isConnected) foco.focus()
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && REL) { e.stopPropagation(); fecharRelatorio() } })
+let _tRel = null
+window.addEventListener('resize', () => { clearTimeout(_tRel); _tRel = setTimeout(() => { if (REL?.montado) montarFolhas() }, 250) })
 
 // ══════════════ ABERTURA PELO ENDEREÇO ══════════════
 // O mapa, a Documentos, o protocolo e a sinalização abrem esta página já

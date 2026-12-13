@@ -364,7 +364,8 @@ const _classeNaFicha = t => t === 'Orientado' ? 'bd-vig' : t?.startsWith('Improc
 
 /** "Improcedente (…)" leva ×, o pendente um relógio, o resto um visto. */
 function _iconeDaTratativa(t) {
-  const d = !t ? '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'
+  const d = t === 'Orientado' ? '<path d="M4 12h15M13 6l6 6-6 6"/>'
+    : !t ? '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'
     : t === 'Cancelado' || t.startsWith('Improcedente') ? '<path d="M6 6l12 12M18 6 6 18"/>' : '<path d="M5 12.5l4.5 4.5L19 7.5"/>'
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`
 }
@@ -382,7 +383,7 @@ function renderFichaDen(d) {
 
   const outras = (d.outras || []).length
     ? `<section class="dnv-outras"><h4>${ic('<path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17h.01"/>')}Outras denúncias no mesmo endereço</h4>${d.outras.map(x => `
-        <button type="button" onclick="abrirDenuncia(${Number(x.id)})"><span><span class="badge ${_classeNaFicha(x.tratativa)}">${esc(x.tratativa || 'Pendente')}</span><time>${esc(curta(x.data))}</time></span><code>${esc(x.protocolo || 'sem protocolo')}</code></button>`).join('')}</section>`
+        <button type="button" onclick="abrirDenuncia(${Number(x.id)})"><span><span class="badge dnv-selo ${_classeNaFicha(x.tratativa)}">${_iconeDaTratativa(x.tratativa)}${esc(x.tratativa || 'Pendente')}</span><time>${esc(curta(x.data))}</time></span><code>${esc(x.protocolo || 'sem protocolo')}</code></button>`).join('')}</section>`
     : ''
   // A vistoria ligada à denúncia responde por ela: o resultado aparece aqui.
   const vists = (d.vistorias || []).length
@@ -409,8 +410,7 @@ function renderFichaDen(d) {
     <dl class="dnv-grade">
       ${campo('Logradouro', esc(d.logradouro || ''))}${campo('Número', esc(d.numero || ''))}
       ${campo('Bairro', esc(d.bairro || ''))}${campo('Localização', esc(d.local_tipo || ''))}
-      ${campo('Data/Hora', esc(curta(d.data)))}${campo('Agente · Matrícula', esc([d.agente, d.matricula].filter(Boolean).join(' · ')))}
-      ${d.lat ? campo('GPS', `${Number(d.lat).toFixed(6)}, ${Number(d.lng).toFixed(6)}${d.gps_precisao ? ` (±${Math.round(d.gps_precisao)} m)` : ''}`, true) : ''}
+      ${campo('Data / Hora', esc(curta(d.data)))}${campo('Agente · Matrícula', esc([d.agente, d.matricula].filter(Boolean).join(' · ')))}
       ${d.obs ? campo('Observação', `<span class="dnv-obs">${esc(d.obs)}</span>`, true) : ''}
     </dl>
     ${d.fonte ? `<section class="dnv-fonte"><h4>Origem da fonte sonora</h4><b>${esc(d.fonte)}</b>${fonte.map(x => `<span>${esc(x)}</span>`).join('')}</section>` : ''}
