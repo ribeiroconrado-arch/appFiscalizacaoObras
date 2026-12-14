@@ -2474,9 +2474,9 @@
         </div>
         <div class="field">
           <label for="nd-aut-bairro">Bairro *</label>
-          <div class="den-sugestao" id="nd-aut-sugestao" hidden></div>
           <input type="text" id="nd-aut-bairro" maxlength="120" data-lock autocomplete="off"
                  placeholder="Digite para buscar…">
+          <div class="den-sugestao" id="nd-aut-sugestao" hidden></div>
         </div>
       </div>
       <div class="doc-lin doc-lin-cidade-uf">
@@ -2654,9 +2654,9 @@
         </button>
         <div class="field">
           <label for="nd-im-bairro">Bairro *</label>
-          <div class="den-sugestao" id="nd-local-sugestao" hidden></div>
           <input type="text" id="nd-im-bairro" maxlength="160" data-lock autocomplete="off"
                  placeholder="Digite para buscar…">
+          <div class="den-sugestao" id="nd-local-sugestao" hidden></div>
         </div>
       </div>
       <div class="den-gps-info" id="nd-gps-info" hidden></div>
@@ -3954,9 +3954,9 @@
       <input type="hidden" id="dn-lat"><input type="hidden" id="dn-lng"><input type="hidden" id="dn-prec">
       <div class="field">
         <label for="dn-bairro">Bairro *</label>
-        <div class="den-sugestao" id="dn-sugestao" hidden></div>
         <input type="text" id="dn-bairro" autocomplete="off" maxlength="160"
                placeholder="Digite para buscar…">
+        <div class="den-sugestao" id="dn-sugestao" hidden></div>
         {{-- Bairro da lista, mas que a rua não tem ligado: grava, só avisa. --}}
         <small class="den-aviso-bairro" id="dn-aviso-bairro" hidden></small>
       </div>

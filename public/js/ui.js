@@ -1068,6 +1068,25 @@ document.addEventListener('input', e => {
   try { el.setSelectionRange(ini, fim) } catch (_) { /* campo sem seleção de texto */ }
 }, true)
 
+// ── A MOLDURA INTEIRA É O CAMPO ──────────────────────────────
+
+/**
+ * No campo "Modelo E" a moldura (.field) tem uns 54px e o <input> dentro dela,
+ * 17: quem tocava na borda não tocava em nada, e no celular isso era "o combo
+ * às vezes não abre". O toque na moldura vale como toque no campo dela, quando
+ * há um só. Só campo de texto: o seletor e a data abrem pelo toque neles.
+ * Na captura: alguns modais não deixam o clique subir até o documento.
+ */
+document.addEventListener('click', e => {
+  const alvo = e.target
+  if (!(alvo instanceof HTMLElement) || !alvo.matches('.field, .field .ac-wrap')) return
+  const campos = [...alvo.closest('.field').querySelectorAll('input:not([type=hidden]),textarea,select')].filter(c => c.offsetParent)
+  const c = campos[0]
+  if (campos.length !== 1 || c.disabled || c.readOnly || !c.matches('textarea,input:not([type]),input[type=text],input[type=search],input[type=tel],input[type=email],input[type=number],input[type=password]')) return
+  if (String(getSelection())) return   // estava selecionando um texto
+  c.focus()
+}, true)
+
 // ── COMBOBOX PADRÃO SOBRE UM <select> ────────────────────────
 
 /** Texto comparável: sem acento e sem caixa. */

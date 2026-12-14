@@ -3943,6 +3943,8 @@ body.prancheta-aberta .mapa-barras{visibility:hidden}
 .ac-grupo{padding:8px 9px 3px;font-size:10px;font-weight:700;color:var(--tx3);text-transform:uppercase;letter-spacing:.06em}
 /* Rua e bairro (combo-endereco.js): o × some com o campo vazio ou travado. */
 .combo-end > input:placeholder-shown ~ .clr-btn,.combo-end > input:read-only ~ .clr-btn,.combo-end > input:disabled ~ .clr-btn{display:none}
+/* Sem espaço embaixo (o teclado do celular), a lista abre para cima. */
+.combo-end > .ac-list.para-cima{top:auto;bottom:calc(100% + 8px)}
 /* O select vestido continua na página, só não aparece. */
 select.combo-oculto{display:none !important}
 /* Fora do campo "Modelo E" (barras de filtro): o campo é a própria moldura, e

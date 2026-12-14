@@ -57,7 +57,8 @@
 .den-num-local + .den-gps-info{margin-top:8px}
 .den-num-local{margin-bottom:10px}
 
-.den-sugestao{font-size:12px;color:var(--gd);margin-bottom:6px;display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+/* Embaixo do campo: em cima, ela o empurrava bem na hora do toque. */
+.den-sugestao{font-size:12px;color:var(--gd);margin-top:6px;display:flex;flex-wrap:wrap;gap:4px;align-items:center}
 .den-sugestao button{border:none;border-radius:20px;padding:3px 11px;font:inherit;font-size:12px;font-weight:700;
   background:var(--gm);color:var(--gd);cursor:pointer}
 .den-aviso-bairro{display:block;margin-top:4px;font-size:12px;color:#92400E}
