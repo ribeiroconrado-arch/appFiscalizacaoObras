@@ -396,6 +396,7 @@ textarea.in{min-height:44px}
 .ditado-btn{position:fixed;z-index:3000;width:30px;height:30px;border-radius:50%;border:1.5px solid var(--bord);
   background:var(--sur);color:var(--tx2);display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer;box-shadow:var(--sh)}
 .ditado-btn svg{width:15px;height:15px}
+@media (pointer:coarse){.ditado-btn{width:36px;height:36px}.ditado-btn svg{width:18px;height:18px}}
 .ditado-btn:hover{color:var(--gd);border-color:var(--gm)}
 .ditado-btn.ouvindo{background:var(--red);border-color:var(--red);color:#fff;animation:ditado-pulso 1.2s ease-in-out infinite}
 @keyframes ditado-pulso{0%,100%{box-shadow:0 0 0 0 rgba(220,38,38,.45)}50%{box-shadow:0 0 0 6px rgba(220,38,38,0)}}
