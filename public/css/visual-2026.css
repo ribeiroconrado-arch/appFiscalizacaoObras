@@ -1,0 +1,144 @@
+/* ══════════════════════════════════════════════════════════════
+   VISUAL DE 17/12/2026 — proposta aprovada por ele, lado a lado.
+
+   O que muda, e onde:
+   · barra verde: fica; saem dela o seletor de módulo, e (no computador) o
+     usuário e o Sair;
+   · CARTÃO DA PREFEITURA (.org-cartao): é também o seletor de módulo. No
+     computador sobe para o alto do menu lateral; no celular fica na faixa
+     logo abaixo da barra verde, onde era o sub-cabeçalho;
+   · menu lateral: ícones finos, itens mais baixos, texto em peso normal, só
+     o fundo claro no ativo; no rodapé, recolher, o usuário e o Sair;
+   · Painel: título em peso 600, rótulos sem caixa alta, números grandes,
+     cartões leves e o botão secundário só com contorno.
+
+   Vem por último na página: vence as regras antigas sem precisar mexer nelas.
+   As cores são as do TEMA (--g, --gd, --gl…): os temas continuam valendo.
+   ══════════════════════════════════════════════════════════════ */
+
+/* ── Barra verde ── */
+/* O Sair saiu da barra: no computador está no rodapé do menu; no celular,
+   dentro do "Meu perfil". Era ele que ficava por baixo do círculo do usuário. */
+.usuario-topo > form{display:none}
+/* Afastado do X de fechar, que fica no canto do modal. */
+.perfil-sair{margin-left:auto;margin-right:44px;align-self:center}
+
+/* ── Cartão da prefeitura (e seletor de módulo) ── */
+.org-cartao{flex:0 1 auto;min-width:0;max-width:100%}
+.org-cartao .modulo-sel{display:block;margin:0;position:relative;width:100%}
+.org-cartao .modulo-sel > summary,.org-fixo{
+  display:flex;align-items:center;gap:9px;min-width:0;min-height:0;
+  padding:5px 10px 5px 5px;border:1px solid var(--bord);border-radius:10px;
+  background:var(--sur);color:var(--tx);font-size:13px;font-weight:400}
+.org-cartao .modulo-sel > summary:hover{border-color:color-mix(in srgb,var(--bord) 60%,var(--tx3))}
+.org-cartao .modulo-sel > summary:focus-visible{outline:2px solid var(--gd);outline-offset:2px}
+.org-ico{width:30px;height:30px;border-radius:8px;background:var(--gl);color:var(--gd);
+  display:grid;place-items:center;flex:none;overflow:hidden}
+.org-ico img{width:26px;height:26px;object-fit:contain;display:block}
+.org-ico svg{width:17px;height:17px}
+.org-txt{display:flex;flex-direction:column;min-width:0;line-height:1.25}
+.org-txt b{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.org-txt small{font-size:11px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.org-cartao .modulo-sel svg.org-seta{width:15px;height:15px;color:var(--tx3);margin-left:auto;flex:none;position:static}
+.org-cartao .modulo-sel .org-ico svg{position:static;color:inherit}
+.org-cartao .modulo-sel .modulo-opcoes{top:calc(100% + 6px);left:0}
+
+/* Faixa logo abaixo da barra verde: no celular é o lugar do cartão; no
+   computador, o do caminho ("Obras / Painel"). Sem fundo branco nem borda:
+   é chão da página, não uma segunda barra. */
+.subcab{background:var(--bg);border-bottom:0}
+.subcab-ico{display:none}
+.subcab-modulo{font-family:'Inter',sans-serif;font-size:12px;font-weight:400;color:var(--tx3)}
+
+@media(max-width:1279px){
+  .subcab-modulo{display:none}
+  .org-cartao .modulo-sel > summary,.org-fixo{padding-block:3px}
+  .org-ico{width:28px;height:28px}
+}
+
+/* ── Menu lateral (tela larga) ── */
+.aba-rodape{display:none}
+@media(min-width:1280px){
+  /* Acima do menu (950): o cartão, filho desta faixa, é desenhado sobre ele. */
+  .subcab{left:var(--menu-largura);padding:0 20px;z-index:960}
+  /* 240px: "Primavera do Leste" inteiro no cartão (224 cortava). */
+  :root{--menu-largura:240px}
+  html.menu-recolhido{--menu-largura:64px}
+  .subcab-entidade.org-cartao{position:fixed;top:80px;left:12px;width:calc(var(--menu-largura) - 24px);z-index:960}
+
+  .abas{top:68px;padding:76px 12px 12px;gap:2px}
+  .abas .aba{min-height:40px;padding:9px 11px;gap:11px;border-radius:9px;
+    font-size:14px;font-weight:400;color:var(--tx2)}
+  .abas .aba svg{width:20px;height:20px;stroke-width:1.5}
+  .abas .aba:hover:not(.at){background:var(--blt)}
+  .abas .aba.at{font-weight:500;background:var(--gl);color:var(--gd)}
+  .abas .aba.at svg{fill:none;stroke-width:1.6}
+  .abas .aba.at:after{display:none}
+
+  .aba-rodape{display:flex;flex-direction:column;gap:2px;margin-top:auto;padding-top:8px;border-top:1px solid var(--blt)}
+  .aba-rodape .aba-recolher{display:flex;align-self:stretch;justify-content:flex-start;gap:11px;
+    width:auto;height:auto;min-height:38px;margin:0;padding:8px 11px;border-radius:9px;
+    font:inherit;font-size:13px;color:var(--tx3)}
+  .aba-rodape .aba-recolher svg{width:19px;height:19px}
+  .aba-usuario{display:flex;align-items:center;gap:2px}
+  .aba-usuario-btn{flex:1;min-width:0;display:flex;align-items:center;gap:10px;padding:7px 8px;
+    border:0;border-radius:9px;background:none;color:var(--tx);font:inherit;text-align:left;cursor:pointer}
+  .aba-usuario-btn:hover,.aba-sair:hover{background:var(--blt)}
+  .aba-usuario .avatar{width:32px;height:32px;font-size:12px;background:var(--gl);color:var(--gd);border:0;box-shadow:none}
+  .aba-usuario-id{display:flex;flex-direction:column;min-width:0;line-height:1.25}
+  .aba-usuario-id b{font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .aba-usuario-id small{font-size:11px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .aba-sair{width:34px;height:34px;flex:none;display:grid;place-items:center;border:0;border-radius:8px;
+    background:none;color:var(--tx3);cursor:pointer}
+  .aba-sair svg{width:17px;height:17px}
+  .aba-sair:hover{color:var(--red)}
+
+  /* O usuário no computador mora no menu: o círculo da barra verde sai. */
+  .usuario-topo .perfil-btn{display:none}
+
+  /* Recolhido: só ícones, e o cartão vira o brasão. */
+  html.menu-recolhido .abas{padding-top:64px}
+  html.menu-recolhido .subcab-entidade.org-cartao{width:40px}
+  html.menu-recolhido .org-txt,html.menu-recolhido .org-cartao .modulo-sel svg.org-seta{display:none}
+  html.menu-recolhido .org-cartao .modulo-sel > summary,html.menu-recolhido .org-fixo{padding:4px;border-color:transparent;background:none}
+  html.menu-recolhido .aba-rodape .aba-recolher,html.menu-recolhido .aba-usuario-btn{justify-content:center;padding-inline:0}
+  html.menu-recolhido .aba-usuario-btn{flex:none;width:100%}
+}
+
+/* ── Barra de baixo (celular e tela média): mesma linguagem, mais leve ── */
+@media(max-width:1279px){
+  .abas .aba svg{stroke-width:1.5}
+  .abas .aba.at svg{fill:none;stroke-width:1.6}
+  .abas .aba.at{font-weight:500}
+}
+
+/* ── Painel ── */
+#t-painel .painel-cabecalho h1{font-family:'Inter',sans-serif;font-size:24px;font-weight:600;letter-spacing:-.01em}
+#t-painel .sec-simples{font-family:'Inter',sans-serif;font-size:13px;font-weight:600;
+  letter-spacing:0;text-transform:none;color:var(--tx)}
+#t-painel .bloco{border-radius:12px;border-color:color-mix(in srgb,var(--bord) 65%,var(--sur));box-shadow:none}
+#t-painel .item .t{font-weight:500}
+
+/* Indicador: rótulo curto em cima, número grande, o detalhe embaixo. */
+#t-painel .mc{border-radius:12px;border-color:color-mix(in srgb,var(--bord) 65%,var(--sur));box-shadow:none;gap:3px;padding:14px 16px}
+#t-painel .mc .tx{display:contents}
+#t-painel .mc .l{order:1;font-size:12.5px;font-weight:400;color:var(--tx3)}
+#t-painel .mc .n{order:2;font-family:'Inter',sans-serif;font-size:28px;font-weight:600;line-height:1.15;letter-spacing:-.01em}
+#t-painel .mc .dt{order:3;font-size:11.5px;color:var(--tx3)}
+
+/* Botões: um principal cheio, o secundário só com contorno. */
+#t-painel .painel-filtros-btn{background:var(--sur);border:1px solid var(--bord);border-radius:9px;
+  color:var(--tx);font-weight:500;box-shadow:none}
+#t-painel .sin-registrar{border-radius:9px;background:var(--sur);border:1px solid var(--bord);color:var(--tx);
+  font-weight:500;box-shadow:none}
+#t-painel .sin-registrar.sin-vistoriar{background:var(--gd);border-color:var(--gd);color:#fff}
+#t-painel .sin-registrar.sin-vistoriar:hover{filter:brightness(1.08)}
+
+/* ── Barra verde no celular: marca, engrenagem, sino e o círculo do usuário.
+   O título do módulo já está no cartão logo abaixo; com ele aqui, o círculo
+   era empurrado para fora da tela. ── */
+@media(max-width:599px){
+  .topo .topo-tit{display:none}
+  .topo .topo-marca{border-right:0;padding-right:0}
+  .usuario-topo{margin-left:auto;flex-shrink:0}
+}

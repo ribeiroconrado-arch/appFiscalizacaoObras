@@ -1267,7 +1267,8 @@ function marcarModuloNoSubcabecalho(destino) {
   // Quem tem os dois módulos lê aqui em qual está: "Posturas · Painel".
   const sel = document.querySelector('.modulo-sel select')
   const modulo = sel ? sel.options[sel.selectedIndex]?.textContent.trim() : null
-  if (nome) nome.textContent = (modulo ? modulo + ' · ' : '') + botao.textContent.trim()
+  // "Obras / Painel": o caminho, em cinza, acima do título (visual de 17/12/2026).
+  if (nome) nome.textContent = (modulo ? modulo + ' / ' : '') + botao.textContent.trim()
   if (ico) ico.innerHTML = botao.querySelector('svg')?.outerHTML || ''
 }
 

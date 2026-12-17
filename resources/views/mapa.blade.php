@@ -43,6 +43,8 @@
 <link rel="stylesheet" href="@assetv('css/denuncias.css')">
 {{-- Por último: os ajustes de tela pequena valem por cima de todos (ver o arquivo). --}}
 <link rel="stylesheet" href="@assetv('css/celular.css')">
+{{-- Visual de 17/12/2026: menu, cartão da prefeitura e Painel. Por último: vence o resto. --}}
+<link rel="stylesheet" href="@assetv('css/visual-2026.css')">
 {{-- Sem defer: precisa rodar antes do primeiro pintar (ver js/tema.js). --}}
 <script src="@assetv('js/tema.js')"></script>
 </head>
@@ -84,31 +86,6 @@
     <div class="sub">{{ number_format($total, 0, ',', '.') }} lotes na base</div>
   </div>
 
-  {{-- SELETOR DE MÓDULO — só para quem tem mais de um (User::modulos). A cor
-       não muda com o módulo: ela é do tema que cada um escolheu, e o módulo
-       já se lê aqui, no título e no sub-cabeçalho. --}}
-  @if (! $externo && count($meusModulos) > 1)
-    <details class="modulo-sel">
-      <summary aria-label="Selecionar módulo">{{ \App\Support\Modulo::rotulo($modulo) }} <span aria-hidden="true">⌄</span></summary>
-      <select hidden aria-label="Módulo" onchange="trocarModulo(this.value)">
-        @foreach ($meusModulos as $m)
-          <option value="{{ $m }}" @selected($m === $modulo)>{{ \App\Support\Modulo::rotulo($m) }}</option>
-        @endforeach
-      </select>
-      <div class="modulo-opcoes">
-        @foreach ($meusModulos as $m)
-          <button type="button" data-modulo="{{ $m }}" aria-pressed="{{ $m === $modulo ? 'true' : 'false' }}">
-            <span class="modulo-icone" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-              @if ($m === 'obras')<path d="M3 21h18M6 21V8l6-5 6 5v13M9 11h2m2 0h2m-6 4h2m2 0h2M10 21v-3h4v3"/>
-              @else<path d="M9 5H5v16h14V5h-4M9 3h6v4H9zM8 12l2 2 5-4M8 17h8"/>@endif
-            </svg></span>
-            <span class="modulo-texto"><strong>{{ \App\Support\Modulo::rotulo($m) }}</strong><small>{{ $m === 'obras' ? 'Fiscalização de obras e construções.' : ($m === 'posturas' ? 'Fiscalização de posturas municipais.' : \App\Support\Modulo::titulo($m)) }}</small></span>
-            @if ($m === $modulo)<span class="modulo-atual" aria-label="Módulo atual">✓</span>@endif
-          </button>
-        @endforeach
-      </div>
-    </details>
-  @endif
 
   {{-- A navegação vive só no rodapé, em qualquer largura: repeti-la aqui no
        desktop deixava dois menus para a mesma coisa, e ainda era o que
@@ -169,18 +146,49 @@
 
      O nome do módulo é preenchido a cada troca de aba (ver irPara). --}}
 <div class="subcab">
-  <div class="subcab-entidade">
-    @php $brasaoUrl = \App\Models\Parametro::get('brasao_url'); @endphp
-    @if ($brasaoUrl)
-      <img src="{{ $brasaoUrl }}" alt="" class="subcab-brasao">
+  {{-- CARTÃO DA PREFEITURA — e seletor de módulo (17/12/2026).
+       No computador ele sobe para o alto do menu lateral; no celular fica
+       nesta faixa, logo abaixo da barra verde (visual-2026.css). Mesmo
+       elemento nos dois: a troca é só de posição. --}}
+  @php
+    $brasaoUrl = \App\Models\Parametro::get('brasao_url');
+    $orgCurto = trim(preg_replace('/\s*[-\/–]\s*[A-Z]{2}$/u', '', (string) (\App\Models\Parametro::get('orgao_municipio') ?: \App\Models\Parametro::get('orgao_nome'))));
+    $orgIdent = '<span class="org-ico" aria-hidden="true">'
+      . ($brasaoUrl ? '<img src="' . e($brasaoUrl) . '" alt="">'
+                    : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6"/></svg>')
+      . '</span><span class="org-txt"><b>' . e($orgCurto) . '</b><small>GeUrb · ' . e(\App\Support\Modulo::rotulo($modulo)) . '</small></span>';
+  @endphp
+  <div class="subcab-entidade org-cartao">
+    @if (! $externo && count($meusModulos) > 1)
+      <details class="modulo-sel">
+        <summary aria-label="Prefeitura e módulo: trocar de módulo">{!! $orgIdent !!}<svg class="org-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+      <select hidden aria-label="Módulo" onchange="trocarModulo(this.value)">
+        @foreach ($meusModulos as $m)
+          <option value="{{ $m }}" @selected($m === $modulo)>{{ \App\Support\Modulo::rotulo($m) }}</option>
+        @endforeach
+      </select>
+      <div class="modulo-opcoes">
+        @foreach ($meusModulos as $m)
+          <button type="button" data-modulo="{{ $m }}" aria-pressed="{{ $m === $modulo ? 'true' : 'false' }}">
+            <span class="modulo-icone" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              @if ($m === 'obras')<path d="M3 21h18M6 21V8l6-5 6 5v13M9 11h2m2 0h2m-6 4h2m2 0h2M10 21v-3h4v3"/>
+              @else<path d="M9 5H5v16h14V5h-4M9 3h6v4H9zM8 12l2 2 5-4M8 17h8"/>@endif
+            </svg></span>
+            <span class="modulo-texto"><strong>{{ \App\Support\Modulo::rotulo($m) }}</strong><small>{{ $m === 'obras' ? 'Fiscalização de obras e construções.' : ($m === 'posturas' ? 'Fiscalização de posturas municipais.' : \App\Support\Modulo::titulo($m)) }}</small></span>
+            @if ($m === $modulo)<span class="modulo-atual" aria-label="Módulo atual">✓</span>@endif
+          </button>
+        @endforeach
+      </div>
+      </details>
+    @else
+      <div class="org-fixo">{!! $orgIdent !!}</div>
     @endif
-    <span class="subcab-nome">{{ \App\Models\Parametro::get('orgao_secretaria') }}</span>
   </div>
   <div class="subcab-modulo">
     <span class="subcab-ico" id="subcab-ico"></span>
     {{-- Com mais de um módulo, o nome dele vem na frente: "Posturas · Painel"
          (o mesmo que marcarModuloNoSubcabecalho escreve a cada troca de aba). --}}
-    <span id="subcab-nome">{{ count($meusModulos) > 1 && ! $externo ? \App\Support\Modulo::rotulo($modulo) . ' · ' : '' }}Painel</span>
+    <span id="subcab-nome">{{ count($meusModulos) > 1 && ! $externo ? \App\Support\Modulo::rotulo($modulo) . ' / ' : '' }}Painel</span>
   </div>
 </div>
 
@@ -1418,9 +1426,6 @@
 <nav class="abas" aria-label="Navegação principal">
   {{-- ☰ Recolher/expandir — só existe quando o menu é LATERAL (tela larga); na
        barra de baixo do celular ele fica escondido (painel-responsivo.css). --}}
-  <button type="button" class="aba-recolher" onclick="alternarMenuLateral()" aria-label="Recolher menu" title="Recolher menu">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
-  </button>
   @unless ($externo)
   <button class="aba at" aria-current="page" data-destino="painel" title="Painel" onclick="irPara('painel')">
     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M9 9v12"/></svg>
@@ -1472,6 +1477,30 @@
   {{-- O Histórico do cadastro não é aba (21/11/2026): é um bloco do Painel,
        com "Ver tudo" para a tela #t-historico. --}}
   @endunless
+  {{-- RODAPÉ DO MENU LATERAL (só na tela larga): recolher, o usuário e o Sair.
+       No celular o usuário fica no círculo da barra verde, e o Sair dentro do
+       "Meu perfil". --}}
+  <div class="aba-rodape">
+    <button type="button" class="aba-recolher" onclick="alternarMenuLateral()" aria-label="Recolher menu" title="Recolher menu">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+      <span class="aba-txt">Recolher menu</span>
+    </button>
+    <div class="aba-usuario">
+      <button type="button" class="aba-usuario-btn" onclick="abrirPerfil()" title="Meu perfil">
+        <span class="avatar">{{ auth()->user()->iniciais() }}</span>
+        <span class="aba-txt aba-usuario-id">
+          <b>{{ auth()->user()->name }}</b>
+          <small>{{ auth()->user()->perfilRotulo() }}@if (auth()->user()->tipo_usuario) · {{ ucfirst(auth()->user()->tipo_usuario) }}@endif</small>
+        </span>
+      </button>
+      <form method="POST" action="{{ route('logout') }}" class="aba-txt">
+        @csrf
+        <button type="submit" class="aba-sair" title="Sair" aria-label="Sair">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>
+        </button>
+      </form>
+    </div>
+  </div>
 </nav>
 
 {{-- CENTRAL DE NOTIFICAÇÕES DO SISTEMA --}}
@@ -4316,6 +4345,10 @@
           {{ auth()->user()->perfilRotulo() }}@if (auth()->user()->tipo_usuario) · {{ ucfirst(auth()->user()->tipo_usuario) }}@endif
         </div>
       </div>
+      <form method="POST" action="{{ route('logout') }}" class="perfil-sair">
+        @csrf
+        <button type="submit" class="btn sm">Sair</button>
+      </form>
     </div>
 
     {{-- Duas abas, e não uma coluna só: empilhado, o conteúdo estourava a
