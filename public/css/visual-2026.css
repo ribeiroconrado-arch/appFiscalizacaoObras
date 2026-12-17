@@ -41,7 +41,25 @@
 .org-txt small{font-size:11px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .org-cartao .modulo-sel svg.org-seta{width:15px;height:15px;color:var(--tx3);margin-left:auto;flex:none;position:static}
 .org-cartao .modulo-sel .org-ico svg{position:static;color:inherit}
-.org-cartao .modulo-sel .modulo-opcoes{top:calc(100% + 6px);left:0}
+/* A lista de módulos no mesmo desenho do cartão: quadradinho verde claro com
+   o ícone, nome em negrito e a linha cinza embaixo; borda e cantos iguais.
+   position:absolute sempre: a regra antiga do celular (tema-f.css) a deixava
+   fixa na tela e, somada ao top daqui, ela abria abaixo do fim da tela. */
+.org-cartao .modulo-sel .modulo-opcoes{position:absolute;top:calc(100% + 6px);left:0;right:auto;
+  width:100%;min-width:300px;max-width:calc(100vw - 28px);padding:5px;
+  border:1px solid var(--bord);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.10)}
+.org-cartao .modulo-opcoes button{gap:9px;min-height:0;padding:6px 8px 6px 5px;border-radius:7px}
+.org-cartao .modulo-opcoes button+button{border-top:0;margin-top:2px}
+.org-cartao .modulo-opcoes button:hover{background:var(--blt)}
+.org-cartao .modulo-opcoes button[aria-pressed="true"],
+.org-cartao .modulo-opcoes button[aria-pressed="true"]:hover{background:var(--gl)}
+.org-cartao .modulo-sel .modulo-icone{flex:0 0 30px;height:30px;border-radius:8px;
+  background:var(--gl);color:var(--gd);box-shadow:none}
+.org-cartao .modulo-opcoes button[aria-pressed="true"] .modulo-icone{background:var(--sur)}
+.org-cartao .modulo-sel .modulo-icone svg{width:17px;height:17px}
+.org-cartao .modulo-texto strong{font-size:13px;font-weight:600;line-height:1.25}
+.org-cartao .modulo-texto small{margin-top:1px;font-size:11px;line-height:1.3;color:var(--tx3)}
+.org-cartao .modulo-atual{font-size:13px;color:var(--gd);padding-right:2px}
 
 /* Faixa logo abaixo da barra verde: no celular é o lugar do cartão; no
    computador, o do caminho ("Obras / Painel"). Sem fundo branco nem borda:
