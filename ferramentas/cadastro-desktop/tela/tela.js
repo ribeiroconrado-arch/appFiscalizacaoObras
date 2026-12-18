@@ -144,6 +144,8 @@ $('b-gerar').addEventListener('click', async () => {
   }
   texto($('avisos'), avisos.join(''))
   $('salvo-info').textContent = ''
+  $('b-previa').hidden = !s.previaLinhas
+  $('b-previa').textContent = `Pré-visualizar ${fmt(s.previaLinhas)} imóveis…`
   $('resultado').hidden = false
 })
 
@@ -155,6 +157,11 @@ $('b-salvar').addEventListener('click', async () => {
   $('p3').classList.add('feito')
   $('p4').hidden = false
   $('p4').scrollIntoView({ behavior: 'smooth' })
+})
+
+$('b-previa').addEventListener('click', async () => {
+  const r = await window.cadastro.abrirPrevia()
+  if (r?.erro) { $('erro').textContent = r.erro; $('erro').hidden = false }
 })
 
 $('b-pasta').addEventListener('click', () => window.cadastro.mostrarNaPasta())

@@ -13,7 +13,7 @@ if (!ref || !planilha || !saida) {
 try {
   const { json, resumo } = gerar(ref, planilha, undefined, medidas ?? null)
   fs.writeFileSync(saida, JSON.stringify(json))
-  const { ausentesPorBairro, faltando, ...numeros } = resumo
+  const { ausentesPorBairro, faltando, previa, ...numeros } = resumo
   console.log(JSON.stringify({ ...numeros, faltando }))
 } catch (e) {
   console.error(e.message)

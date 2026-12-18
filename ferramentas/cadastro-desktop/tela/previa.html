@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pré-visualização do arquivo — FiscObras Cadastro</title>
+  <link rel="stylesheet" href="estilo.css">
+  <link rel="stylesheet" href="previa.css">
+</head>
+<body class="previa">
+  <header>
+    <div class="marca">
+      <span class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18M3 12h18M3 19h18"/></svg>
+      </span>
+      <div>
+        <h1>Pré-visualização do arquivo</h1>
+        <p>Os imóveis que vão inteiros para o sistema — novos e alterados. Os iguais vão só como inscrição.</p>
+      </div>
+    </div>
+  </header>
+
+  <div class="barra">
+    <div class="filtros" role="group" aria-label="Filtro">
+      <button type="button" data-filtro="todos" aria-pressed="true">Todos</button>
+      <button type="button" data-filtro="novos" aria-pressed="false">Novos</button>
+      <button type="button" data-filtro="alterados" aria-pressed="false">Alterados</button>
+      <button type="button" data-filtro="medidas" aria-pressed="false">Medida mudou</button>
+    </div>
+    <input type="search" id="busca" placeholder="Procurar inscrição, proprietário, endereço ou bairro" aria-label="Procurar">
+    <div class="contagem" id="contagem"></div>
+  </div>
+
+  <div class="tabela-caixa">
+    <table>
+      <thead>
+        <tr>
+          <th>Inscrição</th><th>Situação</th><th>Bairro</th><th>Qd</th><th>Lt</th><th>Endereço</th><th>Proprietário</th>
+          <th class="n">Área terreno (m²)</th><th class="n">Testada (m)</th><th class="n">Fundo (m)</th>
+          <th class="n">Lado dir. (m)</th><th class="n">Lado esq. (m)</th>
+        </tr>
+      </thead>
+      <tbody id="linhas"></tbody>
+    </table>
+    <div class="vazio" id="vazio" hidden></div>
+  </div>
+
+  <nav class="paginacao" aria-label="Páginas">
+    <button type="button" class="btn" id="primeira" title="Primeira página">«</button>
+    <button type="button" class="btn" id="anterior" title="Página anterior">‹ Anterior</button>
+    <label>Página <input type="number" id="pagina" min="1" value="1"> de <span id="paginas">1</span></label>
+    <button type="button" class="btn" id="proxima" title="Próxima página">Próxima ›</button>
+    <button type="button" class="btn" id="ultima" title="Última página">»</button>
+  </nav>
+  <script src="previa.js"></script>
+</body>
+</html>

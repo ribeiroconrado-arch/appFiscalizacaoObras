@@ -341,3 +341,40 @@ test('carga futura sem as medidas, ou com elas zeradas, não apaga o que o siste
   assert.equal(resumo.medidasMantidas, 2)
   assert.equal(resumo.cruzamento, null)
 })
+
+// PRÉ-VISUALIZAÇÃO (18/12/2026): a janela pede uma página de 100 por vez.
+test('prévia: uma linha por imóvel que vai inteiro, medidas antes → depois, sem CPF, paginada de 100 em 100', () => {
+  const cab = ['Inscrição', 'Nome', 'CPF/CNPJ', 'Área m²', 'Logradouro (Cadastro)', 'Bairro (Cadastro)', 'Quadra (Cadastro)', 'Lote (Cadastro)']
+  const linhas = [cab]
+  for (let i = 1; i <= 250; i++) {
+    linhas.push([`0100100800${String(i).padStart(2, '0').slice(-2)}${String(i).padStart(3, '0')}`.slice(0, 15).padEnd(15, '0'),
+      i % 2 ? 'ANA SILVA' : 'BRUNO', '123.456.789-00', '600', 'RUA CUIABA', 'CENTRO', '008', String(i)])
+  }
+  const cad = N.lerCadastro(N.linhasDaPlanilha(xlsxMinimo('<sheetData>' + linhas.map((l, i) => linha(i + 1, l)).join('') + '</sheetData>')))
+  const insc = [...cad.registros.keys()]
+  // O sistema já tem o primeiro, com testada 12 e área 500.
+  const primeiro = { ...cad.registros.get(insc[0]), testada_m: '12.00', area_terreno_m2: '500.00' }
+  const ref = N.lerReferencia(JSON.stringify({ formato: N.FORMATO_REFERENCIA, versao: 2, base_carga_id: 1, conferencia: 'c',
+    gerada_em: 'x', campos: CAMPOS_REF, imoveis: [[insc[0], 'velho', '1', 0, CAMPOS_REF.map(c => primeiro[c] ?? null)]] }))
+  const { resumo } = N.gerarDiferenca(cad, ref, { nome: 'c.xlsx', bytes: 1, sha256: 's' })
+
+  assert.equal(resumo.previa.length, cad.registros.size)
+  const a = resumo.previa[0]
+  assert.equal(a.tipo, 'alterado')
+  assert.deepEqual(a.medidas.area_terreno_m2, ['500.00', '600.00'])
+  assert.deepEqual(a.medidas.testada_m, ['12.00', '12.00'])          // vazia na planilha: mantida
+  assert.equal(a.mudouMedida, true)
+  assert.equal(a.endereco, 'RUA CUIABA')
+  assert.ok(!JSON.stringify(resumo.previa).includes('123.456.789-00'))   // sem CPF na prévia
+
+  const p1 = N.paginaDaPrevia(resumo.previa, { pagina: 1 })
+  assert.equal(p1.linhas.length, 100)
+  assert.equal(p1.paginas, Math.ceil(cad.registros.size / 100))
+  const ultima = N.paginaDaPrevia(resumo.previa, { pagina: 999 })
+  assert.equal(ultima.pagina, p1.paginas)                            // página além do fim vai para a última
+  assert.equal(ultima.linhas.length, cad.registros.size - (p1.paginas - 1) * 100)
+  assert.equal(N.paginaDaPrevia(resumo.previa, { filtro: 'alterados' }).total, 1)
+  assert.equal(N.paginaDaPrevia(resumo.previa, { filtro: 'medidas' }).total, cad.registros.size)  // novos: tudo é medida nova
+  assert.equal(N.paginaDaPrevia(resumo.previa, { busca: 'bruno' }).total, resumo.previa.filter(l => l.proprietario === 'BRUNO').length)
+  assert.equal(N.paginaDaPrevia(resumo.previa, { busca: insc[0].slice(-6) }).linhas[0].inscricao, insc[0])
+})

@@ -26,7 +26,7 @@
 const zlib = require('node:zlib')
 const crypto = require('node:crypto')
 
-const VERSAO_APP = '1.1.0'
+const VERSAO_APP = '1.2.0'
 const FORMATO_REFERENCIA = 'fiscobras-cadastro-referencia'
 const FORMATO_DIFERENCA = 'fiscobras-cadastro-diferenca'
 /** Versão do JSON de diferenças (CargaDoCadastro::VERSAO_JSON). */
@@ -690,6 +690,51 @@ function lerReferencia(texto) {
 }
 
 /**
+ * Uma linha da pré-visualização. Só o necessário para conferir — o nome do
+ * primeiro proprietário, sem CPF/CNPJ.
+ */
+function linhaDaPrevia(insc, tipo, reg, antes, donos) {
+  const medidas = {}
+  let mudouMedida = false
+  for (const c of MEDIDAS_DO_LOTE) {
+    const a = antes ? (antes[c] ?? null) : null
+    const d = reg[c] ?? null
+    medidas[c] = [a, d]
+    if (a !== d) mudouMedida = true
+  }
+  const endereco = [reg.logradouro, reg.numero_predial].filter(v => v !== null && v !== undefined && v !== '').join(', ')
+  return {
+    inscricao: insc, tipo,
+    bairro: reg.nome_bairro ?? reg.codigo_bairro ?? null, quadra: reg.quadra ?? null, lote: reg.lote ?? null,
+    endereco: endereco || null,
+    proprietario: donos[0]?.nome ?? null, outros: Math.max(0, donos.length - 1),
+    medidas, mudouMedida,
+  }
+}
+
+/**
+ * Filtra e pagina a prévia (a janela pede uma página por vez).
+ * @param {ReturnType<typeof linhaDaPrevia>[]} previa
+ * @param {{pagina?: number, filtro?: string, busca?: string, porPagina?: number}} pedido
+ */
+function paginaDaPrevia(previa, { pagina = 1, filtro = 'todos', busca = '', porPagina = 100 } = {}) {
+  const termo = String(busca ?? '').trim().toLowerCase()
+  const digitos = termo.replace(/\D/g, '')
+  const lista = previa.filter(l => {
+    if (filtro === 'novos' && l.tipo !== 'novo') return false
+    if (filtro === 'alterados' && l.tipo !== 'alterado') return false
+    if (filtro === 'medidas' && !l.mudouMedida) return false
+    if (!termo) return true
+    if (digitos.length >= 3 && chaveDaInscricao(l.inscricao).includes(digitos)) return true
+    return [l.proprietario, l.endereco, l.bairro].some(v => v && v.toLowerCase().includes(termo))
+  })
+  const total = lista.length
+  const paginas = Math.max(1, Math.ceil(total / porPagina))
+  const atual = Math.min(Math.max(1, Math.floor(Number(pagina)) || 1), paginas)
+  return { total, paginas, pagina: atual, porPagina, linhas: lista.slice((atual - 1) * porPagina, atual * porPagina) }
+}
+
+/**
  * Compara a planilha com a referência e monta o JSON que o sistema aceita.
  *
  * Vai INTEIRO só o imóvel novo, alterado, ou que o sistema ainda não tem
@@ -715,6 +760,9 @@ function gerarDiferenca(cad, ref, planilha, med = null) {
   }
   const usadas = new Set()
   let mantidas = 0
+  // A PRÉVIA (18/12/2026): uma linha por imóvel que vai inteiro no arquivo,
+  // com as medidas "antes → depois", para a janela de pré-visualização.
+  const previa = []
 
   for (const [insc, lido] of cad.registros) {
     const donos = [...(cad.donos.get(insc)?.values() ?? [])]
@@ -751,6 +799,7 @@ function gerarDiferenca(cad, ref, planilha, med = null) {
     else if (atual.hash === null) r.sem_codigo++
     else r.alterados++
     registros.push({ inscricao: insc, hash, dados: reg, proprietarios: donos })
+    previa.push(linhaDaPrevia(insc, atual ? 'alterado' : 'novo', reg, atual?.dados ?? null, donos))
   }
 
   // A mesma conta de ausência do sistema, para avisar ANTES de anexar.
@@ -801,6 +850,7 @@ function gerarDiferenca(cad, ref, planilha, med = null) {
       ...r,
       cruzamento,
       medidasMantidas: mantidas,
+      previa,
       linhas: cad.lidas,
       imoveis: cad.registros.size,
       bairros: cad.bairros.size,
@@ -815,5 +865,5 @@ module.exports = {
   VERSAO_APP, FORMATO_DIFERENCA, FORMATO_REFERENCIA, VERSAO_REFERENCIA,
   trimPhp, numberFormat, numero, canonico, jsonPhp, codigoDeConferencia, chaveDaColuna,
   linhasDaPlanilha, lerCadastro, lerReferencia, gerarDiferenca,
-  MEDIDAS_DO_LOTE, medidaVazia, chaveDaInscricao, lerMedidas,
+  MEDIDAS_DO_LOTE, medidaVazia, chaveDaInscricao, lerMedidas, paginaDaPrevia,
 }

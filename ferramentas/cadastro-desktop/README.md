@@ -7,7 +7,7 @@ sistema e salva um `.json` só com o que mudou.
 
 ## Baixar
 
-[FiscObras-Cadastro-win-x64.zip](https://github.com/ribeiroconrado-arch/appFiscalizacaoObras/releases/download/cadastro-desktop-v1.1.0/FiscObras-Cadastro-win-x64.zip)
+[FiscObras-Cadastro-win-x64.zip](https://github.com/ribeiroconrado-arch/appFiscalizacaoObras/releases/download/cadastro-desktop-v1.2.0/FiscObras-Cadastro-win-x64.zip)
 — extraia e abra `FiscObras Cadastro.exe`. Não precisa instalar.
 
 ## Uso (todo mês)
@@ -38,6 +38,15 @@ planilha de medidas (a "Dados-IPTU": `INSCRICAO_IMOB`, `AREA_TERRENO`, `TESTADA`
   o imóvel precisa vir na planilha do cadastro).
 
 Linha de comando: `npm run gerar -- referencia.json planilha.xlsx saida.json medidas.xlsx`.
+
+## Pré-visualização (1.2.0)
+
+Depois de **Gerar**, o botão **Pré-visualizar…** abre uma janela com a tabela dos
+imóveis que vão inteiros no arquivo (novos e alterados), 100 por página: inscrição,
+bairro, quadra, lote, endereço, o primeiro proprietário (sem CPF/CNPJ) e as medidas,
+com "antes → depois" no que mudou. Filtros (novos, alterados, medida mudou) e busca
+por inscrição, proprietário, endereço ou bairro. A janela tem as mesmas travas do app
+e pede ao processo principal uma página por vez (`nucleo.js::paginaDaPrevia`).
 
 Ao anexar, o navegador **compacta** o `.json` (gzip) e o sistema descompacta:
 na primeira carga, com o município inteiro, viajam ~4 MB em vez de ~58 MB —
@@ -87,5 +96,5 @@ npm run empacotar            # dist/FiscObras Cadastro-win32-x64
 O `.exe` oficial sai do workflow **App do cadastro (Windows)**, que testa e
 empacota num Windows a cada mudança nesta pasta e publica o zip no release
 `cadastro-desktop-v<versão>` (aba Releases), com link direto, sem login:
-`https://github.com/ribeiroconrado-arch/appFiscalizacaoObras/releases/download/cadastro-desktop-v1.1.0/FiscObras-Cadastro-win-x64.zip`.
+`https://github.com/ribeiroconrado-arch/appFiscalizacaoObras/releases/download/cadastro-desktop-v1.2.0/FiscObras-Cadastro-win-x64.zip`.
 Para publicar uma versão nova, suba `version` no `package.json`.
