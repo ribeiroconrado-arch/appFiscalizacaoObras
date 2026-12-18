@@ -7,7 +7,7 @@ sistema e salva um `.json` só com o que mudou.
 
 ## Baixar
 
-[FiscObras-Cadastro-win-x64.zip](https://github.com/ribeiroconrado-arch/appFiscalizacaoObras/releases/download/cadastro-desktop-v1.0.2/FiscObras-Cadastro-win-x64.zip)
+[FiscObras-Cadastro-win-x64.zip](https://github.com/ribeiroconrado-arch/appFiscalizacaoObras/releases/download/cadastro-desktop-v1.1.0/FiscObras-Cadastro-win-x64.zip)
 — extraia e abra `FiscObras Cadastro.exe`. Não precisa instalar.
 
 ## Uso (todo mês)
@@ -20,6 +20,24 @@ sistema e salva um `.json` só com o que mudou.
    **Parâmetros › Cadastro municipal**.
 4. Apague o `.json` do computador depois de anexar: ele traz nome e CPF/CNPJ dos
    proprietários novos ou alterados.
+
+## Medidas dos lotes (carga inicial, 18/12/2026)
+
+A exportação do tributário não traz as medidas do terreno. Elas vêm uma vez, da
+planilha de medidas (a "Dados-IPTU": `INSCRICAO_IMOB`, `AREA_TERRENO`, `TESTADA`,
+`FUNDO`, `LADO_DIREITO`, `LADO_ESQUERDO`), escolhida no passo 3 (opcional):
+
+- as duas planilhas casam pela **inscrição** (só os algarismos: com ou sem pontos);
+- a medida da planilha de medidas **vale** sobre a do cadastro; a área construída
+  dela não entra;
+- medida **vazia ou zero nunca apaga** a que o sistema já tem — nem nesta carga,
+  nem nas futuras, sem a planilha de medidas. O sistema aplica a mesma regra ao
+  receber o `.json` ou a planilha direto (`ColunasDaExportacao::MEDIDAS_DO_LOTE`);
+- a tela mostra o cruzamento: quantas casaram, quantas mudam, imóveis do cadastro
+  sem medida e inscrições que só estão na planilha de medidas (estas não entram:
+  o imóvel precisa vir na planilha do cadastro).
+
+Linha de comando: `npm run gerar -- referencia.json planilha.xlsx saida.json medidas.xlsx`.
 
 Ao anexar, o navegador **compacta** o `.json` (gzip) e o sistema descompacta:
 na primeira carga, com o município inteiro, viajam ~4 MB em vez de ~58 MB —
@@ -69,5 +87,5 @@ npm run empacotar            # dist/FiscObras Cadastro-win32-x64
 O `.exe` oficial sai do workflow **App do cadastro (Windows)**, que testa e
 empacota num Windows a cada mudança nesta pasta e publica o zip no release
 `cadastro-desktop-v<versão>` (aba Releases), com link direto, sem login:
-`https://github.com/ribeiroconrado-arch/appFiscalizacaoObras/releases/download/cadastro-desktop-v1.0.2/FiscObras-Cadastro-win-x64.zip`.
+`https://github.com/ribeiroconrado-arch/appFiscalizacaoObras/releases/download/cadastro-desktop-v1.1.0/FiscObras-Cadastro-win-x64.zip`.
 Para publicar uma versão nova, suba `version` no `package.json`.

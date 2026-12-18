@@ -50,11 +50,27 @@
       </div>
     </section>
 
-    <section class="passo" id="p3">
+    <section class="passo" id="p-medidas">
       <div class="num">3</div>
       <div class="corpo">
+        <h2>Planilha de medidas dos lotes <span class="opcional">opcional</span></h2>
+        <p class="ajuda">A planilha com as medidas do terreno de cada inscrição (colunas <b>INSCRICAO_IMOB</b>,
+          <b>AREA_TERRENO</b>, <b>TESTADA</b>, <b>FUNDO</b>, <b>LADO_DIREITO</b> e <b>LADO_ESQUERDO</b>). O app casa as duas
+          planilhas pela inscrição e a medida desta vale sobre a do cadastro. Medida vazia ou zero não apaga a que o sistema já tem.</p>
+        <div class="linha">
+          <button type="button" class="btn" id="b-medidas">Escolher planilha de medidas…</button>
+          <button type="button" class="btn" id="b-tirar-medidas" hidden>Não usar</button>
+          <div class="arquivo" id="medidas-info">Nenhuma — o arquivo sai sem cruzar medidas</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="passo" id="p3">
+      <div class="num">4</div>
+      <div class="corpo">
         <h2>Gerar o arquivo</h2>
-        <p class="ajuda">Compara a planilha com a referência e separa o que é novo, o que mudou e o que sumiu.</p>
+        <p class="ajuda">Compara a planilha com a referência e separa o que é novo, o que mudou e o que sumiu.
+          Com a planilha de medidas, faz também o cruzamento pela inscrição.</p>
         <div class="linha">
           <button type="button" class="btn primario" id="b-gerar" disabled>Gerar</button>
           <div class="arquivo" id="andamento"></div>
@@ -62,6 +78,10 @@
         <div id="erro" class="aviso erro" hidden></div>
         <div id="resultado" hidden>
           <div class="numeros" id="numeros"></div>
+          <div id="cruzamento" hidden>
+            <h3>Cruzamento com as medidas</h3>
+            <div class="numeros" id="numeros-medidas"></div>
+          </div>
           <div id="avisos"></div>
           <div class="linha final">
             <button type="button" class="btn primario" id="b-salvar">Salvar arquivo…</button>
@@ -72,7 +92,7 @@
     </section>
 
     <section class="passo" id="p4" hidden>
-      <div class="num">4</div>
+      <div class="num">5</div>
       <div class="corpo">
         <h2>Anexar no sistema</h2>
         <p class="ajuda">Em <b>Parâmetros › Cadastro municipal</b>, use <b>Anexar arquivo</b> e escolha o arquivo salvo.

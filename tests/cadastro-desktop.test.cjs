@@ -225,3 +225,119 @@ test('coluna com outra caixa é a mesma; número não é nome; coluna ausente ma
   assert.equal(b.dados.area_terreno_m2, '410.00')   // a mudança de verdade
   assert.equal(b.dados.setor, '05')                 // e o setor, que a planilha não tem, fica
 })
+
+// A PLANILHA DE MEDIDAS (18/12/2026): a "Dados-IPTU" do tributário, uma linha
+// por inscrição, cruzada pela inscrição com a planilha do cadastro. A medida
+// dela vale; vazia ou zero não apaga a que o sistema já tem — nem nas cargas
+// futuras, que vêm sem medida nenhuma.
+const CAMPOS_REF = ['codigo_cadastro', 'inscricao_alternativa', 'codigo_bairro', 'nome_bairro', 'quadra', 'lote', 'numero_predial',
+  'complemento', 'isencao', 'area_terreno_m2', 'area_edificada_m2', 'testada_m', 'medida_lado_direito', 'medida_lado_esquerdo',
+  'medida_fundo', 'setor', 'regiao_fiscal', 'unidade_area_m2', 'unidade_ano', 'unidade_pontos', 'logradouro', 'caracteristicas']
+const planilhaDeMedidas = linhas => xlsxMinimo('<sheetData>' + [
+  ['CADASTRO', 'COD_COBRANCA', 'INSCRICAO_IMOB', 'BAIRRO', 'AREA_TERRENO', 'AREA_CONSTR', 'FUNDO', 'LADO_ESQUERDO', 'LADO_DIREITO', 'TESTADA'],
+  ...linhas].map((l, i) => linha(i + 1, l)).join('') + '</sheetData>')
+
+test('planilha de medidas: lê pela inscrição, zero e vazio viram nada, inscrição torta é contada', () => {
+  const med = N.lerMedidas(N.linhasDaPlanilha(planilhaDeMedidas([
+    ['1', '1', '010010080019000', 'X', '600', '321.89999999999998', '20', '30', '30', '20'],
+    ['2', '2', '01001008002000', 'X', '1', '1', '1', '1', '1', '1'],           // 14 algarismos
+    ['3', '3', '', 'X', '1', '1', '1', '1', '1', '1'],
+    ['4', '4', '010010080021000', 'X', '450,5', '0', '0', '', '30', '15'],
+    ['5', '5', '010010080022000', 'X', '0', '0', '0', '0', '0', '0'],
+    ['6', '6', '010010080019000', 'X', '601', '0', '20', '30', '30', '20'],    // repetida: vale esta
+  ])))
+  assert.equal(med.lidas, 6)
+  assert.equal(med.medidas.size, 3)
+  assert.equal(med.invalidas.length, 2)
+  assert.equal(med.repetidas, 1)
+  assert.equal(med.semMedida, 1)
+  assert.deepEqual(med.medidas.get('010010080019000'), { area_terreno_m2: '601.00', testada_m: '20.00',
+    medida_lado_direito: '30.00', medida_lado_esquerdo: '30.00', medida_fundo: '20.00' })
+  assert.deepEqual(med.medidas.get('010010080021000'), { area_terreno_m2: '450.50', testada_m: '15.00',
+    medida_lado_direito: '30.00', medida_lado_esquerdo: null, medida_fundo: null })
+  // a área construída não entra
+  assert.ok(!('area_edificada_m2' in med.medidas.get('010010080019000')))
+  assert.throws(() => N.lerMedidas(N.linhasDaPlanilha(xlsxMinimo('<sheetData>' + linha(1, ['INSCRICAO_IMOB', 'BAIRRO'])
+    + linha(2, ['010010080019000', 'X']) + '</sheetData>'))), /linha de títulos/)
+})
+
+test('cruzamento: a medida da planilha vale, vazio/zero mantém a do sistema, e o que não casou é contado', () => {
+  // Cadastro do tributário: sem testada nem lados (como vem hoje), com a área.
+  const cab = ['Inscrição', 'Nome', 'Área m²', 'Bairro (Cadastro)', 'Quadra (Cadastro)', 'Lote (Cadastro)']
+  const cad = N.lerCadastro(N.linhasDaPlanilha(xlsxMinimo('<sheetData>' + [cab,
+    ['01.001.008.0019.000', 'ANA', '600', 'B', '008', '0019'],     // casa (com pontos × sem pontos)
+    ['01.001.008.0020.000', 'BIA', '410', 'B', '008', '0020'],     // casa, medidas zeradas
+    ['01.001.008.0030.000', 'CAU', '300', 'B', '008', '0030'],     // não está na de medidas
+  ].map((l, i) => linha(i + 1, l)).join('') + '</sheetData>')))
+  const med = { ...N.lerMedidas(N.linhasDaPlanilha(planilhaDeMedidas([
+    ['1', '1', '010010080019000', 'B', '612.5', '0', '20', '31', '30', '20'],
+    ['2', '2', '010010080020000', 'B', '0', '0', '0', '0', '', '0'],
+    ['3', '3', '010010080099000', 'B', '1', '0', '1', '1', '1', '1'],   // o sistema tem, o cadastro não trouxe
+    ['4', '4', '010010080098000', 'B', '1', '0', '1', '1', '1', '1'],   // ninguém tem
+  ]))), arquivo: { nome: 'Dados-IPTU.xlsx', bytes: 1, sha256: 'm' } }
+
+  // O sistema já tem medidas no 0020 (de uma carga anterior) e nada no 0019.
+  const noSistema = (insc, dono, valores = {}) => {
+    const r = { ...cad.registros.get(insc), ...valores }
+    return [insc, N.codigoDeConferencia(r, [{ nome: dono, documento: null, endereco: null }]), '1', 0, CAMPOS_REF.map(c => r[c] ?? null)]
+  }
+  const ref = N.lerReferencia(JSON.stringify({ formato: N.FORMATO_REFERENCIA, versao: 2, base_carga_id: 1, conferencia: 'c',
+    gerada_em: 'x', campos: CAMPOS_REF, imoveis: [
+      noSistema('01.001.008.0019.000', 'ANA'),
+      noSistema('01.001.008.0020.000', 'BIA', { testada_m: '12.00', medida_fundo: '30.00', medida_lado_direito: '30.00',
+        medida_lado_esquerdo: '30.00' }),
+      noSistema('01.001.008.0030.000', 'CAU', { testada_m: '10.00' }),
+      ['01.001.008.0099.000', 'z', '1', 0, CAMPOS_REF.map(() => null)],
+    ] }))
+  const { json, resumo } = N.gerarDiferenca(cad, ref, { nome: 'c.xlsx', bytes: 1, sha256: 's' }, med)
+
+  const a = json.registros.find(r => r.inscricao === '01.001.008.0019.000').dados
+  assert.equal(a.area_terreno_m2, '612.50')     // a da planilha de medidas vale sobre a do cadastro (600)
+  assert.equal(a.testada_m, '20.00')
+  assert.equal(a.medida_lado_esquerdo, '31.00')
+  assert.equal(a.medida_fundo, '20.00')
+  assert.equal(a.area_edificada_m2, null)       // construída fica de fora
+
+  // 0020: medidas zero/vazias → o sistema mantém as dele; a área (410) era o que ele tinha: igual.
+  assert.ok(json.iguais.includes('01.001.008.0020.000'))
+  // 0030: não está na de medidas, e o cadastro não tem testada → mantém os 10 m do sistema: igual.
+  assert.ok(json.iguais.includes('01.001.008.0030.000'))
+
+  const x = resumo.cruzamento
+  assert.equal(x.inscricoes, 4)
+  assert.equal(x.casaram, 2)
+  assert.equal(x.mudaram, 1)
+  assert.equal(x.cadastro_sem_medida, 1)
+  assert.equal(x.so_nas_medidas, 2)
+  assert.equal(x.so_nas_medidas_no_sistema, 1)
+  assert.equal(json.medidas.nome, 'Dados-IPTU.xlsx')
+  assert.equal(json.medidas.casaram, 2)
+  // o código que vai é o que o sistema recalcula sobre os dados enviados
+  const r0 = json.registros[0]
+  assert.equal(r0.hash, N.codigoDeConferencia(r0.dados, r0.proprietarios))
+})
+
+test('carga futura sem as medidas, ou com elas zeradas, não apaga o que o sistema tem', () => {
+  const cab = ['Inscrição', 'Nome', 'Área m²', 'Testada Principal', 'FUNDO', 'Quadra (Cadastro)', 'Lote (Cadastro)']
+  const cad = N.lerCadastro(N.linhasDaPlanilha(xlsxMinimo('<sheetData>' + [cab,
+    ['010010080019000', 'ANA', '0', '', '0', '008', '0019'],
+    ['010010080020000', 'BIA', '420', '14', '', '008', '0020'],     // valor de verdade substitui
+  ].map((l, i) => linha(i + 1, l)).join('') + '</sheetData>')))
+  const medidas = { area_terreno_m2: '600.00', testada_m: '20.00', medida_fundo: '30.00', medida_lado_direito: '30.00', medida_lado_esquerdo: '30.00' }
+  const noSistema = (insc, dono) => {
+    const r = { ...cad.registros.get(insc), ...medidas }
+    return [insc, N.codigoDeConferencia(r, [{ nome: dono, documento: null, endereco: null }]), '1', 0, CAMPOS_REF.map(c => r[c] ?? null)]
+  }
+  const ref = N.lerReferencia(JSON.stringify({ formato: N.FORMATO_REFERENCIA, versao: 2, base_carga_id: 1, conferencia: 'c',
+    gerada_em: 'x', campos: CAMPOS_REF, imoveis: [noSistema('010010080019000', 'ANA'), noSistema('010010080020000', 'BIA')] }))
+  const { json, resumo } = N.gerarDiferenca(cad, ref, { nome: 'c.xlsx', bytes: 1, sha256: 's' })
+
+  assert.deepEqual(json.iguais, ['010010080019000'])   // zero e vazio: tudo como estava
+  const b = json.registros[0].dados
+  assert.equal(b.area_terreno_m2, '420.00')
+  assert.equal(b.testada_m, '14.00')
+  assert.equal(b.medida_fundo, '30.00')                  // vazio: mantido
+  assert.equal(b.medida_lado_direito, '30.00')           // coluna ausente: mantido
+  assert.equal(resumo.medidasMantidas, 2)
+  assert.equal(resumo.cruzamento, null)
+})

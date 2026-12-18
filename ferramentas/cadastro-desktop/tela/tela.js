@@ -41,6 +41,23 @@ $('b-planilha').addEventListener('click', async () => {
   pronto()
 })
 
+$('b-medidas').addEventListener('click', async () => {
+  const r = await window.cadastro.escolherMedidas()
+  if (!r) return
+  texto($('medidas-info'), `<b>${esc(r.nome)}</b><span>${mb(r.bytes)} · cruza pela inscrição</span>`)
+  $('b-tirar-medidas').hidden = false
+  $('p-medidas').classList.add('feito')
+  pronto()
+})
+
+$('b-tirar-medidas').addEventListener('click', async () => {
+  await window.cadastro.tirarMedidas()
+  $('medidas-info').textContent = 'Nenhuma — o arquivo sai sem cruzar medidas'
+  $('b-tirar-medidas').hidden = true
+  $('p-medidas').classList.remove('feito')
+  pronto()
+})
+
 window.cadastro.aoProgredir(linhas => { $('andamento').textContent = `Lendo… ${fmt(linhas)} linhas` })
 
 $('b-gerar').addEventListener('click', async () => {
@@ -64,7 +81,46 @@ $('b-gerar').addEventListener('click', async () => {
     s.reaparecidos ? cartao(s.reaparecidos, 'voltaram') : '',
   ].join(''))
 
+  const x = s.cruzamento
+  $('cruzamento').hidden = !x
+  if (x) {
+    texto($('numeros-medidas'), [
+      cartao(x.inscricoes, 'inscrições na planilha de medidas'),
+      cartao(x.casaram, 'casaram com o cadastro', x.casaram ? 'destaque' : ''),
+      cartao(x.mudaram, 'com medida nova ou diferente', x.mudaram ? 'destaque' : ''),
+      cartao(x.cadastro_sem_medida, 'do cadastro sem medida', x.cadastro_sem_medida ? 'alerta' : ''),
+      cartao(x.so_nas_medidas, 'só na planilha de medidas', x.so_nas_medidas ? 'alerta' : ''),
+    ].join(''))
+  }
+
   const avisos = []
+  if (x) {
+    const faltaCol = ['area_terreno_m2', 'testada_m', 'medida_fundo', 'medida_lado_direito', 'medida_lado_esquerdo']
+      .filter(c => !x.colunas.includes(c))
+    const nomes = { area_terreno_m2: 'área do terreno', testada_m: 'testada', medida_fundo: 'fundo',
+      medida_lado_direito: 'lado direito', medida_lado_esquerdo: 'lado esquerdo' }
+    if (faltaCol.length) avisos.push(`<div class="aviso alerta">A planilha de medidas não tem: ${faltaCol.map(c => nomes[c]).join(', ')}.
+      Nesses campos fica o que o sistema já tem.</div>`)
+    if (x.so_nas_medidas) {
+      avisos.push(`<div class="aviso">${fmt(x.so_nas_medidas)} inscrição(ões) da planilha de medidas não estão na planilha do cadastro
+        e não entram no arquivo${x.so_nas_medidas_no_sistema ? ` — ${fmt(x.so_nas_medidas_no_sistema)} delas o sistema já tem;
+        para levar a medida delas, gere com uma planilha do cadastro que as inclua` : ''}.</div>`)
+    }
+    if (x.invalidas) {
+      avisos.push(`<div class="aviso">${fmt(x.invalidas)} linha(s) da planilha de medidas com inscrição que não tem 15 algarismos
+        foram ignoradas (ex.: ${x.exemplos_invalidas.map(esc).join(', ')}).</div>`)
+    }
+    if (x.repetidas) {
+      avisos.push(`<div class="aviso">${fmt(x.repetidas)} inscrição(ões) aparecem mais de uma vez na planilha de medidas: vale a última linha.</div>`)
+    }
+    if (x.sem_nenhuma_medida) {
+      avisos.push(`<div class="aviso">${fmt(x.sem_nenhuma_medida)} inscrição(ões) vieram com todas as medidas vazias ou zero:
+        o sistema mantém o que já tem.</div>`)
+    }
+  }
+  if (s.medidasMantidas) {
+    avisos.push(`<div class="aviso">${fmt(s.medidasMantidas)} imóvel(is) com medida vazia ou zero ficaram com a medida que o sistema já tem.</div>`)
+  }
   if (s.pedeConfirmacao) {
     const pct = Math.round(100 * s.ausentes / s.universo)
     avisos.push(`<div class="aviso alerta"><b>${pct}% dos imóveis destes bairros não vieram na planilha.</b>
@@ -75,9 +131,13 @@ $('b-gerar').addEventListener('click', async () => {
     avisos.push(`<div class="aviso">${fmt(s.sem_codigo)} imóvel(is) de carga antiga ainda sem código de conferência
       vão inteiros desta vez — é normal na primeira vez com o app.</div>`)
   }
-  if (s.faltando.length) {
+  // A coluna de medida que a planilha de medidas traz não está faltando.
+  const daPlanilhaDeMedidas = { 'Área Terreno': 'area_terreno_m2', 'Testada Principal': 'testada_m', 'FUNDO': 'medida_fundo',
+    'LADO DIR.': 'medida_lado_direito', 'LADO ESQ.': 'medida_lado_esquerdo' }
+  const faltando = s.faltando.filter(c => !(x && x.colunas.includes(daPlanilhaDeMedidas[c])))
+  if (faltando.length) {
     avisos.push(`<div class="aviso">Colunas que a planilha não tem (o sistema mantém o que já tem nesses campos):
-      ${s.faltando.map(esc).join(', ')}.</div>`)
+      ${faltando.map(esc).join(', ')}.</div>`)
   }
   if (!s.novos && !s.alterados && !s.sem_codigo && !s.ausentes && !s.reaparecidos) {
     avisos.push('<div class="aviso">Nada mudou desde a referência. O arquivo só confirma que tudo continua igual.</div>')

@@ -18,7 +18,7 @@ const { Worker } = require('node:worker_threads')
 const N = require('./src/nucleo.js')
 
 /** O que o usuário escolheu e o que foi gerado — mora aqui, não na tela. */
-const estado = { referencia: null, planilha: null, resultado: null, salvoEm: null }
+const estado = { referencia: null, planilha: null, medidas: null, resultado: null, salvoEm: null }
 let janela = null
 
 if (!app.requestSingleInstanceLock()) app.quit()
@@ -75,12 +75,27 @@ ipcMain.handle('escolher-planilha', async () => {
   return { nome: path.basename(caminho), bytes: fs.statSync(caminho).size }
 })
 
+// A planilha de medidas dos lotes (opcional): casada pela inscrição.
+ipcMain.handle('escolher-medidas', async () => {
+  const r = await dialog.showOpenDialog(janela, {
+    title: 'Planilha de medidas dos lotes', properties: ['openFile'],
+    filters: [{ name: 'Planilha do Excel (.xlsx)', extensions: ['xlsx'] }],
+  })
+  if (r.canceled || !r.filePaths[0]) return null
+  const caminho = r.filePaths[0]
+  estado.medidas = caminho
+  estado.resultado = null
+  return { nome: path.basename(caminho), bytes: fs.statSync(caminho).size }
+})
+
+ipcMain.handle('tirar-medidas', () => { estado.medidas = null; estado.resultado = null })
+
 ipcMain.handle('gerar', () => new Promise(resolve => {
   if (!estado.referencia || !estado.planilha) return resolve({ erro: 'Escolha a referência e a planilha.' })
   estado.resultado = null
   estado.salvoEm = null
   const w = new Worker(path.join(__dirname, 'src', 'processar.js'),
-    { workerData: { referencia: estado.referencia, planilha: estado.planilha } })
+    { workerData: { referencia: estado.referencia, planilha: estado.planilha, medidas: estado.medidas } })
   w.on('message', m => {
     if (m.tipo === 'progresso') { janela?.webContents.send('progresso', m.linhas); return }
     if (m.tipo === 'erro') { resolve({ erro: m.mensagem }); return }

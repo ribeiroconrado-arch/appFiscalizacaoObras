@@ -26,7 +26,7 @@
 const zlib = require('node:zlib')
 const crypto = require('node:crypto')
 
-const VERSAO_APP = '1.0.2'
+const VERSAO_APP = '1.1.0'
 const FORMATO_REFERENCIA = 'fiscobras-cadastro-referencia'
 const FORMATO_DIFERENCA = 'fiscobras-cadastro-diferenca'
 /** Versão do JSON de diferenças (CargaDoCadastro::VERSAO_JSON). */
@@ -107,6 +107,27 @@ const CASAS = {
   area_terreno_m2: 2, area_edificada_m2: 2, testada_m: 2,
   medida_lado_direito: 2, medida_lado_esquerdo: 2, medida_fundo: 2,
   unidade_area_m2: 2, unidade_ano: 0, unidade_pontos: 0,
+}
+
+/**
+ * ColunasDaExportacao::MEDIDAS_DO_LOTE (18/12/2026) — medida vazia ou zero na
+ * carga nunca apaga a que o sistema já tem. ESPELHO do PHP.
+ */
+const MEDIDAS_DO_LOTE = ['area_terreno_m2', 'testada_m', 'medida_lado_direito', 'medida_lado_esquerdo', 'medida_fundo']
+
+/**
+ * A PLANILHA DE MEDIDAS (a "Dados-IPTU" do tributário): uma linha por
+ * inscrição, com as medidas do terreno. Os nomes aceitos de cada coluna,
+ * comparados sem caixa, acento e espaço (chaveDaColuna). A área construída
+ * fica de fora de propósito: decisão dele, 18/12/2026.
+ */
+const COLUNAS_DAS_MEDIDAS = {
+  inscricao: ['INSCRICAO_IMOB', 'Inscrição', 'Inscrição Imobiliária', 'INSCRICAO'],
+  area_terreno_m2: ['AREA_TERRENO', 'Área Terreno', 'Área do Terreno', 'Área m²'],
+  testada_m: ['TESTADA', 'Testada Principal', 'Testada'],
+  medida_fundo: ['FUNDO', 'Fundo'],
+  medida_lado_direito: ['LADO_DIREITO', 'LADO DIR.', 'Lado Direito'],
+  medida_lado_esquerdo: ['LADO_ESQUERDO', 'LADO ESQ.', 'Lado Esquerdo'],
 }
 
 // ── o PHP, em miúdos ──────────────────────────────────────────────────
@@ -579,6 +600,71 @@ function lerCadastro(linhas, progresso) {
   return { registros, donos, bairros, lidas, faltando, ausentes }
 }
 
+// ── planilha de medidas ───────────────────────────────────────────────
+
+/** ColunasDaExportacao::medidaVazia — vazia, não numérica ou zero. */
+function medidaVazia(v) {
+  const n = v === null || v === undefined ? null : numero(String(v))
+  return n === null || n === 0
+}
+
+/** A inscrição só com os algarismos: casa "01.001.008.0019.000" com "010010080019000". */
+function chaveDaInscricao(insc) {
+  return String(insc ?? '').replace(/\D/g, '')
+}
+
+/**
+ * Lê a planilha de medidas: inscrição (15 algarismos) → medidas na forma
+ * canônica. Medida vazia ou zero vira null — não é informação, e não vai
+ * substituir nada.
+ * @param {Iterable<string[]>} linhas
+ * @param {(n: number) => void} [progresso]
+ */
+function lerMedidas(linhas, progresso) {
+  let pos = null
+  let lidas = 0
+  const medidas = new Map()
+  const invalidas = []
+  let repetidas = 0
+  let semMedida = 0
+
+  for (const celulas of linhas) {
+    if (pos === null) {
+      const chaves = celulas.map(chaveDaColuna)
+      const achada = {}
+      for (const [campo, nomes] of Object.entries(COLUNAS_DAS_MEDIDAS)) {
+        const i = nomes.map(chaveDaColuna).map(k => chaves.indexOf(k)).find(i => i >= 0)
+        if (i !== undefined) achada[campo] = i
+      }
+      if (achada.inscricao !== undefined && MEDIDAS_DO_LOTE.some(c => achada[c] !== undefined)) pos = achada
+      continue
+    }
+    const bruta = trimPhp(celulas[pos.inscricao] ?? '')
+    if (bruta === '' && celulas.every(c => trimPhp(c) === '')) continue
+    lidas++
+    if (lidas % 2000 === 0 && progresso) progresso(lidas)
+
+    const chave = chaveDaInscricao(bruta)
+    if (chave.length !== 15) { invalidas.push(bruta === '' ? '(vazia)' : bruta); continue }
+    const m = {}
+    for (const campo of MEDIDAS_DO_LOTE) {
+      const v = pos[campo] === undefined ? null : canonico(campo, celulas[pos[campo]] ?? '')
+      m[campo] = medidaVazia(v) ? null : v
+    }
+    if (MEDIDAS_DO_LOTE.every(c => m[c] === null)) semMedida++
+    if (medidas.has(chave)) repetidas++
+    medidas.set(chave, m)   // repetida: a última linha vale, como na planilha do cadastro
+  }
+
+  if (pos === null) {
+    throw new Error('Não achei, na planilha de medidas, a linha de títulos com a inscrição (INSCRICAO_IMOB) e as medidas '
+      + '(AREA_TERRENO, TESTADA, FUNDO, LADO_DIREITO, LADO_ESQUERDO).')
+  }
+  if (!medidas.size) throw new Error('A planilha de medidas não tem nenhuma linha com inscrição de 15 algarismos.')
+  const colunas = MEDIDAS_DO_LOTE.filter(c => pos[c] !== undefined)
+  return { medidas, lidas, invalidas, repetidas, semMedida, colunas }
+}
+
 // ── referência e diferença ────────────────────────────────────────────
 
 /** Confere o arquivo de referência baixado do sistema. */
@@ -613,11 +699,22 @@ function lerReferencia(texto) {
  * @param {ReturnType<typeof lerCadastro>} cad
  * @param {ReturnType<typeof lerReferencia>} ref
  * @param {{nome: string, bytes: number, sha256: string}} planilha
+ * @param {(ReturnType<typeof lerMedidas> & {arquivo: {nome: string, bytes: number, sha256: string}}) | null} [med]
+ *   a planilha de medidas, quando escolhida: casada pela inscrição, a medida
+ *   dela vale sobre a do cadastro
  */
-function gerarDiferenca(cad, ref, planilha) {
+function gerarDiferenca(cad, ref, planilha, med = null) {
   const registros = []
   const iguais = []
   const r = { novos: 0, alterados: 0, sem_codigo: 0, iguais: 0, reaparecidos: 0, ausentes: 0, universo: 0 }
+  const cruzamento = med && {
+    linhas: med.lidas, inscricoes: med.medidas.size, casaram: 0, mudaram: 0, so_nas_medidas: 0,
+    so_nas_medidas_no_sistema: 0, cadastro_sem_medida: 0, sem_nenhuma_medida: med.semMedida,
+    invalidas: med.invalidas.length, exemplos_invalidas: med.invalidas.slice(0, 5), repetidas: med.repetidas,
+    colunas: med.colunas,
+  }
+  const usadas = new Set()
+  let mantidas = 0
 
   for (const [insc, lido] of cad.registros) {
     const donos = [...(cad.donos.get(insc)?.values() ?? [])]
@@ -625,6 +722,28 @@ function gerarDiferenca(cad, ref, planilha) {
     // Coluna que a planilha não traz: vale o que o sistema já tem (CargaDoCadastro::manterAusentes).
     const reg = { ...lido }
     if (atual?.dados) for (const c of cad.ausentes ?? []) reg[c] = atual.dados[c] ?? null
+
+    // Planilha de medidas: a medida dela, quando tem valor, vale.
+    if (med) {
+      const chave = chaveDaInscricao(insc)
+      const m = med.medidas.get(chave)
+      if (m) {
+        usadas.add(chave)
+        cruzamento.casaram++
+        for (const c of MEDIDAS_DO_LOTE) if (m[c] !== null) reg[c] = m[c]
+      } else {
+        cruzamento.cadastro_sem_medida++
+      }
+    }
+    // Medida vazia ou zero não apaga a do sistema (CargaDoCadastro::manterMedidas).
+    if (atual?.dados) {
+      let manteve = false
+      for (const c of MEDIDAS_DO_LOTE) {
+        if (medidaVazia(reg[c]) && !medidaVazia(atual.dados[c])) { reg[c] = canonico(c, atual.dados[c]); manteve = true }
+      }
+      if (manteve) mantidas++
+    }
+    if (med && MEDIDAS_DO_LOTE.some(c => (reg[c] ?? null) !== (atual?.dados ? (atual.dados[c] ?? null) : null))) cruzamento.mudaram++
     const hash = codigoDeConferencia(reg, donos)
     if (atual?.ausente) r.reaparecidos++
     if (atual && atual.hash === hash) { iguais.push(insc); r.iguais++; continue }
@@ -645,21 +764,43 @@ function gerarDiferenca(cad, ref, planilha) {
     }
   }
 
+  // O que a planilha de medidas tem e o cadastro não: não dá para atualizar
+  // (o imóvel não veio na planilha do cadastro), mas fica contado.
+  if (med) {
+    const doSistema = new Set([...ref.imoveis.keys()].map(chaveDaInscricao))
+    for (const chave of med.medidas.keys()) {
+      if (usadas.has(chave)) continue
+      cruzamento.so_nas_medidas++
+      if (doSistema.has(chave)) cruzamento.so_nas_medidas_no_sistema++
+    }
+  }
+
+  const json = {
+    formato: FORMATO_DIFERENCA,
+    versao: VERSAO_FORMATO,
+    gerado_em: new Date().toISOString(),
+    app: { nome: 'FiscObras Cadastro', versao: VERSAO_APP },
+    referencia: { base_carga_id: ref.baseCargaId, conferencia: ref.conferencia, gerada_em: ref.geradaEm },
+    planilha: { nome: planilha.nome, bytes: planilha.bytes, sha256: planilha.sha256, linhas: cad.lidas },
+  }
+  // Só para registro de onde vieram as medidas; o sistema lê os registros.
+  if (med) {
+    json.medidas = { nome: med.arquivo.nome, bytes: med.arquivo.bytes, sha256: med.arquivo.sha256, linhas: med.lidas,
+      casaram: cruzamento.casaram, mudaram: cruzamento.mudaram }
+  }
+  Object.assign(json, {
+    resumo: { novos: r.novos, alterados: r.alterados + r.sem_codigo, iguais: r.iguais,
+      reaparecidos: r.reaparecidos, ausentes: r.ausentes },
+    registros,
+    iguais,
+  })
+
   return {
-    json: {
-      formato: FORMATO_DIFERENCA,
-      versao: VERSAO_FORMATO,
-      gerado_em: new Date().toISOString(),
-      app: { nome: 'FiscObras Cadastro', versao: VERSAO_APP },
-      referencia: { base_carga_id: ref.baseCargaId, conferencia: ref.conferencia, gerada_em: ref.geradaEm },
-      planilha: { nome: planilha.nome, bytes: planilha.bytes, sha256: planilha.sha256, linhas: cad.lidas },
-      resumo: { novos: r.novos, alterados: r.alterados + r.sem_codigo, iguais: r.iguais,
-        reaparecidos: r.reaparecidos, ausentes: r.ausentes },
-      registros,
-      iguais,
-    },
+    json,
     resumo: {
       ...r,
+      cruzamento,
+      medidasMantidas: mantidas,
       linhas: cad.lidas,
       imoveis: cad.registros.size,
       bairros: cad.bairros.size,
@@ -674,4 +815,5 @@ module.exports = {
   VERSAO_APP, FORMATO_DIFERENCA, FORMATO_REFERENCIA, VERSAO_REFERENCIA,
   trimPhp, numberFormat, numero, canonico, jsonPhp, codigoDeConferencia, chaveDaColuna,
   linhasDaPlanilha, lerCadastro, lerReferencia, gerarDiferenca,
+  MEDIDAS_DO_LOTE, medidaVazia, chaveDaInscricao, lerMedidas,
 }

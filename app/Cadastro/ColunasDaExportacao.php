@@ -236,6 +236,23 @@ final class ColunasDaExportacao
         return $v;
     }
 
+    /**
+     * AS MEDIDAS DO LOTE (18/12/2026). Vieram uma vez, na carga inicial feita
+     * pelo app desktop com a planilha de medidas, e a exportação do tributário
+     * não as traz. Daí a regra: medida VAZIA ou ZERO na carga nunca apaga a que
+     * o sistema já tem — só um valor de verdade a substitui. Espelho em
+     * ferramentas/cadastro-desktop/src/nucleo.js (MEDIDAS_DO_LOTE).
+     */
+    public const MEDIDAS_DO_LOTE = ['area_terreno_m2', 'testada_m', 'medida_lado_direito', 'medida_lado_esquerdo', 'medida_fundo'];
+
+    /** Medida sem valor de verdade: vazia, não numérica ou zero. */
+    public static function medidaVazia(mixed $v): bool
+    {
+        $n = $v === null ? null : self::numero((string) $v);
+
+        return $n === null || $n == 0.0;
+    }
+
     /** "1.234,56", "1234.56" ou "350" → float; o resto, null. */
     public static function numero(?string $v): ?float
     {

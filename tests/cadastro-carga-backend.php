@@ -103,6 +103,24 @@ try {
     $c = app(CargaDoCadastro::class)->processar($c, $arquivo, true);
     confere($c->status === 'concluida' && $c->ausentes === 40, 'confirmada: 40 ausentes');
 
+    echo "7. medida vazia ou zero não apaga a gravada (18/12/2026)\n";
+    $um = '01.900.001.0001.000';
+    $dois = '01.900.001.0002.000';
+    DB::table('cadastro_externo_imoveis')->whereIn('inscricao', [$um, $dois])
+        ->update(['testada_m' => 12, 'medida_fundo' => 30, 'medida_lado_direito' => 25]);
+    $comMedidas = array_map(fn ($r) => array_merge($r, ['', '0']), $l);   // testada vazia, fundo zero
+    $comMedidas[1][count($cab)] = '15';                                    // o 0002 traz testada de verdade
+    xlsx($arquivo, array_merge([['Relatório do cadastro'], array_merge($cab, ['Testada Principal', 'FUNDO'])], $comMedidas));
+    $c = CadastroCarga::create(['arquivo_nome' => 'teste.xlsx', 'arquivo_bytes' => filesize($arquivo),
+        'arquivo_sha256' => hash_file('sha256', $arquivo), 'status' => 'na_fila']);
+    $c = app(CargaDoCadastro::class)->processar($c, $arquivo, true);
+    $m1 = DB::table('cadastro_externo_imoveis')->where('inscricao', $um)->first();
+    $m2 = DB::table('cadastro_externo_imoveis')->where('inscricao', $dois)->first();
+    confere($c->status === 'concluida', 'carga concluída');
+    confere((float) $m1->testada_m === 12.0 && (float) $m1->medida_fundo === 30.0, 'testada vazia e fundo zero: mantidos 12 e 30');
+    confere((float) $m1->medida_lado_direito === 25.0, 'lado direito (coluna ausente): mantido');
+    confere((float) $m2->testada_m === 15.0 && (float) $m2->medida_fundo === 30.0, 'testada de verdade substitui (15), fundo zero mantido');
+
     echo "\n{$ok} verificações passaram.\n";
 } finally {
     DB::rollBack();

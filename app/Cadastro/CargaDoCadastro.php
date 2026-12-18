@@ -78,6 +78,8 @@ final class CargaDoCadastro
             $this->ler($carga, $arquivo);
             $this->manterAusentes();
         }
+        // Nos dois caminhos: o JSON de um app antigo também não apaga medida.
+        $this->manterMedidas();
 
         $atuais = $this->atuais();
         if ($porJson) {
@@ -206,6 +208,37 @@ final class CargaDoCadastro
                         : ColunasDaExportacao::canonico($campo, $l->{$campo});
                 }
                 $this->registros[$l->inscricao] = json_encode($r, JSON_UNESCAPED_UNICODE);
+            }
+        }
+    }
+
+    /**
+     * Medida do lote vazia ou zero na carga fica com o valor gravado
+     * (ColunasDaExportacao::MEDIDAS_DO_LOTE). Antes do código de conferência:
+     * o imóvel em que só a medida veio vazia continua "igual". O app desktop
+     * aplica a mesma regra com os dados da referência, e aí isto não muda nada.
+     */
+    private function manterMedidas(): void
+    {
+        if (! $this->registros) {
+            return;
+        }
+        $medidas = ColunasDaExportacao::MEDIDAS_DO_LOTE;
+        foreach (array_chunk(array_keys($this->registros), 1000) as $parte) {
+            $linhas = DB::table(self::TABELA)->whereIn('inscricao', array_map('strval', $parte))
+                ->get(['inscricao', ...$medidas]);
+            foreach ($linhas as $l) {
+                $r = json_decode($this->registros[$l->inscricao], true);
+                $mudou = false;
+                foreach ($medidas as $campo) {
+                    if (ColunasDaExportacao::medidaVazia($r[$campo] ?? null) && ! ColunasDaExportacao::medidaVazia($l->{$campo})) {
+                        $r[$campo] = ColunasDaExportacao::canonico($campo, (string) $l->{$campo});
+                        $mudou = true;
+                    }
+                }
+                if ($mudou) {
+                    $this->registros[$l->inscricao] = json_encode($r, JSON_UNESCAPED_UNICODE);
+                }
             }
         }
     }

@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld('cadastro', {
   versao: () => ipcRenderer.invoke('versao'),
   escolherReferencia: () => ipcRenderer.invoke('escolher-referencia'),
   escolherPlanilha: () => ipcRenderer.invoke('escolher-planilha'),
+  escolherMedidas: () => ipcRenderer.invoke('escolher-medidas'),
+  tirarMedidas: () => ipcRenderer.invoke('tirar-medidas'),
   gerar: () => ipcRenderer.invoke('gerar'),
   salvar: () => ipcRenderer.invoke('salvar'),
   mostrarNaPasta: () => ipcRenderer.invoke('mostrar-na-pasta'),
