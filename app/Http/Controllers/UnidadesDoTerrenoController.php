@@ -57,7 +57,24 @@ class UnidadesDoTerrenoController extends Controller
             ];
         })->values();
 
-        $somaFracoes = (float) $unidades->sum(fn ($u) => (float) $u->fracao_ideal_m2);
+        // Processo antigo: a inscrição .000 também é uma unidade, com fração própria
+        // (gravada no terreno) e dono próprio. Entra na lista como a unidade 000.
+        $fracaoDoTerreno = $terreno->fracao_ideal_m2 !== null ? (float) $terreno->fracao_ideal_m2 : null;
+        if ($fracaoDoTerreno !== null) {
+            $lista->prepend([
+                'id'              => $terreno->id,
+                'unidade'         => '000',
+                'numero_lote'     => $terreno->numero_lote,
+                'inscricao'       => $terreno->inscricaoFormatada(),
+                'fracao_ideal_m2' => $fracaoDoTerreno,
+                'area_exclusiva'  => null,
+                'proprietarios'   => ProprietariosVisiveis::para($usuario, $this->fonte->proprietarios($terreno)),
+                'documentos'      => DB::table('documentos')->where('lote_id', $terreno->id)->count(),
+                'vistorias'       => DB::table('vistorias')->where('lote_id', $terreno->id)->count(),
+                'terreno'         => true,
+            ]);
+        }
+        $somaFracoes = (float) $unidades->sum(fn ($u) => (float) $u->fracao_ideal_m2) + ($fracaoDoTerreno ?? 0.0);
         $somaExclusivas = (float) $unidades->filter(fn ($u) => $u->unidade_desenhada)->sum(fn ($u) => (float) $u->area_gis_m2);
         $areaDesenho = (float) $terreno->area_gis_m2;
 
@@ -79,6 +96,7 @@ class UnidadesDoTerrenoController extends Controller
                 'area_matricula' => FracaoIdealDeLote::areaMatricula($terreno->id),
                 'area_comum'   => $somaExclusivas > 0 ? round(max(0, $areaDesenho - $somaExclusivas), 2) : null,
                 'soma_fracoes' => round($somaFracoes, 2),
+                'fracao_propria' => $fracaoDoTerreno,
             ],
             'instituido' => $ato ? [
                 'em'        => date('d/m/Y', strtotime($ato->created_at)),

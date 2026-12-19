@@ -33,6 +33,16 @@ use Illuminate\Validation\ValidationException;
  * e por isso cada casa TEM de ter a sua área desenhada; no prédio vale a obra
  * toda, e o desenho é opcional.
  *
+ * ── Processo antigo (autocuradoria, 19/12/2026) ──
+ *
+ * Fração que o cadastro já tem há anos, instituída agora por ato direto:
+ *   sem desenho   as unidades de casas podem entrar sem a área desenhada (não há
+ *                 como desenhar o que não está sendo aprovado agora); a multa usa
+ *                 então a fração ideal da unidade;
+ *   o .000        quando o cadastro trata a inscrição do terreno também como uma
+ *                 unidade, com área própria, essa área é a FRAÇÃO DO TERRENO
+ *                 (`lotes.fracao_ideal_m2` do próprio terreno), e entra na soma.
+ *
  * As medidas saem de GeometriaPlana, na mesma origem local, pelas mesmas
  * razões do DesmembramentoDeLote (o MySQL em SRID 4326 erra área).
  */
@@ -161,8 +171,15 @@ class FracaoIdealDeLote
     }
 
     /** @param list<array<string,mixed>> $unidades */
-    public function impedimento(?Protocolo $protocolo, Lote $terreno, array $unidades, ?string $condominio, bool $direto = false): ?string
+    public function impedimento(?Protocolo $protocolo, Lote $terreno, array $unidades, ?string $condominio, bool $direto = false,
+                                ?float $fracaoDoTerreno = null, bool $antigo = false): ?string
     {
+        if (($antigo || $fracaoDoTerreno !== null) && ! $direto) {
+            return 'Processo antigo e fração do terreno só valem em ato direto, sem protocolo.';
+        }
+        if ($fracaoDoTerreno !== null && $fracaoDoTerreno <= 0) {
+            return 'A fração do terreno (a inscrição .000 como unidade) tem de ser maior que zero.';
+        }
         if ($erro = $this->sucessao->impedimentoDoProtocolo($protocolo, 'fracao_ideal', $direto)) {
             return $erro;
         }
@@ -199,7 +216,7 @@ class FracaoIdealDeLote
                 return "Informe a fração ideal da unidade {$n}, em m².";
             }
             $g = $u['geometry'] ?? null;
-            if ($g === null && $condominio === 'casas') {
+            if ($g === null && $condominio === 'casas' && ! $antigo) {
                 return "Desenhe a área individual da unidade {$n}: em unidades individuais é por ela que a multa por área é calculada.";
             }
             if ($g !== null && ($erro = $this->impedimentoDoDesenho($g, $n))) {
@@ -225,12 +242,14 @@ class FracaoIdealDeLote
                     $s['a'] + 1, $s['b'] + 1, $fmt($s['area']));
             }
         }
-        if (abs($m['referencia'] - $m['somaFracoes']) > $tol) {
-            return sprintf('As frações somam %s m², e o terreno tem %s m²%s — %s %s m². Tolerado: %s m².',
-                $fmt($m['somaFracoes']), $fmt($m['referencia']),
+        $soma = $m['somaFracoes'] + ($fracaoDoTerreno ?? 0.0);
+        if (abs($m['referencia'] - $soma) > $tol) {
+            return sprintf('As frações somam %s m²%s, e o terreno tem %s m²%s — %s %s m². Tolerado: %s m².',
+                $fmt($soma), $fracaoDoTerreno !== null ? ' (com a do terreno, ' . $fmt($fracaoDoTerreno) . ' m²)' : '',
+                $fmt($m['referencia']),
                 self::areaMatricula($terreno->id) !== null ? ' na matrícula' : '',
-                $m['somaFracoes'] < $m['referencia'] ? 'faltam' : 'sobram',
-                $fmt(abs($m['referencia'] - $m['somaFracoes'])), $fmt($tol));
+                $soma < $m['referencia'] ? 'faltam' : 'sobram',
+                $fmt(abs($m['referencia'] - $soma)), $fmt($tol));
         }
 
         $numeros = array_column($m['unidades'], 'numero_lote');
@@ -266,14 +285,16 @@ class FracaoIdealDeLote
      * @return list<Lote>
      */
     public function aplicar(?Protocolo $protocolo, Lote $terreno, array $unidades, string $condominio,
-                            ?string $justificativa = null, ?array $visualizacao = null): array
+                            ?string $justificativa = null, ?array $visualizacao = null,
+                            ?float $fracaoDoTerreno = null, bool $antigo = false): array
     {
-        return DB::transaction(function () use ($protocolo, $terreno, $unidades, $condominio, $justificativa, $visualizacao) {
+        return DB::transaction(function () use ($protocolo, $terreno, $unidades, $condominio, $justificativa, $visualizacao, $fracaoDoTerreno, $antigo) {
             $terreno = Lote::whereKey($terreno->id)->lockForUpdate()->firstOrFail();
             if ($protocolo) {
                 $protocolo = Protocolo::whereKey($protocolo->id)->lockForUpdate()->firstOrFail();
             }
-            if ($erro = $this->impedimento($protocolo, $terreno, $unidades, $condominio, direto: $protocolo === null)) {
+            if ($erro = $this->impedimento($protocolo, $terreno, $unidades, $condominio, direto: $protocolo === null,
+                fracaoDoTerreno: $fracaoDoTerreno, antigo: $antigo)) {
                 throw ValidationException::withMessages(['unidades' => $erro]);
             }
             $m = $this->medir($terreno, $unidades);
@@ -306,7 +327,8 @@ class FracaoIdealDeLote
                 $criadas[] = $nova;
             }
 
-            $terreno->update(['condominio' => $condominio]);
+            $terreno->update(['condominio' => $condominio]
+                + ($fracaoDoTerreno !== null ? ['fracao_ideal_m2' => round($fracaoDoTerreno, 2)] : []));
 
             $this->sucessao->registrar('fracao_ideal', [], array_map(fn ($l) => $l->id, $criadas),
                 $protocolo, 'fracao', $justificativa, $visualizacao, referencias: [$terreno->id]);
@@ -315,7 +337,8 @@ class FracaoIdealDeLote
                 'unidades'   => count($criadas),
                 'condominio' => self::TIPOS[$condominio],
                 'numeros'    => implode(', ', array_map(fn ($l) => $l->numero_lote, $criadas)),
-            ]);
+            ] + ($fracaoDoTerreno !== null ? ['fracao_do_terreno' => round($fracaoDoTerreno, 2)] : [])
+              + ($antigo ? ['processo_antigo' => 'unidades sem área desenhada'] : []));
 
             return $criadas;
         });

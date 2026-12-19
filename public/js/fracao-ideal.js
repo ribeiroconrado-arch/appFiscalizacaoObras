@@ -146,11 +146,11 @@ async function carregarAbaUnidades(p) {
       <td>${esc(donosEmTexto(u.proprietarios))}</td>
       <td class="n">${_m2Fracao(u.fracao_ideal_m2)}</td><td class="n">${_m2Fracao(u.area_exclusiva)}</td>
       <td class="n">${u.documentos ? u.documentos + ' doc.' : ''}${u.vistorias ? ' ' + u.vistorias + ' vist.' : ''}</td>
-      <td>${u.id === Number(p.id) ? '<small>esta</small>' : `<button type="button" class="btn sm" onclick="abrirUnidade(${u.id}, ${t.id})">Abrir</button>`}</td></tr>`).join('')
+      <td>${u.id === Number(p.id) ? '<small>esta</small>' : u.terreno ? `<button type="button" class="btn sm" onclick="irAoTerrenoDaUnidade(${t.id})">Abrir</button>` : `<button type="button" class="btn sm" onclick="abrirUnidade(${u.id}, ${t.id})">Abrir</button>`}</td></tr>`).join('')
   alvo.innerHTML = `${cab}${resumo}
     <div class="fr-tabela"><table><thead><tr><th>Unid.</th><th>Inscrição</th><th>Proprietário</th><th class="n">Fração</th><th class="n">Exclusiva</th><th class="n">Processos</th><th></th></tr></thead>
     <tbody>${linhas}</tbody></table></div>
-    ${ehUnidade ? '' : '<p class="fr-nota">O terreno não tem proprietário próprio: cada unidade tem o seu, lido do cadastro pela inscrição dela.</p>'}
+    ${ehUnidade ? '' : t.fracao_propria != null ? '<p class="fr-nota">A inscrição do terreno (000) também é uma unidade, com fração e proprietário próprios; as outras unidades têm o seu, lido do cadastro pela inscrição de cada uma.</p>' : '<p class="fr-nota">O terreno não tem proprietário próprio: cada unidade tem o seu, lido do cadastro pela inscrição dela.</p>'}
     ${window.USUARIO_CURADOR ? `<div class="fr-acoes"><button type="button" class="btn sm out-vermelho" onclick="desfazerFracoes(${t.id})">Desfazer frações</button>
       <small>As unidades saem e o terreno volta a ser um lote comum. Não dá se alguma unidade já tiver vistoria, documento ou protocolo, nem se o ato veio de protocolo.</small></div>` : ''}`
 }
@@ -177,7 +177,7 @@ async function notaDaAreaNoDocumento(p) {
   if (d.condominio === 'predio') {
     txt = `Prédio em fração ideal: a multa por área usa a área da obra TODA do prédio${u ? ` (esta é a unidade ${u.unidade}, fração de ${_m2Fracao(u.fracao_ideal_m2)})` : ''}.`
   } else if (u) {
-    txt = `Unidade ${u.unidade} de condomínio de casas: a multa por área usa a área INDIVIDUAL desta unidade${u.area_exclusiva ? ` (área exclusiva de ${_m2Fracao(u.area_exclusiva)})` : ''}.`
+    txt = `Unidade ${u.unidade} de condomínio de casas: a multa por área usa a área INDIVIDUAL desta unidade${u.area_exclusiva ? ` (área exclusiva de ${_m2Fracao(u.area_exclusiva)})` : ` (sem área desenhada: vale a fração ideal, ${_m2Fracao(u.fracao_ideal_m2)})`}.`
   } else {
     txt = 'Terreno em condomínio de casas: a multa por área usa a área individual de cada unidade. Se a obra é de uma casa, lavre na unidade dela.'
   }

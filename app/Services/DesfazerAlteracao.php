@@ -510,7 +510,7 @@ class DesfazerAlteracao
                 $n++;
             }
 
-            $terreno->update(['condominio' => null]);
+            $terreno->update(['condominio' => null, 'fracao_ideal_m2' => null]);
 
             return sprintf('Frações desfeitas: %d unidade(s) saíram, e %s voltou a ser um lote comum.',
                 $n, $terreno->rotulo());
