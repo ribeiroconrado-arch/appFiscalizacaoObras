@@ -85,6 +85,10 @@ class CadastroCarga extends Model
             'status'       => $this->status,
             'mensagem'     => $this->mensagem,
             'linhas_lidas' => $this->linhas_lidas,
+            // Andamento da gravação (barra de progresso) e há quanto tempo a carga anda.
+            'a_gravar'     => $this->a_gravar,
+            'gravados'     => $this->gravados,
+            'decorrido'    => $this->iniciada_em ? max(0, (int) $this->iniciada_em->diffInSeconds(now(), true)) : null,
             'novos'        => $this->novos,
             'alterados'    => $this->alterados,
             'iguais'       => $this->iguais,

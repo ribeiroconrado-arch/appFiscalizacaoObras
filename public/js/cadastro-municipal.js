@@ -210,15 +210,33 @@ function acompanharCarga(id) {
   passo()
 }
 
+/**
+ * A barra de progresso da carga, no padrão da do fundo da cidade
+ * (fundo-cidade.js): listrada enquanto não dá para medir (na fila, lendo e
+ * comparando o arquivo), com a porcentagem durante a gravação. Atualiza a
+ * cada 2 s pelo acompanharCarga.
+ */
 function desenharAndamento(c) {
   const el = document.getElementById('cm-andamento')
   if (!CM_EM_ANDAMENTO.includes(c.status)) { el.innerHTML = ''; return }
-  el.innerHTML = `<div class="cad-nota">
-    <b>${c.status === 'na_fila' ? 'Na fila' : 'Processando'}</b> ${esc(c.arquivo)} —
-    ${cmNum(c.linhas_lidas)} linhas lidas…
+  const gravando = c.a_gravar > 0
+  const pct = gravando ? Math.min(100, Math.floor(100 * (c.gravados || 0) / c.a_gravar)) : 0
+  const etapa = c.status === 'na_fila' ? 'Na fila…'
+    : gravando ? `Gravando ${cmNum(c.gravados || 0)} de ${cmNum(c.a_gravar)} imóveis`
+    : c.linhas_lidas ? `Lendo e comparando… ${cmNum(c.linhas_lidas)} linhas` : 'Lendo o arquivo…'
+  const tempo = c.decorrido != null ? _cmTempo(c.decorrido) : ''
+  el.innerHTML = `<div class="cm-prog-caixa">
+    <div class="cm-prog-arquivo">${esc(c.arquivo)}</div>
+    <div class="fundo-prog cm-prog" role="progressbar" aria-label="Andamento da carga" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}">
+      <div class="fundo-prog-barra ${gravando ? '' : 'esperando'}" style="width:${gravando ? Math.max(3, pct) : 100}%"></div>
+    </div>
+    <div class="imp-sub fundo-prog-texto"><span>${etapa}</span><b>${[tempo, gravando ? pct + '%' : ''].filter(Boolean).join(' · ')}</b></div>
     ${c.mensagem ? `<div class="imp-sub">${esc(c.mensagem)}</div>` : ''}
   </div>`
 }
+
+/** Tempo decorrido como no fundo da cidade: "45 s", "6 min 12 s". */
+const _cmTempo = s => s < 60 ? s + ' s' : Math.floor(s / 60) + ' min ' + (s % 60) + ' s'
 
 // ── detalhe de uma carga ─────────────────────────────────────
 

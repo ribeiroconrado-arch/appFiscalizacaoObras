@@ -4347,6 +4347,11 @@ body.prancheta-aberta .mapa-fundo-seletor{display:none}
 @keyframes fundo-prog-anda{to{background-position:22px 0}}
 .fundo-prog-texto{display:flex;justify-content:space-between;gap:8px;margin-bottom:12px}
 @media (prefers-reduced-motion:reduce){.fundo-prog-barra.esperando{animation:none}}
+/* A mesma barra na carga do cadastro (cadastro-municipal.js), mais fina. */
+.cm-prog-caixa{padding:10px 12px 2px;border:1px solid var(--bord);border-radius:var(--r);background:var(--sur);margin-bottom:12px}
+.cm-prog-arquivo{font-size:12.5px;font-weight:600;color:var(--tx);margin-bottom:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fundo-prog.cm-prog{height:6px;margin:0 0 6px}
+.cm-prog-caixa .fundo-prog-texto{margin-bottom:8px}
 
 /* Croqui das edificações (edificacoes.js): o lote e as construções em SVG, na
    aba Dados da ficha (Croqui mais recente) e na aba Croquis. */

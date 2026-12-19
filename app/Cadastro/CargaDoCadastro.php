@@ -64,12 +64,18 @@ final class CargaDoCadastro
     /** @var list<string> campos que a planilha não traz: ficam como estão (ColunasDaExportacao::camposAusentes) */
     private array $ausentes = [];
 
+    /** Andamento da gravação, para a tela: imóveis já gravados e o total. */
+    private int $gravados = 0;
+
+    private int $aGravar = 0;
+
     public function processar(CadastroCarga $carga, string $arquivo, bool $confirmarAusencias = false): CadastroCarga
     {
         @set_time_limit(0);
         @ini_set('memory_limit', '512M');
 
-        $carga->update(['status' => 'processando', 'iniciada_em' => $carga->iniciada_em ?? now(), 'mensagem' => null]);
+        $carga->update(['status' => 'processando', 'iniciada_em' => $carga->iniciada_em ?? now(), 'mensagem' => null,
+            'a_gravar' => null, 'gravados' => null]);
 
         $porJson = str_ends_with(strtolower($arquivo), '.json');
         if ($porJson) {
@@ -112,6 +118,10 @@ final class CargaDoCadastro
         }
         $carga->gravacao_iniciada_em ??= now();
         $carga->save();
+
+        $this->gravados = 0;
+        $this->aGravar = count($plano['novos']) + count($plano['alterados']) + count($plano['base']);
+        $this->andamento($carga, 0);
 
         $this->gravarNovos($carga, $plano['novos']);
         $this->gravarAlterados($carga, $plano['alterados'], $atuais);
@@ -493,6 +503,18 @@ final class CargaDoCadastro
 
     // ── gravação ────────────────────────────────────────────────
 
+    /**
+     * Imóveis gravados e o total, a cada bloco, para a barra de progresso da
+     * tela. Sem isto ela ficava parada em "linhas lidas" durante toda a
+     * gravação — 7 minutos na carga das medidas (18/12/2026), e parecia que
+     * tinha falhado.
+     */
+    private function andamento(CadastroCarga $carga, int $mais): void
+    {
+        $this->gravados += $mais;
+        $carga->update(['a_gravar' => $this->aGravar, 'gravados' => $this->gravados]);
+    }
+
     /** @param array<string,string> $novos inscrição => hash */
     private function gravarNovos(CadastroCarga $carga, array $novos): void
     {
@@ -510,6 +532,7 @@ final class CargaDoCadastro
                 $this->substituirDonos(array_keys($bloco));
                 DB::table('cadastro_alteracoes')->insert($alteracoes);
             });
+            $this->andamento($carga, count($bloco));
         }
     }
 
@@ -543,6 +566,7 @@ final class CargaDoCadastro
                     DB::table('cadastro_alteracoes')->insert($parte);
                 }
             });
+            $this->andamento($carga, count($bloco));
         }
     }
 
@@ -562,6 +586,7 @@ final class CargaDoCadastro
                 }
                 $this->substituirDonos(array_keys($bloco));
             });
+            $this->andamento($carga, count($bloco));
         }
     }
 

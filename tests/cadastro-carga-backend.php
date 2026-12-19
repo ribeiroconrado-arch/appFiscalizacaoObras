@@ -71,11 +71,13 @@ try {
         'quadra' => '001', 'lote' => '0001', 'area_terreno_m2' => 350]);
     $c = $carregar($base);
     confere($c->status === 'concluida' && $c->novos === 99 && $c->primeira, '99 novos e 1 base');
+    confere($c->mensagem === null && $c->a_gravar === 100 && $c->gravados === 100, 'andamento da gravação: 100 de 100');
     confere(DB::table('cadastro_alteracoes')->where('inscricao', '01.900.001.0001.000')->doesntExist(), 'base não gera histórico');
 
     echo "2. mesma planilha de novo\n";
     $c = $carregar($base);
     confere($c->novos === 0 && $c->alterados === 0 && $c->iguais === 100, '0 novos, 0 alterados, 100 iguais');
+    confere($c->mensagem === null && $c->a_gravar === 0 && $c->gravados === 0, 'sem nada a gravar: andamento 0 de 0, sem mensagem');
     confere($nossos()->where('vista_na_carga_id', $c->id)->count() === 100, '"Últ. integração" atualizada em todos');
 
     echo "3. três mudanças\n";
