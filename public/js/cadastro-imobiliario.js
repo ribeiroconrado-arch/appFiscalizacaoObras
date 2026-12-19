@@ -296,8 +296,11 @@ function bciDocumento(doc) {
 function secTerreno(i, c) {
   const esq = [
     bciLin('Área', bciM2(i.area_terreno_m2), { mono: true }),
-    bciLin('Testada × fundo', bciPar(bciM(i.testada_m), bciM(i.medida_fundo), ' × ', 'm'), { mono: true }),
-    bciLin('Laterais', bciPar(bciM(i.medida_lado_direito), bciM(i.medida_lado_esquerdo), ' / ', 'm'), { mono: true }),
+    // Cada lado na sua linha, na ordem em que se percorre o lote.
+    bciLin('Frente', bciPar(bciM(i.testada_m), null, '', 'm'), { mono: true }),
+    bciLin('Lado direito', bciPar(bciM(i.medida_lado_direito), null, '', 'm'), { mono: true }),
+    bciLin('Lado esquerdo', bciPar(bciM(i.medida_lado_esquerdo), null, '', 'm'), { mono: true }),
+    bciLin('Fundos', bciPar(bciM(i.medida_fundo), null, '', 'm'), { mono: true }),
     // "Situação", no cadastro, é onde o lote está no quarteirão. Na ficha a
     // palavra já quer dizer outra coisa (ativo/inativo) — daí o outro nome.
     bciLin('Posição na quadra', bciFrase(c.pega('SITUACAO') ?? c.pega('Situação'))),
