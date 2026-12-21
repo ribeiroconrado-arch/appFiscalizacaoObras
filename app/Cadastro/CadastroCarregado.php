@@ -197,8 +197,12 @@ class CadastroCarregado implements FonteDoCadastro
     {
         // Mesma regra de zeros de `linhasDoLote`: o cadastro grava "000124",
         // a amarração de Parâmetros guarda "124".
+        // Inscrição que saiu da planilha (ausente desde uma carga) não está
+        // mais no cadastro: não entra na conferência como "cadastro sem lote"
+        // (21/12 — o 13 .001/.002 do Eldorado, que o cadastro unificou em .000).
         $linhas = DB::table('cadastro_externo_imoveis')
             ->whereRaw("TRIM(LEADING '0' FROM codigo_bairro) = ?", [ltrim($codigoBairro, '0')])
+            ->whereNull('ausente_desde_carga_id')
             ->orderBy('inscricao')
             ->cursor();
 
