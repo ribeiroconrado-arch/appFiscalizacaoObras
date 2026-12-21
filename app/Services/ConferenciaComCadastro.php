@@ -206,7 +206,12 @@ class ConferenciaComCadastro
         $inativos = [];
         $semInscricao = [];
         foreach ($anterior['nao_encontrados'] ?? [] as $i) { if ($r = $revisaLote($i, 'nao_encontrados')) { $naoEncontrados[] = $r; } }
-        foreach ($anterior['inativos'] ?? [] as $i) { if ($r = $revisaLote($i, 'inativos')) { $inativos[] = $r; } }
+        $terrenos = self::terrenosComUnidades($lotes);
+        foreach ($anterior['inativos'] ?? [] as $i) {
+            // Terreno de fração ideal com a .000 baixada: é a prática do tributário, não pendência.
+            if (isset($terrenos[(int) ($i['lote_id'] ?? 0)])) { $resolvidas++; continue; }
+            if ($r = $revisaLote($i, 'inativos')) { $inativos[] = $r; }
+        }
         foreach ($anterior['sem_inscricao'] ?? [] as $i) {
             // Desmembrado que sobrou sem inscrição ativa no cadastro: só a
             // conferência com o cadastro diz se isso mudou — enquanto o lote
@@ -438,6 +443,7 @@ class ConferenciaComCadastro
             ? $this->numerarDesmembrados($lotesDoBairro, $imoveis, $bairros, $importacaoId)
             : [[], []];
 
+        $terrenos = self::terrenosComUnidades($lotesDoBairro);
         $doBairro = [];              // inscrição => true, bairro inteiro
         $doArquivo = [];             // inscrição => lote, o que está sendo conferido
         $semInscricao = [];
@@ -512,7 +518,12 @@ class ConferenciaComCadastro
             }
 
             if (isset($doArquivo[$insc])) {
-                if ($ativo === false) {
+                // FRAÇÃO IDEAL (21/12/2026): o tributário INATIVA a .000 do terreno
+                // quando cria as frações (não cobrar IPTU do dono anterior nem
+                // repetido); o terreno original fica guardado — no mapa, ativo, com
+                // as unidades ligadas a ele. Não é pendência: confere a área.
+                $baixadaNaFracao = $ativo === false && isset($terrenos[(int) $doArquivo[$insc]->id]);
+                if ($ativo === false && ! $baixadaNaFracao) {
                     $inativos[] = $this->lote($doArquivo[$insc], $insc) + ['isencao' => $c['isencao']];
                 } else {
                     $casaram++;
@@ -842,6 +853,17 @@ class ConferenciaComCadastro
         }
 
         return $itens;
+    }
+
+    /** Ids dos terrenos de fração ideal: os que têm unidade ativa ligada (terreno_id). */
+    private static function terrenosComUnidades(iterable $lotes): array
+    {
+        $ids = [];
+        foreach ($lotes as $l) {
+            if (! empty($l->terreno_id)) { $ids[(int) $l->terreno_id] = true; }
+        }
+
+        return $ids;
     }
 
     private function lote(object $l, ?string $inscricao): array
