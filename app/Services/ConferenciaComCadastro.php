@@ -276,9 +276,9 @@ class ConferenciaComCadastro
     /** Revisa a conferência do BAIRRO sem planilha (ver revisar). */
     public function revisarBairro(string $bairro): array
     {
-        $json = DB::table('conferencias_bairro')->where('bairro', $bairro)->value('resultado')
+        $guardado = \App\Http\Controllers\ConferenciaBairroController::resultadoGuardado(DB::table('conferencias_bairro')->where('bairro', $bairro)->first())
             ?? throw new RuntimeException('Este bairro ainda não foi conferido. Confira com a planilha ou com o cadastro carregado.');
-        $resultado = $this->revisar(json_decode($json, true), $bairro, null);
+        $resultado = $this->revisar($guardado, $bairro, null);
         DB::table('conferencias_bairro')->where('bairro', $bairro)->update([
             'resultado'    => json_encode($resultado, JSON_UNESCAPED_UNICODE),
             'conferido_em' => now(),
@@ -346,7 +346,7 @@ class ConferenciaComCadastro
     public static function alertasDoBairro(string $bairro): array
     {
         $linha = DB::table('conferencias_bairro')->where('bairro', $bairro)->first(['resultado', 'conferido_em']);
-        $r = $linha ? json_decode($linha->resultado, true) : null;
+        $r = \App\Http\Controllers\ConferenciaBairroController::resultadoGuardado($linha);
         if (! $r) {
             return [];
         }

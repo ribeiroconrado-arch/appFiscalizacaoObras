@@ -33,6 +33,22 @@ class ConferenciaBairroController extends Controller
             : response()->json(['message' => 'A conferência com o cadastro é do curador.'], 403);
     }
 
+    /**
+     * O resultado guardado, só se for de uma conferência. Em 04/11/2026 o
+     * comando do levantamento de 2022 deixou em 36 bairros uma linha com a
+     * lista dele e nada mais — sem data nem total —, e a lista de bairros
+     * caía inteira ("Server Error", 21/12/2026). Essas contam como não
+     * conferidas.
+     *
+     * @return array<string,mixed>|null
+     */
+    public static function resultadoGuardado(?object $linha): ?array
+    {
+        $res = $linha && $linha->conferido_em ? json_decode((string) $linha->resultado, true) : null;
+
+        return is_array($res) && array_key_exists('total_divergencias', $res) ? $res : null;
+    }
+
     public function index(Request $r): JsonResponse
     {
         if ($e = $this->exigirCurador($r)) { return $e; }
@@ -46,14 +62,13 @@ class ConferenciaBairroController extends Controller
         $bairros = DB::table('lotes')->where('situacao', 'ativo')->whereNotNull('bairro')->where('bairro', '<>', '')
             ->distinct()->orderBy('bairro')->pluck('bairro')
             ->map(function ($nome) use ($b, $codigos, $ultimas, $justif) {
-                $u = $ultimas[$nome] ?? null;
-                $res = $u ? json_decode($u->resultado, true) : null;
+                $res = self::resultadoGuardado($u = $ultimas[$nome] ?? null);
 
                 return [
                     'bairro'       => $nome,
                     'oficial'      => $b->oficial($nome),
                     'ligado'       => isset($codigos[BairrosDoDesenho::chave($nome)]),
-                    'conferido_em' => $u ? date('d/m/Y H:i', strtotime($u->conferido_em)) : null,
+                    'conferido_em' => $res ? date('d/m/Y H:i', strtotime($u->conferido_em)) : null,
                     'divergencias' => $res ? max(0, (int) $res['total_divergencias'] - (int) ($justif[$nome] ?? 0)) : null,
                 ];
             })->values();
@@ -67,7 +82,7 @@ class ConferenciaBairroController extends Controller
         $bairro = (string) $r->query('bairro', '');
 
         $u = DB::table('conferencias_bairro')->where('bairro', $bairro)->first();
-        $res = $u ? json_decode($u->resultado, true) : null;
+        $res = self::resultadoGuardado($u);
 
         return response()->json([
             'bairro'         => $bairro,
@@ -97,13 +112,12 @@ class ConferenciaBairroController extends Controller
         if (! DB::table('lotes')->where('bairro', $d['bairro'])->where('situacao', 'ativo')->exists()) {
             return response()->json(['message' => 'Esse bairro não tem lote no mapa.'], 422);
         }
-        $anterior = DB::table('conferencias_bairro')->where('bairro', $d['bairro'])->value('resultado');
+        $ant = self::resultadoGuardado(DB::table('conferencias_bairro')->where('bairro', $d['bairro'])->first());
 
         try {
             // fonte=ultima, sem arquivo: a planilha NÃO é guardada — revisam-se
             // as divergências guardadas contra os lotes de agora. Se a última
             // foi o cadastro carregado (que está no banco), ele roda de novo.
-            $ant = $anterior ? json_decode($anterior, true) : null;
             if (($d['fonte'] ?? null) === 'ultima' && ! $r->hasFile('planilha') && ($ant['fonte'] ?? null) === 'planilha') {
                 $resultado = $conferencia->revisarBairro($d['bairro']);
             } else {
@@ -132,12 +146,12 @@ class ConferenciaBairroController extends Controller
             'bairro' => ['required', 'string', 'max:160'],
             'tipo'   => ['nullable', 'in:' . implode(',', self::TIPOS)],
         ]);
-        $guardado = DB::table('conferencias_bairro')->where('bairro', $d['bairro'])->value('resultado');
-        abort_unless($guardado, 404, 'Este bairro ainda não foi conferido com o cadastro.');
+        $guardado = self::resultadoGuardado(DB::table('conferencias_bairro')->where('bairro', $d['bairro'])->first());
+        abort_unless($guardado !== null, 404, 'Este bairro ainda não foi conferido com o cadastro.');
 
         $oficial = (new BairrosDoDesenho())->oficial($d['bairro']) ?: $d['bairro'];
 
-        return $pdf->gerar(json_decode($guardado, true), $oficial, $d['tipo'] ?? null,
+        return $pdf->gerar($guardado, $oficial, $d['tipo'] ?? null,
             $this->justificativas($d['bairro']),
             'conferencia-' . \Illuminate\Support\Str::slug($oficial) . '.pdf');
     }
