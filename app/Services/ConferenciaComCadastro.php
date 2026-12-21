@@ -247,7 +247,7 @@ class ConferenciaComCadastro
 
         return [
             'cobertura'         => $cobertura,
-            'nao_encontrados'   => $naoEncontrados,
+            'nao_encontrados'   => $this->comFracoes($naoEncontrados),
             'inativos'          => $inativos,
             'sem_lote'          => $semLote,
             'sem_inscricao'     => $semInscricao,
@@ -550,6 +550,7 @@ class ConferenciaComCadastro
                 $naoEncontrados[] = $this->lote($l, $insc);
             }
         }
+        $naoEncontrados = $this->comFracoes($naoEncontrados);
 
         return [
             'bairro'            => $bairro,
@@ -821,6 +822,28 @@ class ConferenciaComCadastro
     }
 
     /** @return array<string,mixed> */
+    /**
+     * Terreno de fração ideal cujas frações não fecham com a área dele: o
+     * aviso vai junto da pendência (ex.: Riva Q36/3, terreno do canto sem
+     * inscrição no cadastro, unidades somando menos que o terreno). É erro do
+     * cadastro, para a correção do IPTU — não se esconde (21/12/2026).
+     *
+     * @param  list<array<string,mixed>>  $itens
+     * @return list<array<string,mixed>>
+     */
+    private function comFracoes(array $itens): array
+    {
+        foreach ($itens as &$i) {
+            unset($i['fracoes']);
+            $d = isset($i['lote_id']) ? FracaoIdealDeLote::diferencaDasFracoes((int) $i['lote_id']) : null;
+            if ($d) {
+                $i['fracoes'] = FracaoIdealDeLote::textoDaDiferenca($d);
+            }
+        }
+
+        return $itens;
+    }
+
     private function lote(object $l, ?string $inscricao): array
     {
         return [

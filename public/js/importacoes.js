@@ -1262,7 +1262,7 @@ function _htmlConferenciaCadastro(i, c) {
     ${c.sem_situacao ? `<div class="cad-nota cad-aviso">A planilha não tem coluna de situação ("Situação" ou "Isenção ou Imunidade"):
         não deu para saber quais inscrições estão <b>inativas</b> no cadastro.</div>` : ''}
     ${c.total_divergencias === 0 ? '<div class="cad-nota imp-nota">Nenhuma divergência: todo lote do arquivo está ativo no cadastro, e todo imóvel ativo do cadastro tem lote.</div>' : ''}
-    ${grupo('No arquivo, não encontrados no cadastro', 'bd-er', c.nao_encontrados, l => linha(l, '', acaoDe('nao_encontrados')(l)), 'nao_encontrados')}
+    ${grupo('No arquivo, não encontrados no cadastro', 'bd-er', c.nao_encontrados, l => linha(l, l.fracoes ? `<span class="badge bd-pe">frações</span> ${esc(l.fracoes)}` : '', acaoDe('nao_encontrados')(l)), 'nao_encontrados')}
     ${grupo('Desenhados no mapa, inativos no cadastro', 'bd-er', c.inativos,
       l => linha(l, `<span class="badge bd-in">Cadastro: ${esc(l.isencao)}</span>`, acaoDe('inativos')(l)), 'inativos')}
     ${grupo('No cadastro (ativos), sem lote no arquivo', 'bd-er', c.sem_lote,

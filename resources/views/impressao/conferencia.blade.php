@@ -96,6 +96,7 @@
               @elseif ($g['tipo'] === 'inativos')
                 {{ ! empty($l['isencao']) ? 'Cadastro: ' . $l['isencao'] : '' }}
               @endif
+              @if (! empty($l['fracoes'])) {{ $l['fracoes'] }} @endif
               @if (! empty($l['alterado'])) <span class="obs">(lote alterado depois da conferência)</span> @endif
               @if (! empty($l['justificativa']))
                 <div class="obs">Justificado por {{ $l['justificativa']['por'] ?? '—' }} em {{ $l['justificativa']['em'] ?? '—' }}: {{ $l['justificativa']['motivo'] ?? '' }}</div>

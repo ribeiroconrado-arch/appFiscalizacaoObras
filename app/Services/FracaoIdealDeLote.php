@@ -106,6 +106,38 @@ class FracaoIdealDeLote
         return ($numeroTerreno ?? '') . '-' . str_pad((string) $variacao, 3, '0', STR_PAD_LEFT);
     }
 
+    /**
+     * Quanto as frações das unidades ativas (mais a do próprio terreno, quando
+     * ele também é unidade) deixam de fechar com a área do terreno, ou null se
+     * fecham dentro da folga — ou se o lote não tem unidades. É erro do
+     * cadastro, que a conferência mostra para a correção do IPTU (21/12/2026).
+     *
+     * @return array{soma: float, terreno: float, diferenca: float}|null
+     */
+    public static function diferencaDasFracoes(int $terrenoId): ?array
+    {
+        $t = DB::table('lotes')->where('id', $terrenoId)->first(['area_gis_m2', 'fracao_ideal_m2']);
+        $unidades = DB::table('lotes')->where('terreno_id', $terrenoId)->where('situacao', 'ativo');
+        if (! $t || ! (clone $unidades)->exists()) {
+            return null;
+        }
+        $terreno = self::areaMatricula($terrenoId) ?? (float) $t->area_gis_m2;
+        $soma = (float) (clone $unidades)->sum('fracao_ideal_m2') + (float) ($t->fracao_ideal_m2 ?? 0);
+        $dif = round($soma - $terreno, 2);
+        $folga = max((float) config('gis.sobreposicao_tolerada_m2', 0.5), 0.10 * sqrt(max($terreno, 1)));
+
+        return abs($dif) > $folga ? ['soma' => round($soma, 2), 'terreno' => round($terreno, 2), 'diferenca' => $dif] : null;
+    }
+
+    /** "As frações somam 262,35 m² de 300,00 m² do terreno (faltam 37,65 m²)". */
+    public static function textoDaDiferenca(array $d): string
+    {
+        $f = fn (float $x) => number_format($x, 2, ',', '.');
+
+        return sprintf('As frações somam %s m² de %s m² do terreno (%s %s m²)', $f($d['soma']), $f($d['terreno']),
+            $d['diferenca'] < 0 ? 'faltam' : 'sobram', $f(abs($d['diferenca'])));
+    }
+
     /** Folga de área — a mesma régua do desmembramento (acompanha o perímetro). */
     private function tolerado(float $area): float
     {
@@ -172,10 +204,17 @@ class FracaoIdealDeLote
 
     /** @param list<array<string,mixed>> $unidades */
     public function impedimento(?Protocolo $protocolo, Lote $terreno, array $unidades, ?string $condominio, bool $direto = false,
-                                ?float $fracaoDoTerreno = null, bool $antigo = false): ?string
+                                ?float $fracaoDoTerreno = null, bool $antigo = false, bool $aceitaDiferenca = false): ?string
     {
         if (($antigo || $fracaoDoTerreno !== null) && ! $direto) {
             return 'Processo antigo e fração do terreno só valem em ato direto, sem protocolo.';
+        }
+        // Frações que não fecham com o terreno (21/12/2026): só no registro de
+        // um processo antigo, para o erro do cadastro ficar à mostra — a
+        // diferença vai para a auditoria e para a conferência com o cadastro,
+        // em vez de ser escondida numa "área comum" inventada.
+        if ($aceitaDiferenca && ! ($antigo && $direto)) {
+            return 'Frações que não fecham com o terreno só se registram em processo antigo, em ato direto.';
         }
         if ($fracaoDoTerreno !== null && $fracaoDoTerreno <= 0) {
             return 'A fração do terreno (a inscrição .000 como unidade) tem de ser maior que zero.';
@@ -243,7 +282,7 @@ class FracaoIdealDeLote
             }
         }
         $soma = $m['somaFracoes'] + ($fracaoDoTerreno ?? 0.0);
-        if (abs($m['referencia'] - $soma) > $tol) {
+        if (! $aceitaDiferenca && abs($m['referencia'] - $soma) > $tol) {
             return sprintf('As frações somam %s m²%s, e o terreno tem %s m²%s — %s %s m². Tolerado: %s m².',
                 $fmt($soma), $fracaoDoTerreno !== null ? ' (com a do terreno, ' . $fmt($fracaoDoTerreno) . ' m²)' : '',
                 $fmt($m['referencia']),
@@ -286,15 +325,15 @@ class FracaoIdealDeLote
      */
     public function aplicar(?Protocolo $protocolo, Lote $terreno, array $unidades, string $condominio,
                             ?string $justificativa = null, ?array $visualizacao = null,
-                            ?float $fracaoDoTerreno = null, bool $antigo = false): array
+                            ?float $fracaoDoTerreno = null, bool $antigo = false, bool $aceitaDiferenca = false): array
     {
-        return DB::transaction(function () use ($protocolo, $terreno, $unidades, $condominio, $justificativa, $visualizacao, $fracaoDoTerreno, $antigo) {
+        return DB::transaction(function () use ($protocolo, $terreno, $unidades, $condominio, $justificativa, $visualizacao, $fracaoDoTerreno, $antigo, $aceitaDiferenca) {
             $terreno = Lote::whereKey($terreno->id)->lockForUpdate()->firstOrFail();
             if ($protocolo) {
                 $protocolo = Protocolo::whereKey($protocolo->id)->lockForUpdate()->firstOrFail();
             }
             if ($erro = $this->impedimento($protocolo, $terreno, $unidades, $condominio, direto: $protocolo === null,
-                fracaoDoTerreno: $fracaoDoTerreno, antigo: $antigo)) {
+                fracaoDoTerreno: $fracaoDoTerreno, antigo: $antigo, aceitaDiferenca: $aceitaDiferenca)) {
                 throw ValidationException::withMessages(['unidades' => $erro]);
             }
             $m = $this->medir($terreno, $unidades);
@@ -338,7 +377,9 @@ class FracaoIdealDeLote
                 'condominio' => self::TIPOS[$condominio],
                 'numeros'    => implode(', ', array_map(fn ($l) => $l->numero_lote, $criadas)),
             ] + ($fracaoDoTerreno !== null ? ['fracao_do_terreno' => round($fracaoDoTerreno, 2)] : [])
-              + ($antigo ? ['processo_antigo' => 'unidades sem área desenhada'] : []));
+              + ($antigo ? ['processo_antigo' => 'unidades sem área desenhada'] : [])
+              + (($dif = self::diferencaDasFracoes($terreno->id)) !== null
+                  ? ['fracoes_nao_fecham' => self::textoDaDiferenca($dif)] : []));
 
             return $criadas;
         });

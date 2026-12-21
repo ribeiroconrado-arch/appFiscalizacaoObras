@@ -369,7 +369,7 @@ class ImportacaoController extends Controller
                                 number_format((float) ($l['area_desenho'] ?? 0), 2, ',', '.'),
                                 number_format((float) ($l['area_cadastro'] ?? 0), 2, ',', '.'),
                                 number_format((float) ($l['diferenca'] ?? 0), 2, ',', '.'))
-                            : ($l['isencao'] ?? $l['endereco'] ?? ''),
+                            : ($l['isencao'] ?? $l['endereco'] ?? $l['fracoes'] ?? ''),
                     ], ';');
                 }
             }

@@ -228,6 +228,8 @@ function pintarJanelaConferencia() {
     const j = confState.justificativas[tipo + '|' + _confChave(tipo, l)]
     const detalhe = [
       l.area_cadastro != null ? _confAreas(l) : '',
+      // Terreno de fração ideal cujas frações não fecham: erro do cadastro, para o IPTU.
+      l.fracoes ? `<span class="badge bd-pe">frações</span> ${esc(l.fracoes)}` : '',
       tipo === 'sem_lote' ? [l.area_m2 ? fmtNum(l.area_m2) + ' m²' : '', esc(l.endereco || '')].filter(Boolean).join(' · ') : '',
       l.isencao ? `<span class="badge bd-in">Cadastro: ${esc(l.isencao)}</span>` : '',
       l.alterado ? '<span class="badge bd-pe" title="O lote mudou depois da conferência com a planilha: confirme com ela">alterado</span>' : '',
