@@ -289,6 +289,7 @@ class ConferenciaComCadastro
             'conferido_em' => now(),
             'updated_at'   => now(),
         ]);
+        PendenciasDoCadastro::atualizarSemFalhar((string) ($resultado['codigo_bairro'] ?? ''));
 
         return $resultado;
     }
@@ -404,6 +405,7 @@ class ConferenciaComCadastro
             'updated_at'    => now(),
             'created_at'    => now(),
         ]);
+        PendenciasDoCadastro::atualizarSemFalhar((string) $resultado['codigo_bairro']);
 
         return $resultado;
     }

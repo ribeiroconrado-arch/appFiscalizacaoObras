@@ -6,6 +6,7 @@ use App\Cadastro\BairrosDoDesenho;
 use App\Cadastro\FonteDoCadastro;
 use App\Cadastro\PlanilhaDoCadastro;
 use App\Services\ConferenciaComCadastro;
+use App\Services\PendenciasDoCadastro;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -59,9 +60,11 @@ class ConferenciaBairroController extends Controller
         $justif = DB::table('conferencia_justificativas')->selectRaw('bairro, COUNT(*) n')
             ->groupBy('bairro')->pluck('n', 'bairro');
 
+        $apontadas = array_fill_keys(app(PendenciasDoCadastro::class)->apontadas(), true);
+
         $bairros = DB::table('lotes')->where('situacao', 'ativo')->whereNotNull('bairro')->where('bairro', '<>', '')
             ->distinct()->orderBy('bairro')->pluck('bairro')
-            ->map(function ($nome) use ($b, $codigos, $ultimas, $justif) {
+            ->map(function ($nome) use ($b, $codigos, $ultimas, $justif, $apontadas) {
                 $res = self::resultadoGuardado($u = $ultimas[$nome] ?? null);
 
                 return [
@@ -69,7 +72,8 @@ class ConferenciaBairroController extends Controller
                     'oficial'      => $b->oficial($nome),
                     'ligado'       => isset($codigos[BairrosDoDesenho::chave($nome)]),
                     'conferido_em' => $res ? date('d/m/Y H:i', strtotime($u->conferido_em)) : null,
-                    'divergencias' => $res ? max(0, (int) $res['total_divergencias'] - (int) ($justif[$nome] ?? 0)) : null,
+                    'divergencias' => $res ? max(0, (int) $res['total_divergencias'] - (int) ($justif[$nome] ?? 0)
+                        - self::apontadasNoResultado($res, $apontadas)) : null,
                 ];
             })->values();
 
@@ -92,7 +96,27 @@ class ConferenciaBairroController extends Controller
             // (com a mesma fonte) e a pendência resolvida sai da lista.
             'em_dia'         => $res ? app(ConferenciaComCadastro::class)->bairroEmDia($res, $u->conferido_em) : null,
             'justificativas' => $this->justificativas($bairro),
+            'erros_cadastro' => $this->errosDoCadastro($res),
         ]);
+    }
+
+    /** Quantas pendências do resultado já são tratadas como erro do cadastro (fora da fila do mapa). */
+    private static function apontadasNoResultado(array $res, array $apontadas): int
+    {
+        $n = 0;
+        foreach ($apontadas ? ['nao_encontrados', 'inativos', 'sem_lote', 'area_diferente'] : [] as $tipo) {
+            foreach ($res[$tipo] ?? [] as $l) {
+                $n += isset($apontadas[\App\Support\InscricaoImobiliaria::normalizar($l['inscricao'] ?? null) ?? '']) ? 1 : 0;
+            }
+        }
+
+        return $n;
+    }
+
+    /** @return list<string> as inscrições do bairro apontadas como erro do cadastro */
+    private function errosDoCadastro(?array $res): array
+    {
+        return empty($res['codigo_bairro']) ? [] : app(PendenciasDoCadastro::class)->apontadas((string) $res['codigo_bairro']);
     }
 
     public function conferir(Request $r, ConferenciaComCadastro $conferencia): JsonResponse
@@ -132,6 +156,7 @@ class ConferenciaBairroController extends Controller
             'bairro'         => $d['bairro'],
             'resultado'      => $resultado,
             'justificativas' => $this->justificativas($d['bairro']),
+            'erros_cadastro' => $this->errosDoCadastro($resultado),
         ]);
     }
 

@@ -4234,7 +4234,7 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
            stroke-linecap="round" stroke-linejoin="round">
         <path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg>
-      <span>Conferência do bairro com o cadastro</span>
+      <span>Conferência com o cadastro</span>
     </h3>
     <div id="conf-corpo"><div class="vazio-msg">Carregando…</div></div>
   </div>
@@ -4813,6 +4813,7 @@ window.SATELITE_ALT = {{ Js::from($sateliteAlt) }}
 @if (auth()->user()->podeCurarCadastro())
   <script src="@assetv('js/importacoes.js')"></script>
   {{-- Depois de importacoes.js: usa a área de soltar a planilha de lá. --}}
+  <script src="@assetv('js/erros-cadastro.js')"></script>
   <script src="@assetv('js/conferencia-bairro.js')"></script>
   {{-- Depois dos dois: o painel de correção serve à importação e ao bairro. --}}
   <script src="@assetv('js/correcao-mapa.js')"></script>

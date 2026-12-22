@@ -142,6 +142,9 @@ final class CargaDoCadastro
         } catch (\Throwable $e) {
             report($e);
         }
+        // Os erros do cadastro (segunda aba da conferência): o que o tributário
+        // corrigiu se fecha sozinho, e o que apareceu de novo entra na lista.
+        \App\Services\PendenciasDoCadastro::atualizarSemFalhar();
 
         return $carga;
     }

@@ -727,3 +727,26 @@ table.per-mem tr.ruim td{background:rgba(217,119,6,.12)}
 .imp-rev-lista td:first-child{white-space:nowrap}
 .imp-rev-lista .badge{margin-left:4px;vertical-align:middle}
 .imp-rev-falhas{margin:6px 0 0;padding-left:18px}
+
+/* ── ERROS DO CADASTRO: a segunda aba da conferência (erros-cadastro.js) ── */
+/* A linha da primeira aba ganhou "Erro do cadastro": as três ações têm de caber. */
+@media (min-width:761px){ #m-conferencia .jt-grupo .jt-tabela th:last-child{width:350px} }
+.ec-abas{margin:0 0 12px;max-width:420px}
+.ec-linha{display:flex;gap:10px;align-items:center}
+.ec-linha .conf-topo{flex:1;min-width:0}
+.ec-linha .btn{flex:none}
+.ec-tabela{table-layout:fixed}
+.ec-tabela th:nth-child(1){width:190px}
+.ec-tabela th:nth-child(2){width:96px}
+.ec-tabela th:nth-child(4){width:190px}
+.ec-tabela th:nth-child(5){width:128px}
+.ec-tabela td{vertical-align:top;padding-top:9px;padding-bottom:9px}
+.ec-sit{width:100%;padding:6px 8px;border:1.5px solid var(--f-bord,#ccc);border-radius:7px;font:inherit;font-size:12.5px;background:var(--sur);color:var(--tx)}
+.ec-mais{padding:10px}
+@media (max-width:760px){
+  .ec-tabela,.ec-tabela tbody{display:block}
+  .ec-tabela thead{display:none}
+  .ec-tabela tr{display:grid;grid-template-columns:1fr auto;gap:4px 10px;padding:10px 0;border-bottom:1px solid var(--bord)}
+  .ec-tabela td{display:block;width:auto !important;padding:0;border:0}
+  .ec-tabela td:nth-child(3){grid-column:1/-1}
+}

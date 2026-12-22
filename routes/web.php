@@ -238,6 +238,11 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
         Route::get('/conferencias/bairro', [\App\Http\Controllers\ConferenciaBairroController::class, 'mostrar']);
         Route::post('/conferencias/bairro', [\App\Http\Controllers\ConferenciaBairroController::class, 'conferir'])->middleware('throttle:pesado');
         Route::post('/conferencias/justificar', [\App\Http\Controllers\ConferenciaBairroController::class, 'justificar']);
+        // A segunda aba: o que parece errado no próprio cadastro, para o tributário.
+        Route::get('/conferencias/cadastro', [\App\Http\Controllers\PendenciasDoCadastroController::class, 'index']);
+        Route::post('/conferencias/cadastro/atualizar', [\App\Http\Controllers\PendenciasDoCadastroController::class, 'atualizar'])->middleware('throttle:pesado');
+        Route::post('/conferencias/cadastro/marcar', [\App\Http\Controllers\PendenciasDoCadastroController::class, 'marcar']);
+        Route::post('/conferencias/cadastro/apontar', [\App\Http\Controllers\PendenciasDoCadastroController::class, 'apontar']);
 
         Route::get('/importacoes', [ImportacaoController::class, 'index']);
         Route::post('/importacoes/conferir', [ImportacaoController::class, 'conferirArquivo'])->middleware('throttle:pesado');
@@ -497,6 +502,8 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
     // importação. Fora do /api: é arquivo, aberto com window.open.
     Route::get('/conferencias/bairro/pdf', [\App\Http\Controllers\ConferenciaBairroController::class, 'pdf'])
         ->middleware('throttle:pesado')->name('conferencia.bairro.pdf');
+    Route::get('/conferencias/cadastro/planilha', [\App\Http\Controllers\PendenciasDoCadastroController::class, 'planilha'])
+        ->middleware('throttle:pesado')->name('conferencia.cadastro.planilha');
     Route::get('/importacoes/{importacao}/divergencias.pdf', [ImportacaoController::class, 'divergenciasPdf'])
         ->middleware('throttle:pesado')->name('importacao.divergencias.pdf');
     });

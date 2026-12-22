@@ -27,6 +27,10 @@ const confState = {
   resultado: null,
   /** @type {Object<string,{motivo:string,por:string,em:string}>} "tipo|chave" => justificativa */
   justificativas: {},
+  /** Inscrições (só dígitos) apontadas como erro do cadastro: fora da fila do mapa. @type {Set<string>} */
+  errosCadastro: new Set(),
+  /** @type {'mapa'|'cadastro'} a aba da janela (a segunda é erros-cadastro.js) */
+  aba: 'mapa',
   /** As cores e a barra estão no mapa? */
   noMapa: false,
   /** @type {Map<number,string>} lote_id => tipo da pendência (ou 'justificado') */
@@ -80,7 +84,8 @@ registrarCamada({
 
 /** A chave da pendência para justificar: inscrição, ou o lote quando não há inscrição. */
 const _confChave = (tipo, l) => tipo === 'sem_inscricao' ? 'lote:' + l.lote_id : String(l.inscricao)
-const _confJustificada = (tipo, l) => !!confState.justificativas[tipo + '|' + _confChave(tipo, l)]
+/** Fora da fila do mapa: justificada, ou apontada como erro do cadastro (erros-cadastro.js). */
+const _confJustificada = (tipo, l) => !!confState.justificativas[tipo + '|' + _confChave(tipo, l)] || _confErroDoCadastro(l)
 
 async function _confPedir(url, opts = {}) {
   const r = await fetch(url, {
@@ -101,7 +106,7 @@ async function abrirConferenciaBairro(bairro) {
     await abrirJanelaDoMapa()   // fecha a ferramenta em uso, a mesa e as barras (ferramentas-mapa.js)
   }
   openModal('m-conferencia')
-  if (bairro) confState.bairro = bairro
+  if (bairro) { confState.bairro = bairro; confState.aba = 'mapa' }
   _confCorpo('<div class="vazio-msg">Carregando…</div>')
   try {
     const d = await _confPedir('/api/conferencias')
@@ -117,7 +122,8 @@ async function abrirConferenciaBairro(bairro) {
       }
       confState.bairro = perto?.properties?.bairro || d.bairros[0]?.bairro || null
     }
-    if (confState.bairro) await _confCarregar(confState.bairro)
+    if (confState.aba === 'cadastro') abaDaConferencia('cadastro')
+    else if (confState.bairro) await _confCarregar(confState.bairro)
     else _confCorpo('<div class="lista-vazia">Nenhum bairro com lote no mapa.</div>')
   } catch (e) {
     _confCorpo(`<div class="cad-nota cad-erro">${esc(e.message)}</div>`)
@@ -145,7 +151,9 @@ async function _confCarregar(bairro, { janela = true, avisar = toast } = {}) {
         : `Conferência refeita: ${depois} pendência(s) em aberto.`)
     } catch { /* fica a última conferência guardada */ }
   }
+  if (confState.aba !== 'cadastro') errosCad.bairro = bairro
   confState.bairro = bairro
+  confState.errosCadastro = new Set(d.erros_cadastro || [])
   confState.oficial = d.oficial ?? confState.oficial
   confState.resultado = d.resultado
   confState.justificativas = d.justificativas || {}
@@ -159,7 +167,7 @@ async function _confCarregar(bairro, { janela = true, avisar = toast } = {}) {
 function _confAbertas(r, justificativas) {
   let n = 0
   for (const tipo of Object.keys(CONF_TIPOS)) {
-    for (const l of r?.[tipo] || []) if (!justificativas[tipo + '|' + _confChave(tipo, l)]) n++
+    for (const l of r?.[tipo] || []) if (!justificativas[tipo + '|' + _confChave(tipo, l)] && !_confErroDoCadastro(l)) n++
   }
   return n
 }
@@ -198,6 +206,7 @@ function _confMontarItens() {
 }
 
 function pintarJanelaConferencia() {
+  if (confState.aba === 'cadastro') { pintarErrosDoCadastro(); return }
   const r = confState.resultado
   const lista = confState.bairros || []
   const sel = `<select id="conf-bairro" data-combo onchange="_confCarregar(this.value).catch(e => toast(e.message, 'err'))">
@@ -220,12 +229,15 @@ function pintarJanelaConferencia() {
     const just = _confJustificada(tipo, l)
     const ver = just ? `<button type="button" class="btn sm" onclick="_confIrAoItem(${jsArg({ tipo, ...l })})">${l.lote_id ? 'Ver no mapa' : 'Ver a quadra'}</button>`
       : `<button type="button" class="btn sm primary" onclick="_confIrAoItem(${jsArg({ tipo, ...l })})">Corrigir</button>`
-    const acao = just
+    const erroCad = _confErroDoCadastro(l)
+    const acao = erroCad
+      ? `<button type="button" class="btn sm" onclick="apontarErroDoCadastro(${jsArg(String(l.inscricao))}, true)" title="Volta para a fila de correção do desenho">Devolver</button>`
+      : just
       ? `<button type="button" class="btn sm" onclick="_confDesjustificar(${jsArg(tipo)}, ${jsArg(_confChave(tipo, l))})">Desfazer</button>`
       // Diferença de área não se justifica: vai direto para a correção do desenho.
       : tipo === 'area_diferente'
-        ? ''
-      : `<button type="button" class="btn sm" onclick="_confJustificar(${jsArg(tipo)}, ${jsArg(_confChave(tipo, l))})">Justificar</button>`
+        ? `<button type="button" class="btn sm" onclick="apontarErroDoCadastro(${jsArg(String(l.inscricao))})" title="O desenho está certo: vai para a aba Erros do cadastro">Erro do cadastro</button>`
+      : `${l.inscricao ? `<button type="button" class="btn sm" onclick="apontarErroDoCadastro(${jsArg(String(l.inscricao))})" title="O desenho está certo: vai para a aba Erros do cadastro">Erro do cadastro</button>` : ''}<button type="button" class="btn sm" onclick="_confJustificar(${jsArg(tipo)}, ${jsArg(_confChave(tipo, l))})">Justificar</button>`
     const j = confState.justificativas[tipo + '|' + _confChave(tipo, l)]
     const detalhe = [
       l.area_cadastro != null ? _confAreas(l) : '',
@@ -240,7 +252,7 @@ function pintarJanelaConferencia() {
       <td class="mono">${esc(l.inscricao || '—')}</td>
       <td>Q ${esc(l.quadra ?? '—')} · L ${esc(l.lote ?? '—')}</td>
       <td class="jt-quebra">${detalhe || '<span class="imp-sub">—</span>'}</td>
-      <td>${just ? '<span class="badge bd-in">Justificada</span>' : '<span class="badge bd-pe">Pendente</span>'}</td>
+      <td>${erroCad ? '<span class="badge">Erro do cadastro</span>' : just ? '<span class="badge bd-in">Justificada</span>' : '<span class="badge bd-pe">Pendente</span>'}</td>
       <td class="jt-acoes">${ver}${acao}</td></tr>`
   }
   const grupo = tipo => {
@@ -257,7 +269,7 @@ function pintarJanelaConferencia() {
     return `<section class="jt-grupo">
         <div class="jt-grupo-tit"><span class="conf-cor" style="background:${CONF_TIPOS[tipo].cor}"></span>
           <b>${esc(CONF_TIPOS[tipo].rotulo)}</b>
-          <span class="imp-sub">${abertas.length} pendente(s)${justificadas.length ? `, ${justificadas.length} justificada(s)` : ''}</span>
+          <span class="imp-sub">${abertas.length} pendente(s)${justificadas.length ? `, ${justificadas.length} fora da fila` : ''}</span>
           ${CONF_TIPOS[tipo].nota ? `<span class="imp-sub conf-grupo-nota">${esc(CONF_TIPOS[tipo].nota)}</span>` : ''}</div>
         <table class="imp-tabela jt-tabela">
           <thead><tr><th>Inscrição</th><th>Quadra · Lote</th><th>Detalhe</th><th class="jt-c-sit">Situação</th><th></th></tr></thead>
@@ -277,6 +289,7 @@ function pintarJanelaConferencia() {
   _confCorpo(`
    <div class="jt imp-ficha">
     <div class="jt-topo imp-ficha-topo">
+      ${htmlAbasDaConferencia('mapa')}
       <div class="imp-cabeca">
         <span class="badge ${r ? 'bd-ok' : 'bd-pe'}">${r ? 'Conferido' : 'Não conferido'}</span>
         <b>${esc(confState.oficial || confState.bairro || '')}</b>
@@ -384,6 +397,7 @@ async function conferirBairroAgora() {
     const d = await _confPedir('/api/conferencias/bairro', { method: 'POST', body: fd })
     confState.resultado = d.resultado
     confState.justificativas = d.justificativas || {}
+    confState.errosCadastro = new Set(d.erros_cadastro || [])
     _confMontarItens()
     // A lista de bairros traz a contagem: atualiza para o seletor.
     try { confState.bairros = (await _confPedir('/api/conferencias')).bairros } catch { /* fica a de antes */ }

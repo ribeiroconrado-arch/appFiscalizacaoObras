@@ -27,6 +27,7 @@ const CORR_ACOES = {
   ficha: 'Abrir ficha do lote',
   editar: 'Editar lote', desmembramento: 'Desmembrar', unificacao: 'Unificar', quadra: 'Corrigir quadra',
   numero: 'Informar número', excluir: 'Excluir lote', desenho: 'Desenhar lote', justificar: 'Justificar',
+  cadastro: 'É erro do cadastro',
 }
 
 const correcaoState = {
@@ -170,15 +171,16 @@ function _corrFrase(it) {
 /** As correções que servem ao problema — a primeira é a recomendada. */
 function _corrSugestoes(it) {
   const imp = correcaoState.origem === 'importacao'
-  const justificar = imp ? [] : ['justificar']
+  const justificar = imp ? [] : [...(it.inscricao ? ['cadastro'] : []), 'justificar']
+  const cadastro = imp ? [] : ['cadastro']
   switch (it.tipo) {
     case 'area_diferente': {
-      if (it.fracao || it.fracoes) return ['ficha']
+      if (it.fracao || it.fracoes) return ['ficha', ...cadastro]
       const cad = Number(it.area_cadastro) || 0, dif = Number(it.diferenca) || 0
       const rel = cad ? Math.abs(dif) / cad : 0
-      return rel > 0.3 && dif > 0 ? ['desmembramento', 'editar', 'unificacao']
-        : rel > 0.3 && dif < 0 ? ['unificacao', 'editar', 'desmembramento']
-          : ['editar', 'desmembramento', 'unificacao']
+      return rel > 0.3 && dif > 0 ? ['desmembramento', 'editar', 'unificacao', ...cadastro]
+        : rel > 0.3 && dif < 0 ? ['unificacao', 'editar', 'desmembramento', ...cadastro]
+          : ['editar', 'desmembramento', 'unificacao', ...cadastro]
     }
     case 'nao_encontrados':
     case 'sem_inscricao': return [...(imp ? ['numero'] : []), 'editar', 'quadra', ...justificar]
@@ -445,6 +447,9 @@ function corrigirCom(acao) {
     case 'excluir':
       if (imp) { excluirLotesDaPreCuradoria(); return }
       lancar(); acionarFerramenta('apagar')
+      return
+    case 'cadastro':
+      apontarErroDoCadastro(it.inscricao)
       return
     case 'justificar':
       _confJustificar(it.tipo, _confChave(it.tipo, it))
