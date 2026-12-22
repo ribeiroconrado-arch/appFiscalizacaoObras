@@ -88,8 +88,8 @@
             <td class="mono">{{ $l['inscricao'] ?? '—' }}</td>
             <td>Q {{ $l['quadra'] ?? '—' }} · L {{ $l['lote'] ?? '—' }}</td>
             <td>
-              @if ($g['tipo'] === 'area_diferente')
-                desenho {{ $m2($l['area_desenho'] ?? null) }} · cadastro {{ $m2($l['area_cadastro'] ?? null) }}
+              @if ($g['tipo'] === 'area_diferente' && empty($l['soma_fracoes']))
+                {{ !empty($l['fracao']) ? 'fração' : 'desenho' }} {{ $m2($l['area_desenho'] ?? null) }} · cadastro {{ $m2($l['area_cadastro'] ?? null) }}
                 · diferença {{ ($l['diferenca'] ?? 0) > 0 ? '+' : '−' }}{{ number_format(abs((float) ($l['diferenca'] ?? 0)), 2, ',', '.') }} m²
               @elseif ($g['tipo'] === 'sem_lote')
                 {{ ! empty($l['area_m2']) ? $m2($l['area_m2']) : '' }}{{ ! empty($l['area_m2']) && ! empty($l['endereco']) ? ' · ' : '' }}{{ $l['endereco'] ?? '' }}

@@ -23,7 +23,7 @@ class ConferenciaPdf
         'inativos'        => 'Inativo no cadastro',
         'sem_lote'        => 'No cadastro, sem lote no mapa',
         'sem_inscricao'   => 'Sem quadra ou número (inscrição não se monta)',
-        'area_diferente'  => 'Área do desenho diferente da do cadastro',
+        'area_diferente'  => 'Diferenças de área ou de frações ideais',
     ];
 
     public function __construct(private CabecalhoOficial $cabecalho) {}

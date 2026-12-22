@@ -123,6 +123,13 @@ class FracaoIdealDeLote
         }
         $terreno = self::areaMatricula($terrenoId) ?? (float) $t->area_gis_m2;
         $soma = (float) (clone $unidades)->sum('fracao_ideal_m2') + (float) ($t->fracao_ideal_m2 ?? 0);
+
+        return self::conferirSoma($soma, $terreno);
+    }
+
+    /** @return array{soma: float, terreno: float, diferenca: float}|null */
+    public static function conferirSoma(float $soma, float $terreno): ?array
+    {
         $dif = round($soma - $terreno, 2);
         $folga = max((float) config('gis.sobreposicao_tolerada_m2', 0.5), 0.10 * sqrt(max($terreno, 1)));
 

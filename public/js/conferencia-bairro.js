@@ -59,15 +59,16 @@ const CONF_TIPOS = {
   sem_inscricao:   { rotulo: 'Sem quadra ou número (inscrição não se monta)', curto: 'sem inscrição', cor: '#EF9F27' },
   // A inscrição casou, mas a metragem do desenho não é a do cadastro. Tem de
   // ser EXATA (ao centésimo de m²): não impede publicar, pede correção.
-  area_diferente:  { rotulo: 'Área do desenho diferente da do cadastro', curto: 'área diferente', cor: '#7C3AED' },
+  area_diferente:  { rotulo: 'Diferenças de área ou de frações ideais', curto: 'área diferente', cor: '#7C3AED' },
 }
 
 /** "desenho 359,87 m² · cadastro 360,00 m² · −0,13 m²" — as duas áreas de uma divergência de área. */
 function _confAreas(l) {
+  if (l.soma_fracoes) return esc(l.fracoes)
   if (l.area_cadastro == null) return ''
   const m2 = v => v == null ? '—' : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' m²'
   const dif = l.diferenca == null ? '' : ' · ' + (l.diferenca > 0 ? '+' : '−') + m2(Math.abs(l.diferenca)).replace(' m²', '') + ' m²'
-  return `desenho <b>${m2(l.area_desenho)}</b> · cadastro <b>${m2(l.area_cadastro)}</b>${dif}`
+  return `${l.fracao ? 'fração' : 'desenho'} <b>${m2(l.area_desenho)}</b> · cadastro <b>${m2(l.area_cadastro)}</b>${dif}`
 }
 const CONF_COR_CASOU = '#1D9E75'
 
@@ -229,7 +230,7 @@ function pintarJanelaConferencia() {
     const detalhe = [
       l.area_cadastro != null ? _confAreas(l) : '',
       // Terreno de fração ideal cujas frações não fecham: erro do cadastro, para o IPTU.
-      l.fracoes ? `<span class="badge bd-pe">frações</span> ${esc(l.fracoes)}` : '',
+      l.fracoes && !l.soma_fracoes ? `<span class="badge bd-pe">frações</span> ${esc(l.fracoes)}` : '',
       tipo === 'sem_lote' ? [l.area_m2 ? fmtNum(l.area_m2) + ' m²' : '', esc(l.endereco || '')].filter(Boolean).join(' · ') : '',
       l.isencao ? `<span class="badge bd-in">Cadastro: ${esc(l.isencao)}</span>` : '',
       l.alterado ? '<span class="badge bd-pe" title="O lote mudou depois da conferência com a planilha: confirme com ela">alterado</span>' : '',
@@ -563,6 +564,7 @@ function _confProblema(it) {
     case 'sem_inscricao':
       return 'Este lote está sem quadra ou sem número, e por isso a inscrição dele não se monta.'
     case 'area_diferente':
+      if (it.fracoes || it.fracao) return `${it.fracoes || _confAreas(it).replace(/<\/?b>/g, '')}. Confira as frações ideais no cadastro.`
       return `${_confAreas(it).replace(/<\/?b>/g, '')}. A diferença passa da variação aceitável: o desenho do lote precisa ser corrigido.`
   }
   return ''
@@ -595,7 +597,7 @@ function pintarBarraConferencia() {
   // da conferência; o que passou dela se resolve corrigindo o desenho.
   const area = it.tipo === 'area_diferente'
   const resolver = [
-    area && it.lote_id ? `<button class="btn sm primary" onclick="_confCorrigirDesenho(${Number(it.lote_id)})">Corrigir o desenho</button>` : '',
+    area && !it.fracao && !it.fracoes && it.lote_id ? `<button class="btn sm primary" onclick="_confCorrigirDesenho(${Number(it.lote_id)})">Corrigir o desenho</button>` : '',
     it.lote_id ? `<button class="btn sm" onclick="_confAbrirFicha(${Number(it.lote_id)})">Abrir a ficha do lote</button>` : '',
     it.tipo === 'sem_lote' ? `<button class="btn sm" onclick="modoCadastral('desenho')">Desenhar o lote</button>` : '',
     area ? '' : `<button class="btn sm" onclick="_confJustificar(${jsArg(it.tipo)}, ${jsArg(_confChave(it.tipo, it))})">Justificar</button>`,

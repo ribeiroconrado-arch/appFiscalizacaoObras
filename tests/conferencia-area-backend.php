@@ -156,6 +156,50 @@ try {
     confere((new App\Cadastro\AreaOficial())->doCadastro($comLetra) === 444.44, 'quadra "80/A" do desenho acha o imóvel 801 do cadastro');
     Illuminate\Support\Facades\Cache::forget('cadastro:areas-por-inscricao:' . $codigo);
 
+    echo "Inscrição principal com fração própria e soma das unidades\n";
+    $partes = DB::table('lotes')->where('bairro', $bairro)->where('situacao', 'ativo')
+        ->whereNull('terreno_id')->whereNull('condominio')->whereNull('fracao_ideal_m2')
+        ->whereNotExists(fn ($q) => $q->from('lotes as u')->whereColumn('u.terreno_id', 'lotes.id'))
+        ->get($campos)->map(fn ($l) => [$l, InscricaoImobiliaria::normalizar($bairros->inscricaoDe($l))])
+        ->filter(fn ($p) => $p[1] !== null && ctype_digit((string) $p[0]->numero_lote))
+        ->unique(fn ($p) => $p[1])->take(4)->values();
+    confere(count($partes) === 4, 'quatro lotes disponíveis para o cenário de frações');
+    [$principal] = $partes[0];
+    $terreno = DB::table('lotes')->where('id', $principal->id);
+    $terreno->update(['area_gis_m2' => 240, 'area_matricula_m2' => null, 'fracao_ideal_m2' => 60]);
+    foreach ($partes->slice(1) as [$u]) {
+        DB::table('lotes')->where('id', $u->id)->update(['terreno_id' => $principal->id, 'fracao_ideal_m2' => 60]);
+    }
+    $fonte->linhas = $partes->map(fn ($p) => $linha($p[0], $p[1], 60))->all();
+    $svc->comTolerancia(0.18, 'pct');
+    $rodar = fn () => $svc->conferirBairro($bairro, $fonte, 'Teste de frações');
+    confere(!$rodar()['area_diferente'], 'principal e três unidades de 60 m² fecham com 240 m²');
+    $fonte->linhas[0]['area_terreno_m2'] = 60.10;
+    confere(!$rodar()['area_diferente'], 'a tolerância percentual incide sobre a fração da inscrição');
+    $fonte->linhas[0]['area_terreno_m2'] = 59.5;
+    $aviso = $rodar()['area_diferente'][0];
+    confere($aviso['fracao'] && $aviso['area_desenho'] === 60.0 && $aviso['diferenca'] === 0.5,
+        'uma diferença na principal compara a fração com sua inscrição');
+    foreach ([70.25, 70.25, 90.15, 90.15] as $i => $m2) {
+        DB::table('lotes')->where('id', $partes[$i][0]->id)->update(['fracao_ideal_m2' => $m2]);
+        $fonte->linhas[$i]['area_terreno_m2'] = $m2;
+    }
+    $avisos = $rodar()['area_diferente'];
+    confere(count($avisos) === 1 && $avisos[0]['soma_fracoes']['soma'] === 320.8
+        && $avisos[0]['diferenca'] === 80.8 && $avisos[0]['area_cadastro'] === 70.25,
+        'o excesso de frações continua visível uma única vez, mesmo com todas as inscrições certas');
+    $rev = app(ConferenciaComCadastro::class)->revisarBairro($bairro);
+    confere($rev['tolerancia_area'] === ['valor' => 0.18, 'unidade' => 'pct']
+        && $rev['area_diferente'][0]['diferenca'] === 80.8, 'revisão preserva tolerância e saldo');
+    $terreno->update(['area_matricula_m2' => 320.8]);
+    confere(!$svc->revisarBairro($bairro)['area_diferente'], 'revisão usa a matrícula quando informada');
+    $terreno->update(['fracao_ideal_m2' => null, 'area_matricula_m2' => null, 'area_gis_m2' => 250.55]);
+    $fonte->linhas[0]['isencao'] = 'Inativo';
+    $fonte->linhas[0]['area_terreno_m2'] = 250.55;
+    $semPropria = $rodar();
+    confere(!$semPropria['area_diferente'] && !$semPropria['inativos'],
+        'principal inativa sem fração própria continua representando o terreno completo');
+
     echo "\n{$ok} verificações passaram.\n";
 } finally {
     DB::rollBack();

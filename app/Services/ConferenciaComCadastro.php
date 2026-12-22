@@ -22,8 +22,8 @@ use RuntimeException;
  *   cadastro → arquivo   imóvel ativo do cadastro, naquele bairro, sem lote
  *                        desenhado;
  *   sem inscrição        lote sem quadra ou número — a inscrição não se monta;
- *   área diferente       a inscrição casou, mas a área do desenho não é a
- *                        "Área Terreno" do cadastro.
+ *   área diferente       a área ou a fração da inscrição diverge do cadastro,
+ *                        ou as frações não fecham com o terreno.
  *
  * ── A área: exata por padrão, com variação aceitável à escolha ──
  *
@@ -145,8 +145,9 @@ class ConferenciaComCadastro
         $this->arredondamentos = 0;
         $bairros = new BairrosDoDesenho();
         $nomes = $anterior['nomes_do_desenho'] ?? [$bairro];
-        $campos = ['id', 'bairro', 'quadra', 'numero_lote', 'desmembramento', 'inscricao_imobiliaria', 'inscricao_montada', 'importacao_id', 'area_gis_m2', 'terreno_id', 'fracao_ideal_m2'];
+        $campos = ['id', 'bairro', 'quadra', 'numero_lote', 'desmembramento', 'inscricao_imobiliaria', 'inscricao_montada', 'importacao_id', 'area_gis_m2', 'terreno_id', 'fracao_ideal_m2', 'area_matricula_m2'];
         $lotes = DB::table('lotes')->where('situacao', 'ativo')->whereIn('bairro', $nomes)->get($campos);
+        $terrenos = self::somasDasUnidades($lotes);
 
         // Os desmembrados que a última conferência deixou sem inscrição: a
         // montada deles (.000) não é inscrição de verdade.
@@ -178,19 +179,19 @@ class ConferenciaComCadastro
         foreach ($anterior['area_diferente'] ?? [] as $item) {
             $atual = $porId[(int) ($item['lote_id'] ?? 0)] ?? null;
             if (! $atual) { $resolvidas++; continue; }
-            $d = $this->areaDiferente($atual[1], $atual[0], $item['area_cadastro'] ?? null);
+            $d = $this->areaDiferente($atual[1], $atual[0], $item['area_cadastro'] ?? null, $terrenos);
             if ($d === null) { $resolvidas++; } else { $areaDiferente[] = $d; }
         }
 
         // Lote da lista: saiu? continua igual? casou com um "sem lote"?
-        $revisaLote = function (array $item, string $tipo) use (&$porId, &$semLote, &$resolvidas, &$casaramAgora, &$areaDiferente): ?array {
+        $revisaLote = function (array $item, string $tipo) use (&$porId, &$semLote, &$resolvidas, &$casaramAgora, &$areaDiferente, $terrenos): ?array {
             $atual = $porId[(int) ($item['lote_id'] ?? 0)] ?? null;
             if (! $atual) { $resolvidas++; return null; }                  // excluído ou inativado
             [$insc, $l] = $atual;
             $antes = InscricaoImobiliaria::normalizar($item['inscricao'] ?? null);
             if ($insc !== null && isset($semLote[$insc])) {                 // achou o par no cadastro
                 // Casou agora: a área do cadastro veio na pendência "sem lote".
-                if ($d = $this->areaDiferente($l, $insc, $semLote[$insc]['area_m2'] ?? null)) { $areaDiferente[] = $d; }
+                if ($d = $this->areaDiferente($l, $insc, $semLote[$insc]['area_m2'] ?? null, $terrenos)) { $areaDiferente[] = $d; }
                 unset($semLote[$insc]);
                 $resolvidas++;
                 $casaramAgora++;
@@ -206,7 +207,6 @@ class ConferenciaComCadastro
         $inativos = [];
         $semInscricao = [];
         foreach ($anterior['nao_encontrados'] ?? [] as $i) { if ($r = $revisaLote($i, 'nao_encontrados')) { $naoEncontrados[] = $r; } }
-        $terrenos = self::terrenosComUnidades($lotes);
         foreach ($anterior['inativos'] ?? [] as $i) {
             // Terreno de fração ideal com a .000 baixada: é a prática do tributário, não pendência.
             if (isset($terrenos[(int) ($i['lote_id'] ?? 0)])) { $resolvidas++; continue; }
@@ -231,7 +231,7 @@ class ConferenciaComCadastro
         // "Cadastro sem lote" que ganhou lote por outro caminho (desenhado).
         foreach ($semLote as $insc => $item) {
             if (isset($comInscricao[$insc])) {
-                if ($d = $this->areaDiferente($comInscricao[$insc], $insc, $item['area_m2'] ?? null)) { $areaDiferente[] = $d; }
+                if ($d = $this->areaDiferente($comInscricao[$insc], $insc, $item['area_m2'] ?? null, $terrenos)) { $areaDiferente[] = $d; }
                 unset($semLote[$insc]); $resolvidas++; $casaramAgora++;
             }
         }
@@ -370,13 +370,17 @@ class ConferenciaComCadastro
                 }
                 $chave = $tipo === 'sem_inscricao' ? 'lote:' . $id : (string) ($l['inscricao'] ?? '');
                 $motivo = $just[$tipo . '|' . $chave] ?? null;
+                $detalhe = null;
+                if ($tipo === 'area_diferente' && isset($l['area_cadastro'])) {
+                    $rotulo = ! empty($l['fracao']) ? 'Fração' : 'Desenho';
+                    $detalhe = $l['fracoes'] ?? $rotulo . ' ' . $fmt($l['area_desenho'] ?? 0)
+                        . ' m² · cadastro ' . $fmt($l['area_cadastro']) . ' m²';
+                }
                 $alertas[$id] = [
                     'tipo'         => $tipo,
                     'justificado'  => $motivo !== null,
                     'motivo'       => $motivo,
-                    'detalhe'      => $tipo === 'area_diferente' && isset($l['area_cadastro'])
-                        ? 'Desenho ' . $fmt($l['area_desenho'] ?? 0) . ' m² · cadastro ' . $fmt($l['area_cadastro']) . ' m²'
-                        : null,
+                    'detalhe'      => $detalhe,
                     'conferido_em' => $em,
                 ];
             }
@@ -421,7 +425,7 @@ class ConferenciaComCadastro
                 . 'cadastro, e sem o código dele não há como montar a inscrição dos lotes. ' . $comoLigar);
         }
 
-        $campos = ['id', 'bairro', 'quadra', 'numero_lote', 'desmembramento', 'inscricao_imobiliaria', 'inscricao_montada', 'importacao_id', 'area_gis_m2', 'terreno_id', 'fracao_ideal_m2', 'origem'];
+        $campos = ['id', 'bairro', 'quadra', 'numero_lote', 'desmembramento', 'inscricao_imobiliaria', 'inscricao_montada', 'importacao_id', 'area_gis_m2', 'terreno_id', 'fracao_ideal_m2', 'area_matricula_m2', 'origem'];
 
         // Todos os nomes de desenho amarrados ao MESMO código: o cadastro não
         // sabe que o desenho partiu o bairro em dois nomes.
@@ -443,7 +447,7 @@ class ConferenciaComCadastro
             ? $this->numerarDesmembrados($lotesDoBairro, $imoveis, $bairros, $importacaoId)
             : [[], []];
 
-        $terrenos = self::terrenosComUnidades($lotesDoBairro);
+        $terrenos = self::somasDasUnidades($lotesDoBairro);
         $doBairro = [];              // inscrição => true, bairro inteiro
         $doArquivo = [];             // inscrição => lote, o que está sendo conferido
         $semInscricao = [];
@@ -530,7 +534,7 @@ class ConferenciaComCadastro
                     // A inscrição bate: agora a METRAGEM, que tem de ser a mesma.
                     if ($c['area_terreno_m2'] === null) {
                         $semAreaNoCadastro++;
-                    } elseif ($d = $this->areaDiferente($doArquivo[$insc], $insc, $c['area_terreno_m2'])) {
+                    } elseif ($d = $this->areaDiferente($doArquivo[$insc], $insc, $c['area_terreno_m2'], $terrenos)) {
                         $areaDiferente[] = $d;
                     }
                 }
@@ -696,26 +700,58 @@ class ConferenciaComCadastro
      *
      * @return array<string,mixed>|null
      */
-    private function areaDiferente(object $l, ?string $inscricao, mixed $areaCadastro): ?array
+    private function areaDiferente(object $l, ?string $inscricao, mixed $areaCadastro, array $terrenos): ?array
     {
         if ($areaCadastro === null || $areaCadastro === '' || ! is_numeric($areaCadastro)) {
             return null;
         }
         $cadastro = round((float) $areaCadastro, 2);
-        // A UNIDADE de fração ideal: o cadastro grava a fração do terreno na
-        // "área do terreno" da inscrição — é ela que se compara, e não a área
-        // exclusiva desenhada (que nem existe no apartamento).
-        $desenho = ! empty($l->terreno_id)
-            ? ($l->fracao_ideal_m2 !== null ? round((float) $l->fracao_ideal_m2, 2) : null)
-            : ($l->area_gis_m2 !== null ? round((float) $l->area_gis_m2, 2) : null);
-        if ($desenho === $cadastro) {
+        // A principal também pode ser uma unidade. A soma de todas as frações
+        // tem uma conferência própria, independente da tolerância da inscrição.
+        $unidades = $terrenos[(int) $l->id] ?? null;
+        $fracao = ! empty($l->terreno_id) || ($unidades !== null && $l->fracao_ideal_m2 !== null);
+        $valor = $fracao ? $l->fracao_ideal_m2 : $l->area_gis_m2;
+        $desenho = $valor !== null ? round((float) $valor, 2) : null;
+        $saldo = null;
+        if ($unidades !== null) {
+            $terreno = $l->area_matricula_m2 > 0 ? $l->area_matricula_m2 : $l->area_gis_m2;
+            $saldo = FracaoIdealDeLote::conferirSoma($unidades + (float) $l->fracao_ideal_m2, (float) $terreno);
+        }
+        $diverge = $this->divergeDaInscricao($l, $desenho, $cadastro, $fracao);
+        if (! $diverge && ! $saldo) {
             return null;
+        }
+
+        // Guardar a área original da inscrição para a revisão sem planilha.
+        $item = $this->lote($l, $inscricao) + [
+            'area_desenho'  => $desenho,
+            'area_cadastro' => $cadastro,
+            'diferenca'     => $desenho !== null ? round($desenho - $cadastro, 2) : null,
+        ];
+        if ($fracao) {
+            $item['fracao'] = true;
+        }
+        if ($saldo) {
+            $item['fracoes'] = FracaoIdealDeLote::textoDaDiferenca($saldo);
+            if (! $diverge) {
+                $item['soma_fracoes'] = $saldo;
+                $item['diferenca'] = $saldo['diferenca'];
+            }
+        }
+
+        return $item;
+    }
+
+    private function divergeDaInscricao(object $l, ?float $desenho, float $cadastro, bool $fracao): bool
+    {
+        if ($desenho === $cadastro) {
+            return false;
         }
         // Dentro da variação aceitável (em m², ou em % da área do cadastro)?
         $t = $this->tolerancia ?? ['valor' => 0.0, 'unidade' => 'm2'];
         $aceita = $t['unidade'] === 'pct' ? $cadastro * $t['valor'] / 100 : $t['valor'];
         if ($desenho !== null && abs($desenho - $cadastro) <= round($aceita, 2) + 0.000001) {
-            return null;
+            return false;
         }
         // ARREDONDAMENTO (26/10/2026): até 0,02 m² num lote de medidas
         // quebradas não é erro de desenho — os lados já vêm com centímetros
@@ -723,19 +759,15 @@ class ConferenciaComCadastro
         // divergência, e vale a área do cadastro, que já é a do resto do
         // sistema (AreaOficial). Lote de medidas inteiras (12 × 20) não tem o
         // que arredondar: 240,02 ali é desenho torto, e continua apontado.
-        if ($desenho !== null && empty($l->terreno_id)
+        if ($desenho !== null && ! $fracao
                 && abs($desenho - $cadastro) <= self::ARREDONDAMENTO_M2 + 0.000001
                 && $this->medidasQuebradas((int) $l->id)) {
             $this->arredondamentos++;
 
-            return null;
+            return false;
         }
 
-        return $this->lote($l, $inscricao) + [
-            'area_desenho'  => $desenho,
-            'area_cadastro' => $cadastro,
-            'diferenca'     => $desenho !== null ? round($desenho - $cadastro, 2) : null,
-        ];
+        return true;
     }
 
     /** Lote com algum lado sem metro inteiro (ver temMedidaQuebrada), pela geometria gravada. */
@@ -855,15 +887,18 @@ class ConferenciaComCadastro
         return $itens;
     }
 
-    /** Ids dos terrenos de fração ideal: os que têm unidade ativa ligada (terreno_id). */
-    private static function terrenosComUnidades(iterable $lotes): array
+    /** Soma das unidades ativas por terreno, ainda sem a fração da própria principal. */
+    private static function somasDasUnidades(iterable $lotes): array
     {
-        $ids = [];
+        $somas = [];
         foreach ($lotes as $l) {
-            if (! empty($l->terreno_id)) { $ids[(int) $l->terreno_id] = true; }
+            if (! empty($l->terreno_id)) {
+                $id = (int) $l->terreno_id;
+                $somas[$id] = ($somas[$id] ?? 0.0) + (float) $l->fracao_ideal_m2;
+            }
         }
 
-        return $ids;
+        return $somas;
     }
 
     private function lote(object $l, ?string $inscricao): array
