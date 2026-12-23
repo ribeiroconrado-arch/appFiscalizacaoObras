@@ -48,6 +48,28 @@ try {
     confere($fr->impedimento(null, $terreno, $unidades, 'casas', true, antigo: true, aceitaDiferenca: true) === null,
         'com o aceite, em processo antigo direto, passa');
 
+    // Uma unidade só além da .000 (22/12/2026): vale quando a original virou fração, em processo antigo.
+    $uma = [['variacao' => 901, 'fracao_ideal_m2' => round($area * 0.15, 2), 'geometry' => null]];
+    $propria = round($area - $uma[0]['fracao_ideal_m2'], 2);
+    confere($fr->impedimento(null, $terreno, $uma, 'casas', true, fracaoDoTerreno: $propria, antigo: true) === null,
+        'processo antigo: a .000 como fração e mais uma unidade passam');
+    confere(str_contains((string) $fr->impedimento(null, $terreno, $uma, 'casas', true, antigo: true), 'duas unidades'),
+        'sem a .000 como fração, uma unidade só é recusada');
+    confere(str_contains((string) $fr->impedimento(null, $terreno, $uma, 'casas', true, fracaoDoTerreno: $propria), 'duas unidades'),
+        'fora do processo antigo, uma unidade só é recusada');
+    confere(str_contains((string) $fr->impedimento(null, $terreno, [], 'casas', true, fracaoDoTerreno: $area, antigo: true), 'além da inscrição original'),
+        'só a .000, sem nenhuma unidade, é recusada');
+    confere(str_contains((string) $fr->impedimento(null, $terreno, $uma, 'casas', true, fracaoDoTerreno: round($propria * 0.5, 2), antigo: true), 'faltam'),
+        'com uma unidade, as frações ainda têm de fechar com o terreno');
+    DB::beginTransaction();
+    $so = $fr->aplicar(null, $terreno, $uma, 'casas', 'teste', fracaoDoTerreno: $propria, antigo: true);
+    $gravada = DB::table('lotes')->where('id', $terreno->id)->first(['situacao', 'fracao_ideal_m2']);
+    confere(count($so) === 1 && $gravada->situacao === 'ativo' && abs($gravada->fracao_ideal_m2 - $propria) < 0.01,
+        'a unidade é criada, e o terreno segue ativo com a fração da .000');
+    confere(FracaoIdealDeLote::diferencaDasFracoes($terreno->id) === null, 'as duas frações fecham com o terreno');
+    DB::rollBack();
+    $terreno->refresh();
+
     $criadas = $fr->aplicar(null, $terreno, $unidades, 'casas', 'teste', antigo: true, aceitaDiferenca: true);
     confere(count($criadas) === 2, 'as duas unidades foram criadas');
     $d = FracaoIdealDeLote::diferencaDasFracoes($terreno->id);

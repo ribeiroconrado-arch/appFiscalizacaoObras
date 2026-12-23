@@ -243,8 +243,14 @@ class FracaoIdealDeLote
         if (! $id['prefixo']) {
             return 'O terreno precisa de uma inscrição válida antes de instituir as frações.';
         }
-        if (count($unidades) < 2) {
-            return 'Fração ideal pede ao menos duas unidades.';
+        // No processo antigo a própria inscrição original (.000) virava uma das
+        // frações: ela e mais uma unidade já são duas (22/12/2026). Hoje o
+        // tributário baixa a .000, e valem ao menos duas unidades além dela.
+        $minimo = $antigo && $fracaoDoTerreno !== null ? 1 : 2;
+        if (count($unidades) < $minimo) {
+            return $minimo === 1
+                ? 'Fração ideal pede ao menos uma unidade além da inscrição original (.000).'
+                : 'Fração ideal pede ao menos duas unidades.';
         }
 
         $usados = $id['usados'];
