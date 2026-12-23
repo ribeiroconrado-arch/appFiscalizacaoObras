@@ -10,8 +10,10 @@ use RuntimeException;
 
 /**
  * Os casos do levantamento cadastral de 2022 guardados com a IMPORTAÇÃO do
- * bairro (`importacoes_lotes.levantamento`), para a aba "Levantamento" da
- * ficha dela. Quem os produz é gis:desmembramentos-levantamento.
+ * bairro (`importacoes_lotes.levantamento`), como prova para a
+ * curadoria. Quem os produz é gis:desmembramentos-levantamento. A aba que os
+ * mostrava na ficha saiu em 22/12/2026: a conferência com o cadastro, que é
+ * recalculada, faz esse papel, e a lista parada parecia pendência.
  *
  * O levantamento corrige a CARGA INICIAL: o que ele aplica entra sem trilha
  * de auditoria (RegistraAuditoria::semTrilha) — nada no Histórico do cadastro

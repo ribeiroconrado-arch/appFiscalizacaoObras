@@ -890,14 +890,7 @@ function renderFichaImportacao(i) {
   // O filtro dos cartões é da importação aberta: outra importação começa sem ele.
   if (impState.filtroConfId !== i.id) {
     impState.filtroConf = null; impState.filtroConfId = i.id
-    impState.abaFicha = 'cadastro'; impState.levFiltro = null
   }
-  const temLev = !!i.levantamento?.itens?.length
-  if (!temLev) impState.abaFicha = 'cadastro'
-  const abaLev = temLev && impState.abaFicha === 'levantamento'
-  const lev = abaLev ? _htmlLevantamento(i) : null
-  const abaBtn = (id, rotulo) => `<button type="button" class="${impState.abaFicha === id ? 'at' : ''}" onclick="trocarAbaDaFicha('${id}')">${rotulo}</button>`
-  const abas = temLev ? `<div class="sub-abas imp-abas">${abaBtn('cadastro', 'Cadastro')}${abaBtn('levantamento', `Levantamento · ${i.levantamento.itens.length}`)}</div>` : ''
   const emRevisao = i.status === 'revisao'
   const rascunho = i.status === 'rascunho'
   const andamento = _impEmAndamento(i)
@@ -962,148 +955,25 @@ function renderFichaImportacao(i) {
         </div>
         ${_htmlEtapaNaFicha(i)}
         ${i.vinculo ? _htmlVinculoBairro(i.bairro, i.vinculo, andamento ? 'ficha' : 'fixo') : ''}
-        ${abas}
-        ${lev ? lev.topo : controles}
+        ${controles}
       </div>
       <div class="jt-rolagem">
-        ${lev ? lev.corpo : `
         ${publicada}${excluida}
         ${vinc.length ? `<div class="cad-nota cad-aviso"><b>Lotes com vínculo</b> — a importação não pode ser excluída:
             ${vinc.map(([k, n]) => `${rotVinc[k] || k}: ${n}`).join(' · ')}</div>` : ''}
         ${_htmlPendenciasDoDesenho(i)}
         <div id="imp-resultado">${conf ? conf.corpo : naoConferida}</div>
-        ${_htmlPreCuradoria(i.pre_curadoria, i.id)}`}
+        ${_htmlPreCuradoria(i.pre_curadoria, i.id)}
         <div class="jt-nada" hidden>Nenhuma linha com o que foi pesquisado.</div>
       </div>
       <div class="jt-rodape jt-rodape-col">
-        ${conf && !lev ? conf.rodape : ''}
+        ${conf ? conf.rodape : ''}
         <div id="imp-acao"></div>
         <div class="btn-row imp-acoes">${acoes}</div>
       </div>
     </div>`, rascunho ? `Rascunho de importação · ${i.bairro}` : `Importação nº ${i.id}`)
-  jtAplicar(lev ? 'lev-busca' : 'ficha-busca')
-  if (!lev) _impAplicarFiltroConf()
-}
-
-function trocarAbaDaFicha(aba) {
-  impState.abaFicha = aba
-  if (impState.atual) renderFichaImportacao(impState.atual)
-}
-
-// O LEVANTAMENTO DE 2022 (gis:desmembramentos-levantamento): corrige a carga
-// inicial, SEM histórico. O lote de antes fica inativo, ligado ao novo pela
-// sucessão; "Desfazer" o devolve e tira o que o levantamento criou.
-const LEV_TIPOS = {
-  desm:     { rotulo: 'Desmembrados',  cor: '#1D9E75' },
-  unif:     { rotulo: 'Unificados',    cor: '#378ADD' },
-  nao:      { rotulo: 'Não aplicados', cor: '#EF9F27' },
-  desfeito: { rotulo: 'Desfeitos',     cor: '#6B7280' },
-}
-const _levTipo = it => it.situacao === 'desfeito' ? 'desfeito' : it.situacao !== 'aplicado' ? 'nao' : it.tipo === 'desmembrado' ? 'desm' : 'unif'
-
-/** A aba Levantamento da ficha: cartões e busca em cima, a tabela no meio. @returns {{topo:string, corpo:string}} */
-function _htmlLevantamento(i) {
-  const itens = i.levantamento.itens
-  const conta = t => itens.filter(x => _levTipo(x) === t).length
-  const cartao = t => {
-    const n = conta(t), ativo = impState.levFiltro === t
-    return `<button type="button" class="imp-kpi conf-kpi${n ? '' : ' zero'}${ativo ? ' ativo' : ''}" style="--kpi-cor:${LEV_TIPOS[t].cor}" aria-pressed="${ativo}" ${n || ativo ? '' : 'disabled'}
-      title="${ativo ? 'Mostrar todos' : 'Mostrar só estes'}" onclick="_levFiltrar('${t}')"><small><i></i>${LEV_TIPOS[t].rotulo}</small><b>${Number(n).toLocaleString('pt-BR')}</b></button>`
-  }
-  const linha = it => {
-    const t = _levTipo(it)
-    const lotes = (it.lotes || []).join(' + ')
-    const novos = (it.novos || []).map(n => `<b>${esc(n.lote)}</b> <span class="mono">${esc(n.inscricao || '')}</span>`).join(' · ')
-    const oQue = t === 'nao' ? esc(it.motivo || '—')
-      : (it.tipo === 'desmembrado' ? `Dividido em ${(it.novos || []).length}: ` : 'Unificados em ') + novos
-        + (t === 'desfeito' ? ` <span class="imp-sub">(desfeito${it.desfeito_em ? ' em ' + esc(it.desfeito_em) : ''})</span>` : '')
-    const detalhe = [
-      it.cadastro ? `<span class="imp-sub">Cadastro: ${esc(it.cadastro)}</span>` : '',
-      it.aviso ? `<span class="badge bd-pe" title="${esc(it.aviso)}">área diferente</span>` : '',
-    ].filter(Boolean).join(' ')
-    const alvo = t === 'desm' || t === 'unif' ? it.novos?.[0]?.lote_id : it.lote_ids?.[0]
-    const rot = `Q ${it.quadra ?? '—'} · L ${lotes || '—'}`
-    return `<tr>
-      <td><span class="conf-cor" style="background:${LEV_TIPOS[t].cor}"></span> ${it.tipo === 'desmembrado' ? 'Desmembrado' : 'Unificado'}</td>
-      <td>${esc(rot)}<div class="imp-sub mono">${(it.inscricoes || []).map(esc).join('<br>')}</div></td>
-      <td class="jt-quebra">${oQue}${detalhe ? `<div>${detalhe}</div>` : ''}</td>
-      <td class="jt-acoes">${alvo ? `<button type="button" class="btn sm" onclick="abrirCorrecao('levantamento', ${jsArg(it.chave)})">Ver no mapa</button>` : ''}
-        ${t === 'desm' || t === 'unif' ? `<button type="button" class="btn sm" onclick="desfazerLevantamento(${Number(i.id)}, ${jsArg(it.chave)}, ${jsArg(rot)})">Desfazer</button>` : ''}
-        ${t === 'nao' ? `<button type="button" class="btn sm" onclick="descartarLevantamento(${Number(i.id)}, ${jsArg(it.chave)}, ${jsArg(rot)})">Descartar</button>` : ''}</td></tr>`
-  }
-  const ordem = Object.keys(LEV_TIPOS)
-  const visiveis = itens.filter(x => !impState.levFiltro || _levTipo(x) === impState.levFiltro)
-    .sort((a, b) => _corrPorQuadraELote({ quadra: a.quadra, lote: a.lotes?.[0] }, { quadra: b.quadra, lote: b.lotes?.[0] }))
-
-  return {
-    topo: `
-      <p class="imp-expl">Lotes que o levantamento de 2022 mostra desmembrados em partes iguais ou unificados, aplicados só quando o
-        cadastro da prefeitura confirma. O desenho é o do lote importado; o lote de antes fica inativo, com a inscrição e o BCI dele.
-        É correção da carga inicial: não entra no Histórico. ${i.levantamento.em ? `<span class="imp-sub">Gravado em ${esc(i.levantamento.em)}.</span>` : ''}</p>
-      <div class="imp-kpis conf-kpis">${ordem.map(cartao).join('')}</div>
-      <div class="jt-linha">${jtBusca('lev-busca', 'Pesquisar por quadra, lote, inscrição ou motivo')}</div>`,
-    corpo: `
-      ${impState.levFiltro ? `<div class="conf-filtro-aviso">Mostrando só <b>${esc(LEV_TIPOS[impState.levFiltro].rotulo)}</b>. <a href="#" onclick="event.preventDefault(); _levFiltrar(null)">Mostrar todos</a></div>` : ''}
-      <section class="jt-grupo">
-        <div class="jt-grupo-tit"><span class="badge bd-in">${visiveis.length}</span> <b>Casos do levantamento</b></div>
-        <table class="imp-tabela jt-tabela">
-          <thead><tr><th>Caso</th><th>Quadra · Lote</th><th>O que foi feito</th><th></th></tr></thead>
-          <tbody>${visiveis.map(linha).join('')}</tbody></table>
-      </section>`,
-  }
-}
-
-/** Cartão da aba Levantamento: liga o filtro daquele tipo, ou desliga. */
-function _levFiltrar(t) {
-  impState.levFiltro = t && impState.levFiltro !== t ? t : null
-  if (impState.atual) renderFichaImportacao(impState.atual)
-}
-
-/** Desfaz um caso do levantamento: o lote de antes volta, sem histórico, como entrou. */
-function desfazerLevantamento(impId, chave, rotulo) {
-  confirmarAcao({
-    titulo: 'Desfazer o caso do levantamento',
-    mensagem: `${rotulo} volta a ser como veio na importação: o lote de antes fica ativo de novo e o que o levantamento criou sai. Nada vai para o Histórico.`,
-    textoBtn: 'Desfazer',
-    onConfirm: () => _levAcao(impId, chave, 'desfazer', true),
-  })
-}
-
-/** Descarta um caso não aplicado: sai da lista, e nenhum lote muda. */
-function descartarLevantamento(impId, chave, rotulo) {
-  confirmarAcao({
-    titulo: 'Descartar o caso do levantamento',
-    mensagem: `${rotulo} sai da lista do levantamento. Nenhum lote é alterado: os lotes continuam como estão no sistema.`,
-    textoBtn: 'Descartar',
-    onConfirm: () => _levAcao(impId, chave, 'descartar', false),
-  })
-}
-
-/** Manda desfazer ou descartar e refaz a lista onde ela estiver: no painel lateral ou na ficha. */
-async function _levAcao(impId, chave, acao, mexeuNoMapa) {
-  try {
-    const d = await _impPedir(`/api/importacoes/${Number(impId)}/levantamento/${acao}`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chave }) })
-    toast(d.message, 'ok')
-    if (mexeuNoMapa && typeof recarregarLotesDoMapa === 'function') recarregarLotesDoMapa()
-    // Do painel lateral: a lista se refaz ali, e o mapa continua onde estava.
-    if (typeof correcaoState !== 'undefined' && correcaoState.aberto && correcaoState.origem === 'levantamento') {
-      const pos = Math.max(0, _corrVisiveis().findIndex(it => it.chave === correcaoState.atual))
-      const i = await _impPedir('/api/importacoes/' + Number(impId))
-      impState.atual = correcaoState.imp = i
-      correcaoState.itens = _corrMontar()
-      correcaoState.posicoes.clear()
-      // O caso descartado saiu: vai para o que ficou no lugar dele.
-      const vis = _corrVisiveis()
-      const it = _corrItem() || vis[Math.min(pos, vis.length - 1)]
-      correcaoState.atual = it?.chave ?? null
-      _corrPintar()
-      _corrRepintar()
-      if (it) _corrIr(it)
-      return
-    }
-    abrirImportacao(impId)
-  } catch (e) { toast(e.message, 'err') }
+  jtAplicar('ficha-busca')
+  _impAplicarFiltroConf()
 }
 
 /**
