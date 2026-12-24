@@ -53,15 +53,16 @@ final class ZoneamentoDosLotes
      * quadra num desenho só. A unidade de fração ideal não entra: o terreno dela
      * já é o lote desenhado.
      *
-     * @return array{type:string,zonas:array<string,?string>,ressalvas:list<string>,features:list<array<string,mixed>>}
+     * Devolve o JSON pronto: são quase 50 mil lotes, e o desenho deles como
+     * array do PHP passava de 180 MB num servidor de 1 GB.
      */
-    public function daCidade(bool $comRevisao): array
+    public function daCidade(bool $comRevisao): string
     {
         $this->base = [
             'regras'     => $this->consultaDasRegras()->get()->groupBy(fn ($r) => $r->codigo_bairro . '|' . $r->quadra)->all(),
             'manuais'    => DB::table('lote_zoneamentos')->orderBy('zona')->get()->groupBy('lote_id')->map->all()->all(),
-            'com_origem' => array_fill_keys(DB::table('lote_ato_lotes')->where('papel', 'posterior')->pluck('lote_id')->all(), true),
-        ];
+            'quadras'    => [],
+        ] + $this->origensDaCidade();
         try {
             $grupos = $zonas = $ressalvas = [];
             $lotes = DB::table('lotes')->where('situacao', 'ativo')->whereNull('terreno_id')->whereNotNull('geom')
@@ -81,9 +82,11 @@ final class ZoneamentoDosLotes
                 $geo = json_decode($l->geojson, true);
                 $partes = $geo['type'] === 'Polygon' ? [$geo['coordinates']] : $geo['coordinates'];
                 $k = implode('|', [$l->bairro, $l->quadra, ...$siglas]);
-                $grupos[$k] ??= ['zonas' => $siglas, 'n' => 0, 'partes' => [], 'centros' => []];
+                $grupos[$k] ??= ['zonas' => $siglas, 'n' => 0, 'partes' => '', 'centros' => []];
                 $grupos[$k]['n']++;
-                array_push($grupos[$k]['partes'], ...$partes);
+                foreach ($partes as $parte) {
+                    $grupos[$k]['partes'] .= ($grupos[$k]['partes'] === '' ? '' : ',') . json_encode($parte);
+                }
                 $anel = $partes[0][0];
                 $grupos[$k]['centros'][] = [array_sum(array_column($anel, 1)) / count($anel), array_sum(array_column($anel, 0)) / count($anel)];
             }
@@ -91,16 +94,38 @@ final class ZoneamentoDosLotes
             $this->base = null;
         }
 
-        return [
-            'type'      => 'FeatureCollection',
-            'zonas'     => $zonas,
-            'ressalvas' => array_keys($ressalvas),
-            'features'  => array_map(fn ($g) => [
-                'type'       => 'Feature',
-                'geometry'   => ['type' => 'MultiPolygon', 'coordinates' => $g['partes']],
-                'properties' => ['zonas' => $g['zonas'], 'n' => $g['n'], 'rotulo' => self::rotulo($g['centros'])],
-            ], array_values($grupos)),
-        ];
+        $json = '';
+        foreach ($grupos as $g) {
+            $json .= ($json === '' ? '' : ',') . '{"type":"Feature","geometry":{"type":"MultiPolygon","coordinates":[' . $g['partes']
+                . ']},"properties":' . json_encode(['zonas' => $g['zonas'], 'n' => $g['n'], 'rotulo' => self::rotulo($g['centros'])]) . '}';
+        }
+
+        return '{"type":"FeatureCollection","zonas":' . json_encode($zonas) . ',"ressalvas":' . json_encode(array_keys($ressalvas))
+            . ',"features":[' . $json . ']}';
+    }
+
+    /**
+     * De onde veio cada lote, de uma vez só: perguntar lote a lote dava milhares de consultas.
+     *
+     * @return array{com_origem:array<int,list<int>>,anteriores:array<int,object>}
+     */
+    private function origensDaCidade(): array
+    {
+        $comOrigem = array_fill_keys(DB::table('lote_ato_lotes')->where('papel', 'posterior')->pluck('lote_id')->all(), []);
+        $pares = DB::table('lote_ato_lotes as eu')->join('lote_ato_lotes as outro', 'outro.ato_id', '=', 'eu.ato_id')
+            ->where('eu.papel', 'posterior')->whereIn('outro.papel', ['anterior', 'terreno'])->select('eu.lote_id as novo', 'outro.lote_id as velho')->get();
+        foreach ($pares as $p) {
+            $comOrigem[$p->novo][] = $p->velho;
+        }
+        $anteriores = [];
+        foreach ($pares->pluck('velho')->unique()->chunk(1000) as $ids) {
+            foreach (DB::table('lotes')->whereIn('id', $ids->all())->select('id', 'bairro', 'quadra', 'numero_lote', 'desmembramento',
+                'terreno_id', 'inscricao_imobiliaria', 'inscricao_montada')->get() as $l) {
+                $anteriores[$l->id] = $l;
+            }
+        }
+
+        return ['com_origem' => $comOrigem, 'anteriores' => $anteriores];
     }
 
     /** O centro de lote mais perto do meio do grupo: o meio puro cairia em lote de outra zona. */
@@ -206,7 +231,7 @@ final class ZoneamentoDosLotes
         if ($this->base && ! isset($this->base['com_origem'][$lote->id]) && ! $lote->terreno_id) {
             return [];
         }
-        $ids = DB::table('lote_ato_lotes as eu')
+        $ids = $this->base ? ($this->base['com_origem'][$lote->id] ?? []) : DB::table('lote_ato_lotes as eu')
             ->join('lote_ato_lotes as outro', 'outro.ato_id', '=', 'eu.ato_id')
             ->where('eu.lote_id', $lote->id)->where('eu.papel', 'posterior')
             ->whereIn('outro.papel', ['anterior', 'terreno'])->pluck('outro.lote_id')->all();
@@ -223,9 +248,13 @@ final class ZoneamentoDosLotes
         return $this->lotes(DB::table('lote_ato_lotes')->where('ato_id', $ato)->where('papel', 'anterior')->pluck('lote_id')->all());
     }
 
-    /** @return list<Lote> */
+    /** @return list<object> */
     private function lotes(array $ids): array
     {
+        if ($this->base && ! array_diff_key(array_flip($ids), $this->base['anteriores'])) {
+            return array_map(fn ($id) => $this->base['anteriores'][$id], array_values(array_unique($ids)));   // no mapa a ordem não aparece
+        }
+
         return Lote::whereIn('id', $ids)->orderByRaw(NumeroDoLote::ORDEM)->get()->all();
     }
 
@@ -244,8 +273,36 @@ final class ZoneamentoDosLotes
         if ($bairro === null || (string) $lote->quadra === '' || (string) $lote->numero_lote === '') {
             return [];
         }
-        $regras = $this->regrasDaQuadra((int) $bairro, self::chave($lote->quadra));
-        if ($regras->isEmpty()) {
+        $quadra = self::chave($lote->quadra);
+        if (! $this->base) {
+            return $this->doLoteNaQuadra(self::porLei($this->regrasDaQuadra((int) $bairro, $quadra)), $lote);
+        }
+        // No mapa a quadra repete em cada lote dela: as regras são lidas e separadas uma vez.
+        $regras = $this->base['quadras'][(int) $bairro . '|' . $quadra] ??= self::porLei($this->regrasDaQuadra((int) $bairro, $quadra));
+
+        return $this->doLoteNaQuadra($regras, $lote);
+    }
+
+    /**
+     * As regras separadas por lei, da mais nova para a mais velha, e dentro dela
+     * por número de lote, 'quadra' (inteira) ou 'bairro' (inteiro).
+     *
+     * @return array<int,array<string,list<object>>>
+     */
+    private static function porLei(\Illuminate\Support\Collection $regras): array
+    {
+        $leis = [];
+        foreach ($regras as $r) {
+            $leis[$r->lei_id][$r->lote ?? ($r->quadra === '*' ? 'bairro' : 'quadra')][] = $r;
+        }
+
+        return $leis;
+    }
+
+    /** @param array<int,array<string,list<object>>> $regras  @return list<array<string,mixed>> */
+    private function doLoteNaQuadra(array $regras, object $lote): array
+    {
+        if (! $regras) {
             return [];
         }
 
@@ -301,10 +358,17 @@ final class ZoneamentoDosLotes
      *
      * @return list<string>|null
      */
-    private static function separarUnificado(\Illuminate\Support\Collection $regras, string $numero): ?array
+    private static function separarUnificado(array $regras, string $numero): ?array
     {
-        $citados = $regras->pluck('lote')->filter()->all();
-        if (! $citados || ! preg_match('/^(\d{1,2})(\d{2})[A-Z]*$/', $numero, $m) || max(array_map('intval', $citados)) > 99) {
+        if (! preg_match('/^(\d{1,2})(\d{2})[A-Z]*$/', $numero, $m)) {
+            return null;
+        }
+        $citados = [];
+        foreach ($regras as $daLei) {
+            unset($daLei['quadra'], $daLei['bairro']);
+            array_push($citados, ...array_map(strval(...), array_keys($daLei)));
+        }
+        if (! $citados || max(array_map('intval', $citados)) > 99) {
             return null;
         }
         $dois = [(string) (int) $m[1], (string) (int) $m[2]];
@@ -313,20 +377,14 @@ final class ZoneamentoDosLotes
     }
 
     /** O número como está na lei; sem ele, o número sem a letra ("9B" é parte do 9). */
-    private function doNumero(\Illuminate\Support\Collection $regras, string $numero): array
+    private function doNumero(array $regras, string $numero): array
     {
         $base = preg_match('/^(\d+)[A-Z]+$/', $numero, $m) ? $m[1] : null;
-        foreach ($regras->groupBy('lei_id') as $daLei) {       // da mais nova para a mais velha
-            foreach (array_filter([$numero, $base], fn ($n) => $n !== null) as $n) {
-                $achadas = $daLei->filter(fn ($r) => $r->lote === $n);
-                if ($achadas->isNotEmpty()) {
-                    return $achadas->all();
-                }
-            }
+        foreach ($regras as $daLei) {       // da mais nova para a mais velha
             // A regra da quadra vem antes da do bairro inteiro.
-            foreach ([$daLei->where('quadra', '!=', '*'), $daLei->where('quadra', '*')] as $parte) {
-                if (($inteira = $parte->whereNull('lote'))->isNotEmpty()) {
-                    return $inteira->all();
+            foreach ([$numero, $base ?? $numero, 'quadra', 'bairro'] as $n) {
+                if (isset($daLei[$n])) {
+                    return $daLei[$n];
                 }
             }
         }

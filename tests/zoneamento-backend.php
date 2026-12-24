@@ -86,7 +86,7 @@ try {
 
     echo "Camada do mapa\n";
     // A camada lê tudo de uma vez; tem de dizer o mesmo que a ficha, lote a lote.
-    $cidade = $svc->daCidade(true);
+    $cidade = json_decode($svc->daCidade(true), true);
     $porLote = [];
     foreach (Lote::ativos()->whereNull('terreno_id')->whereNotNull('geom')->get() as $l) {
         $s = $svc->siglas($l); sort($s, SORT_NATURAL); $porLote[implode('+', $s)] = ($porLote[implode('+', $s)] ?? 0) + 1;
@@ -98,8 +98,8 @@ try {
     confere(isset($daCamada['ZC2+ZCA']), 'o unificado sai com as duas zonas');
     DB::table('lotes')->where('id', $c->id)->update(['em_revisao' => true]);
     $n = fn (array $x) => array_sum(array_map(fn ($f) => $f['properties']['n'], $x['features']));
-    confere($n($svc->daCidade(false)) === Lote::ativos()->whereNull('terreno_id')->whereNotNull('geom')->where('em_revisao', false)->count()
-        && $n($svc->daCidade(true)) > $n($svc->daCidade(false)), 'lote em revisão só para o curador');
+    confere($n(json_decode($svc->daCidade(false), true)) === Lote::ativos()->whereNull('terreno_id')->whereNotNull('geom')->where('em_revisao', false)->count()
+        && $n(json_decode($svc->daCidade(true), true)) > $n(json_decode($svc->daCidade(false), true)), 'lote em revisão só para o curador');
 
     echo "Gravar\n";
     $ctl = app(ZoneamentoController::class);

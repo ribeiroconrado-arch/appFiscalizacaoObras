@@ -36,6 +36,7 @@ async function carregarZoneamentoDoMapa() {
   const mapa = mapaState?.obj
   if (!mapa || !camadaLigada('zoneamento')) return
   const vez = ++znState.pedido
+  if (!znState.dados) toast('Carregando as zonas da cidade…', 'aviso')   // são uns 8 s no servidor
   const d = await fetch('/api/mapa/zoneamento', { headers: { Accept: 'application/json' } })
     .then(r => (r.ok ? r.json() : null)).catch(() => null)
   if (vez !== znState.pedido || !camadaLigada('zoneamento')) return   // desligada (ou pedida de novo) no meio
