@@ -522,7 +522,7 @@ async function bootstrap() {
   mapaState.obj.on('moveend', carregarLotesVisiveis)
 
   if (window.PODE_VER_DOCUMENTOS) {
-    carregarNotificacoes()
+    carregarNotificacoes().then(mostrarLeisNovas)
     carregarPainel()
   } else {
     // Externo: não há Painel para ele; o sistema abre no mapa.

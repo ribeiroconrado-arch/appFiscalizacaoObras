@@ -243,7 +243,7 @@ final class RastreadorDeLeis
      *
      * @param  bool  $curador  recebe o que é só de zoneamento
      * @param  bool  $cuida    recebe também as falhas do rastreador
-     * @return list<array<string,mixed>>
+     * @return list<array<string,mixed>> `falha`: não é lei, é o rastreador pedindo ajuda (fica fora do aviso de abertura)
      */
     public function avisos(string $modulo = 'obras', bool $curador = true, bool $cuida = true): array
     {
@@ -269,7 +269,7 @@ final class RastreadorDeLeis
 
         // Edição que não deu para ler pode esconder um decreto: alguém precisa abrir.
         foreach ($this->edicoesIlegiveis() as $e) {
-            $avisos[] = ['leitura_id' => 'dioprima-' . $e->codigo, 'tipo' => 'lei', 'titulo' => 'Dioprima não lido: ' . $e->titulo,
+            $avisos[] = ['leitura_id' => 'dioprima-' . $e->codigo, 'tipo' => 'lei', 'falha' => true, 'titulo' => 'Dioprima não lido: ' . $e->titulo,
                 'texto' => "O rastreador não conseguiu ler esta edição: {$e->erro}. Confira se ela traz decreto de zoneamento, de loteamento ou das leis cadastradas.",
                 'quando' => Carbon::parse($e->lida_em)->format('d/m/Y'), 'url' => $e->url, 'onde' => 'Abrir a edição do Dioprima'];
         }
@@ -278,12 +278,12 @@ final class RastreadorDeLeis
         $ultima = Cache::get(self::ULTIMA);
         if ($ultima && Carbon::parse($ultima)->lt(now()->subDays(7))) {
             $dia = Carbon::parse($ultima);
-            array_unshift($avisos, ['leitura_id' => 'lei-parado-' . $dia->format('Ymd'), 'tipo' => 'lei', 'onde' => 'Abrir no site da Câmara',
+            array_unshift($avisos, ['leitura_id' => 'lei-parado-' . $dia->format('Ymd'), 'tipo' => 'lei', 'falha' => true, 'onde' => 'Abrir no site da Câmara',
                 'titulo' => 'O rastreador de leis está parado', 'quando' => $dia->diffForHumans(), 'url' => self::SITE . '/norma/pesquisar',
                 'texto' => 'A última consulta à Câmara que deu certo foi em ' . $dia->format('d/m/Y') . '. Leis publicadas depois disso podem não ter aviso.']);
         }
         if ($dia = $this->diarioParadoDesde()) {
-            array_unshift($avisos, ['leitura_id' => 'dioprima-parado-' . $dia->format('Ymd'), 'tipo' => 'lei', 'onde' => 'Abrir o Dioprima',
+            array_unshift($avisos, ['leitura_id' => 'dioprima-parado-' . $dia->format('Ymd'), 'tipo' => 'lei', 'falha' => true, 'onde' => 'Abrir o Dioprima',
                 'titulo' => 'O rastreador do Dioprima está parado', 'quando' => $dia->diffForHumans(), 'url' => RastreadorDoDioprima::PAGINA,
                 'texto' => 'As edições estão sem leitura completa desde ' . $dia->format('d/m/Y') . '. Decretos publicados depois disso podem não ter aviso.']);
         }

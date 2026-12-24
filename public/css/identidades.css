@@ -117,3 +117,15 @@
 .zon-campo input { font: inherit; font-size: 14px; padding: 6px 8px; border: 1px solid var(--bord, #ccc); border-radius: 6px;
   background: var(--sur, #fff); color: var(--tx, #222); }
 .zon-botoes { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* Zoneamento em vários lotes (zoneamento-lotes.js) */
+#m-zonas .zv-alcance { border: 1px solid var(--bord); border-radius: 8px; padding: 8px 12px; margin: 12px 0; display: grid; gap: 2px; }
+#m-zonas .zv-alcance legend { font-size: 12px; color: var(--tx2); padding: 0 4px; }
+#m-zonas .zv-alcance label { display: flex; align-items: center; gap: 8px; min-height: 36px; font-size: 14px; cursor: pointer; }
+#m-zonas .zv-alcance input { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--gd); }
+#m-zonas .zv-sem { border-top: 1px solid var(--bord); margin-top: 4px; padding-top: 4px; }
+#m-zonas .zv-sem:has(:disabled) { opacity: .5; }
+.zv-siglas { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.zv-siglas button { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 12px; min-height: 32px; padding: 4px 9px; border: 1px solid var(--bord); border-radius: 6px; background: var(--sur); color: var(--tx); cursor: pointer; }
+.zv-siglas button[aria-pressed=true] { border-color: var(--gd); background: var(--gl); font-weight: 600; }
+.zv-siglas i { width: 12px; height: 12px; border-radius: 3px; box-shadow: inset 0 0 0 1px rgba(31,41,55,.28); }

@@ -584,6 +584,18 @@
           </span>
         </button>
 
+        @if (auth()->user()->podeCurarCadastro() && auth()->user()->canEdit())
+        <button type="button" class="btn sm cad-lanca" data-fer="zoneamento" data-tecla="Z" data-min="1" data-exige="1 lote ou mais" onclick="zoneamentoDosMarcados()">
+          <svg class="cad-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m3 7 9-4 9 4-9 4zM3 12l9 4 9-4M3 17l9 4 9-4"/>
+          </svg>
+          <span class="cad-lanca-txt">Zoneamento
+            <span class="cad-lanca-obs">A mesma zona nos lotes marcados, nas quadras deles ou no bairro inteiro.</span>
+          </span>
+        </button>
+        @endif
+
         <button type="button" class="btn sm cad-lanca" data-fer="desenho" data-tecla="D" data-min="0" data-exige="nenhuma seleção" onclick="modoCadastral('desenho')">
           <svg class="cad-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1515,9 +1527,21 @@
         <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
       Notificações <span id="notif-contagem" class="notif-contagem"></span>
     </h3>
-    <div class="notif-filtros"><div><button type="button" data-notif-filtro="todas" aria-pressed="true" onclick="filtrarNotificacoes('todas')">Todas</button><button type="button" data-notif-filtro="nao-lidas" aria-pressed="false" onclick="filtrarNotificacoes('nao-lidas')">Não lidas</button></div><button type="button" onclick="lerTodasNotificacoes()">Marcar todas como lidas</button></div>
+    <div class="notif-filtros"><div role="group" aria-label="Assunto"><button type="button" data-notif-filtro="todas" aria-pressed="true" onclick="filtrarNotificacoes('todas')">Todas <span></span></button><button type="button" data-notif-filtro="documentos" aria-pressed="false" onclick="filtrarNotificacoes('documentos')">Documentos <span></span></button><button type="button" data-notif-filtro="legislacao" aria-pressed="false" onclick="filtrarNotificacoes('legislacao')">Legislação <span></span></button></div></div>
+    <div class="notif-filtros notif-acoes-topo"><button type="button" id="notif-so-novas" aria-pressed="false" onclick="alternarSoNaoLidas()">Só não lidas</button><button type="button" onclick="lerTodasNotificacoes()">Marcar todas como lidas</button></div>
     <div id="lista-notificacoes"></div>
     <div class="notif-rodape">Fim das notificações</div>
+  </div>
+</div>
+
+{{-- LEIS NOVAS: abre sozinha ao entrar, com todas as não lidas (painel.js, mostrarLeisNovas) --}}
+<div class="modal-bg" id="m-leis" onclick="fModal()">
+  <div class="modal" role="dialog" aria-labelledby="leis-titulo" onclick="event.stopPropagation()">
+    <button class="modal-x" aria-label="Lembrar amanhã" onclick="fModalBtn('m-leis')">&#10005;</button>
+    <h3 id="leis-titulo">Novidades na legislação <span id="leis-n" class="notif-contagem"></span></h3>
+    <p class="leis-intro">Leis, projetos e decretos que mexem com o seu trabalho e que você ainda não marcou como lidos. O sistema só avisa: nenhum artigo muda sozinho.</p>
+    <div id="lista-leis-novas"></div>
+    <div class="leis-acoes"><button type="button" class="btn" onclick="fModalBtn('m-leis')">Lembrar amanhã</button><button type="button" class="btn edit-verde" id="leis-lidas">Marcar todas como lidas</button></div>
   </div>
 </div>
 
@@ -3287,6 +3311,36 @@
      é usado no celular, em campo, com o dedo — um toque errado não pode apagar
      um lote. Quem confere a senha é o servidor; a tela só a transporta e a
      esquece em seguida. --}}
+{{-- ZONEAMENTO EM VÁRIOS LOTES (zoneamento-lotes.js) --}}
+<div class="modal-bg" id="m-zonas" onclick="fModal()">
+  <div class="modal" role="dialog" aria-labelledby="zv-titulo" onclick="event.stopPropagation()" style="max-width:520px">
+    <button class="modal-x" aria-label="Fechar" onclick="fModalBtn('m-zonas')">&#10005;</button>
+    <h3 id="zv-titulo">Aplicar zoneamento</h3>
+    <div class="sub">A partir de <b id="zv-quantos"></b>. Nada é gravado antes da conferência.</div>
+    <fieldset class="zv-alcance"><legend>Aplicar em</legend>
+      <label><input type="radio" name="zv-alcance" value="lotes" onchange="zvMudou()"> <span id="zv-rot-lotes"></span></label>
+      <label><input type="radio" name="zv-alcance" value="quadras" onchange="zvMudou()"> <span id="zv-rot-quadras"></span></label>
+      <label><input type="radio" name="zv-alcance" value="bairros" onchange="zvMudou()"> <span id="zv-rot-bairros"></span></label>
+      <label class="zv-sem"><input type="checkbox" id="zv-sem" onchange="zvMudou()"> Só os que estão sem zona</label>
+    </fieldset>
+    <div class="field">
+      <label for="zv-zonas">Zona (toque para escolher, ou escreva)</label>
+      <div class="zv-siglas" id="zv-siglas"></div>
+      <input type="text" id="zv-zonas" maxlength="120" autocomplete="off" placeholder="ZR2" oninput="zvMudou()">
+    </div>
+    <div class="field">
+      <label for="zv-fund">Lei ou motivo</label>
+      <input type="text" id="zv-fund" maxlength="200" placeholder="Ex.: Decreto 2.570/2025, Anexo II" oninput="zvMudou()">
+    </div>
+    <div id="zv-previa" aria-live="polite"></div>
+    <div class="btn-row">
+      <div style="flex:1"></div>
+      <button type="button" class="btn" onclick="fModalBtn('m-zonas')">Cancelar</button>
+      <button type="button" class="btn primary" id="zv-gravar" onclick="zvAvancar()">Conferir</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-bg" id="m-excluir-lote" onclick="fModal()">
   <div class="modal" onclick="event.stopPropagation()" style="max-width:460px">
     <button class="modal-x" onclick="fModalBtn('m-excluir-lote')">&#10005;</button>
@@ -4782,6 +4836,7 @@ window.SATELITE_ALT = {{ Js::from($sateliteAlt) }}
 {{-- Etapas dos loteamentos: a camada que pinta as quadras pelo decreto que as criou. --}}
 <script src="@assetv('js/etapas-loteamentos.js')"></script>
 <script src="@assetv('js/zoneamento-mapa.js')"></script>
+<script src="@assetv('js/zoneamento-lotes.js')"></script>
 <script src="@assetv('js/prancheta-cadastral.js')"></script>
 {{-- Mover lotes no mapa: usa planoLocal e o encaixe de desenho.js. --}}
 <script src="@assetv('js/mover-lotes.js')"></script>

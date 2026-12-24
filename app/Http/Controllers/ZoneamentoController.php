@@ -34,13 +34,8 @@ class ZoneamentoController extends Controller
             return response()->json(['message' => 'Só o curador do cadastro pode alterar o zoneamento.'], 403);
         }
         $d = $request->validate([
-            'zonas'           => ['present', 'array', 'max:6'],
-            'zonas.*'         => ['required', 'string', 'max:30', 'regex:/^[A-Za-z0-9][A-Za-z0-9 \-\/]*$/'],
-            'fundamento'      => ['nullable', 'required_with:zonas.0', 'string', 'max:200'],
             'data_unificacao' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
-        ], [
-            'fundamento.required_with' => 'Informe a lei ou o motivo do zoneamento.',
-            'zonas.*.regex'            => 'Escreva a sigla da zona, como ZR1 ou ZC2.',
+        ] + $this->regrasDaZona(), $this->mensagensDaZona() + [
             'data_unificacao.before_or_equal' => 'A data da unificação não pode ser futura.',
         ]);
 
@@ -61,6 +56,72 @@ class ZoneamentoController extends Controller
         });
 
         return $this->mostrar($request, $lote);
+    }
+
+    /** POST /api/zoneamento/lotes/previa — quem receberia a zona. Não grava nada. */
+    public function previaVarios(Request $request): JsonResponse
+    {
+        [$d, $a, $erro] = $this->varios($request);
+        if ($erro) {
+            return $erro;
+        }
+        $r = $a['recebem'];
+
+        return response()->json([
+            'recebem'   => $r->count(),
+            'ja_tinham' => $r->filter(fn ($l) => $a['antes'][$l->id] !== [])->count(),
+            'ficam'     => count($a['antes']) - $r->count(),
+            'bairros'   => $r->groupBy('bairro')->map(fn ($g, $b) => ['bairro' => (string) $b, 'lotes' => $g->count(),
+                'quadras' => $g->pluck('quadra')->map(fn ($q) => $q ?? '—')->unique()->sort(SORT_NATURAL)->values()])->values(),
+            'desconhecidas' => $this->svc->desconhecidas($d['zonas']),
+        ]);
+    }
+
+    /** POST /api/zoneamento/lotes — grava. `esperados` é o total que a prévia mostrou. */
+    public function salvarVarios(Request $request): JsonResponse
+    {
+        [$d, $a, $erro] = $this->varios($request);
+        if ($erro) {
+            return $erro;
+        }
+        $n = $a['recebem']->count();
+        if ($n !== (int) ($d['esperados'] ?? -1)) {
+            return response()->json(['message' => "Os lotes mudaram desde a conferência: agora são {$n}. Confira de novo."], 409);
+        }
+        $this->svc->informarVarios($a, $d['zonas'], $d['fundamento'] ?? null, $request->user()->id);
+
+        return response()->json(['alterados' => $n, 'message' => $n === 1 ? 'Zoneamento gravado em 1 lote.' : "Zoneamento gravado em {$n} lotes."]);
+    }
+
+    /** @return array{0:array,1:array,2:?JsonResponse} */
+    private function varios(Request $request): array
+    {
+        if (! $this->pode($request)) {
+            return [[], [], response()->json(['message' => 'Só o curador do cadastro pode alterar o zoneamento.'], 403)];
+        }
+        $d = $request->validate([
+            'ids'         => ['required', 'array', 'min:1', 'max:300'],
+            'ids.*'       => ['integer'],
+            'alcance'     => ['required', 'in:lotes,quadras,bairros'],
+            'so_sem_zona' => ['required', 'boolean'],
+            'esperados'   => ['nullable', 'integer'],
+        ] + $this->regrasDaZona(), $this->mensagensDaZona());
+
+        return [$d, $this->svc->alcancar($d['ids'], $d['alcance'], (bool) $d['so_sem_zona'], $d['zonas'] === []), null];
+    }
+
+    private function regrasDaZona(): array
+    {
+        return [
+            'zonas'      => ['present', 'array', 'max:6'],
+            'zonas.*'    => ['required', 'string', 'max:30', 'regex:/^[A-Za-zÀ-ÿ0-9][A-Za-zÀ-ÿ0-9 \-\/]*$/u'],
+            'fundamento' => ['nullable', 'required_with:zonas.0', 'string', 'max:200'],
+        ];
+    }
+
+    private function mensagensDaZona(): array
+    {
+        return ['fundamento.required_with' => 'Informe a lei ou o motivo do zoneamento.', 'zonas.*.regex' => 'Escreva a sigla da zona, como ZR1 ou ZC2.'];
     }
 
     /** A zona tem efeito legal: o curador externo, que só corrige desenho, não a muda. */

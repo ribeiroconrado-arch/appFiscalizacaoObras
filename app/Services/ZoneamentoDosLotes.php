@@ -7,6 +7,7 @@ use App\Models\Lote;
 use App\Support\FundirLotes;
 use App\Support\InscricaoImobiliaria;
 use App\Support\NumeroDoLote;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -114,11 +115,7 @@ final class ZoneamentoDosLotes
      */
     private function desenharBairros(array $bairros, bool $comRevisao): \Generator
     {
-        $this->base = [
-            'regras'     => $this->consultaDasRegras()->get()->groupBy(fn ($r) => $r->codigo_bairro . '|' . $r->quadra)->all(),
-            'manuais'    => DB::table('lote_zoneamentos')->orderBy('zona')->get()->groupBy('lote_id')->map->all()->all(),
-            'quadras'    => [],
-        ] + $this->origensDaCidade();
+        $this->lerBase();
         try {
             foreach ($bairros as $bairro) {
                 $grupos = $zonas = $ressalvas = [];
@@ -156,6 +153,16 @@ final class ZoneamentoDosLotes
         } finally {
             $this->base = null;
         }
+    }
+
+    /** Lê tudo de uma vez, para muitos lotes. Quem chama desfaz com `base = null`. */
+    private function lerBase(): void
+    {
+        $this->base = [
+            'regras'     => $this->consultaDasRegras()->get()->groupBy(fn ($r) => $r->codigo_bairro . '|' . $r->quadra)->all(),
+            'manuais'    => DB::table('lote_zoneamentos')->orderBy('zona')->get()->groupBy('lote_id')->map->all()->all(),
+            'quadras'    => [],
+        ] + $this->origensDaCidade();
     }
 
     /**
@@ -209,7 +216,7 @@ final class ZoneamentoDosLotes
     }
 
     /** Só as siglas. @return list<string> */
-    public function siglas(Lote $lote): array
+    public function siglas(object $lote): array
     {
         return array_values(array_unique(array_column($this->zonasDe($lote), 'zona')));
     }
@@ -467,6 +474,81 @@ final class ZoneamentoDosLotes
             $lote->registrarAuditoria('alterou zoneamento', ['zoneamento' => implode(', ', $antes)],
                 ['zoneamento' => implode(', ', $this->siglas($lote)), 'fundamento' => $zonas ? $fundamento : 'Volta ao que diz a lei']);
         });
+    }
+
+    /**
+     * Quem recebe a zona quando ela é aplicada a vários lotes de uma vez.
+     *
+     * O alcance parte dos lotes marcados: só eles, as quadras deles ou os
+     * bairros deles. Zonas em branco devolvem à lei, e aí só entra quem tem
+     * zona informada à mão.
+     *
+     * @param  list<int>  $ids
+     * @return array{recebem:Collection,com_zona:int,antes:array<int,list<string>>}
+     */
+    public function alcancar(array $ids, string $alcance, bool $soSemZona, bool $volta): array
+    {
+        $q = fn () => DB::table('lotes')->where('situacao', 'ativo')
+            ->select('id', 'bairro', 'quadra', 'numero_lote', 'desmembramento', 'terreno_id', 'inscricao_imobiliaria', 'inscricao_montada')->orderBy('id');
+        $marcados = $q()->whereIn('id', $ids)->get();
+        $lotes = $alcance === 'lotes' ? $marcados : collect();
+        if ($alcance !== 'lotes') {
+            foreach ($marcados->groupBy('bairro') as $bairro => $g) {
+                // A unidade segue o terreno: a zona fica nele.
+                $lotes = $lotes->concat($q()->where('bairro', (string) $bairro)->whereNull('terreno_id')
+                    ->when($alcance === 'quadras', fn ($x) => $x->whereIn('quadra', $g->pluck('quadra')->filter(fn ($v) => (string) $v !== '')->unique()->all()))->get());
+            }
+        }
+        $this->lerBase();
+        try {
+            $antes = $lotes->mapWithKeys(fn ($l) => [$l->id => $this->siglas($l)])->all();
+            $manuais = $this->base['manuais'];
+        } finally {
+            $this->base = null;
+        }
+        $recebem = $lotes->filter(fn ($l) => $volta ? isset($manuais[$l->id]) : (! $soSemZona || ! $antes[$l->id]))->values();
+
+        return ['recebem' => $recebem, 'com_zona' => count(array_filter($antes)), 'antes' => $antes];
+    }
+
+    /** Grava a mesma zona em todos, com a trilha de cada um. Zonas em branco devolvem à lei. */
+    public function informarVarios(array $alcancados, array $zonas, ?string $fundamento, ?int $usuario): int
+    {
+        $zonas = array_values(array_unique(array_map(fn ($z) => mb_strtoupper(trim($z)), $zonas)));
+        $ids = $alcancados['recebem']->pluck('id');
+        DB::transaction(function () use ($alcancados, $zonas, $fundamento, $usuario, $ids) {
+            foreach ($ids->chunk(500) as $parte) {
+                DB::table('lote_zoneamentos')->whereIn('lote_id', $parte->all())->delete();
+                $linhas = [];
+                foreach ($parte as $id) {
+                    foreach ($zonas as $z) {
+                        $linhas[] = ['lote_id' => $id, 'zona' => $z, 'fundamento' => $fundamento, 'user_id' => $usuario, 'created_at' => now(), 'updated_at' => now()];
+                    }
+                }
+                DB::table('lote_zoneamentos')->insert($linhas);
+            }
+            $this->lerBase();
+            try {
+                foreach ($ids->chunk(500) as $parte) {
+                    foreach (Lote::whereIn('id', $parte->all())->get() as $l) {
+                        $l->registrarAuditoria('alterou zoneamento', ['zoneamento' => implode(', ', $alcancados['antes'][$l->id])],
+                            ['zoneamento' => implode(', ', $this->siglas($l)), 'fundamento' => $zonas ? $fundamento : 'Volta ao que diz a lei', 'em_conjunto' => $ids->count()]);
+                    }
+                }
+            } finally {
+                $this->base = null;
+            }
+        });
+
+        return $ids->count();
+    }
+
+    /** As siglas que nenhuma lei lançada traz: erro de digitação aparece aqui. @return list<string> */
+    public function desconhecidas(array $zonas): array
+    {
+        $zonas = array_unique(array_map(fn ($z) => mb_strtoupper(trim($z)), $zonas));
+
+        return array_values(array_diff($zonas, DB::table('zoneamento_regras')->whereIn('zona', $zonas)->distinct()->pluck('zona')->all()));
     }
 
     /**

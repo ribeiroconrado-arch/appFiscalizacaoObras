@@ -200,17 +200,23 @@ function renderAvisosPainel() {
   const alvo = document.getElementById('pn-avisos')
   if (!alvo) return
   const chaves = new Set(pState.atencao.map(a => a.chave).filter(Boolean))
-  const outros = pState.notificacoes.filter(n => !n.chave || !chaves.has(n.chave))
-  const agrupados = pState.notificacoes.length - outros.length
-  document.getElementById('pn-avisos-bloco').hidden = !outros.length
-  document.getElementById('pn-avisos-n').textContent = outros.length
+  const soltos = pState.notificacoes.filter(n => !n.chave || !chaves.has(n.chave))
+  const agrupados = pState.notificacoes.length - soltos.length
+  // As leis entram numa linha só, que abre o sino já separado nelas: soltas, tomavam o lugar dos prazos.
+  const leis = soltos.filter(ehDeLegislacao).length, outros = soltos.filter(n => !ehDeLegislacao(n))
+  document.getElementById('pn-avisos-bloco').hidden = !soltos.length
+  document.getElementById('pn-avisos-n').textContent = soltos.length
   const tag = n => (n.url ? 'a' : n.aba ? 'button' : 'div')
   const atributos = n => (n.url ? `href="${esc(n.url)}" target="_blank" rel="noopener"` : n.aba ? `type="button" onclick="irPara('${n.aba}')"` : '')
   alvo.innerHTML = outros.map(n => `
     <${tag(n)} class="notif" ${atributos(n)}>
       <div class="c"><div class="t">${esc(n.titulo)}</div>
       <div class="b">${esc(n.texto)}</div><div class="h">${esc(n.quando)}</div></div>
-    </${tag(n)}>`).join('')
+    </${tag(n)}>`).join('') + (leis ? `
+    <button type="button" class="notif" onclick="abrirNotificacoes('legislacao')">
+      <div class="c"><div class="t">Legislação: ${leis} aviso${leis === 1 ? '' : 's'}</div>
+      <div class="b">Leis, projetos e decretos que o rastreador encontrou. Toque para ver.</div></div>
+    </button>` : '')
   const resumo = document.getElementById('pn-avisos-agrupados')
   resumo.hidden = !agrupados
   resumo.textContent = agrupados === 1
@@ -218,13 +224,19 @@ function renderAvisosPainel() {
     : `${agrupados} avisos já estão na lista “Precisa de você”. Todos os avisos continuam disponíveis no sino.`
 }
 
-function abrirNotificacoes() {
+/** @param {string} [assunto] abre já separado: 'documentos' ou 'legislacao' */
+function abrirNotificacoes(assunto) {
+  if (typeof assunto === 'string') filtroNotificacoes = assunto
   renderCentralNotificacoes()
   carregarNotificacoes()
   openModal('m-notif')
 }
 
-let filtroNotificacoes = 'todas'
+/** O que o rastreador de leis mandou (RastreadorDeLeis::avisos); o resto é de documento. */
+const ehDeLegislacao = n => n.tipo === 'lei'
+
+let filtroNotificacoes = 'todas'      // o assunto: todas, documentos ou legislacao
+let soNaoLidasNotificacoes = false    // soma-se ao assunto
 let leiturasNotificacoes = null
 function chaveLeiturasNotificacoes() {
   return 'avisos-lidos-v1-' + document.getElementById('m-notif')?.dataset.usuario
@@ -240,6 +252,8 @@ function salvarLeiturasNotificacoes() {
   try { localStorage.setItem(chaveLeiturasNotificacoes(), JSON.stringify([...obterLeiturasNotificacoes()].slice(-1000))) } catch { /* Mantém a leitura nesta sessão. */ }
 }
 function filtrarNotificacoes(filtro) { filtroNotificacoes = filtro; renderCentralNotificacoes() }
+function alternarSoNaoLidas() { soNaoLidasNotificacoes = !soNaoLidasNotificacoes; renderCentralNotificacoes() }
+const _noAssunto = n => filtroNotificacoes === 'todas' || (filtroNotificacoes === 'legislacao') === ehDeLegislacao(n)
 function alternarLeituraNotificacao(indice) {
   const n = pState.notificacoes[indice]
   if (!n?.leitura_id) return
@@ -247,10 +261,45 @@ function alternarLeituraNotificacao(indice) {
   if (lidas.has(n.leitura_id)) lidas.delete(n.leitura_id); else lidas.add(n.leitura_id)
   salvarLeiturasNotificacoes(); renderCentralNotificacoes()
 }
+/** Só as do assunto à vista: quem está em Legislação não dá por lido um prazo que não viu. */
 function lerTodasNotificacoes() {
-  pState.notificacoes.forEach(n => { if (n.leitura_id) obterLeiturasNotificacoes().add(n.leitura_id) })
+  pState.notificacoes.filter(_noAssunto).forEach(n => { if (n.leitura_id) obterLeiturasNotificacoes().add(n.leitura_id) })
   salvarLeiturasNotificacoes(); renderCentralNotificacoes()
 }
+
+// ── LEGISLAÇÃO: O AVISO DE ABERTURA (24/12/2026) ─────────────
+
+/**
+ * Ao abrir o sistema, mostra numa janela TODAS as leis ainda não lidas. Volta
+ * uma vez por dia até serem marcadas como lidas; no mesmo dia, só se chegar
+ * lei que ainda não apareceu. As falhas do rastreador ficam só no sino.
+ */
+function mostrarLeisNovas() {
+  const janela = document.getElementById('m-leis')
+  if (!janela || document.querySelector('.modal-bg.open')) return
+  const lidas = obterLeiturasNotificacoes()
+  const leis = (pState.notificacoes || []).filter(n => ehDeLegislacao(n) && !n.falha && n.leitura_id && !lidas.has(n.leitura_id))
+  if (!leis.length) return
+  const chave = 'leis-mostradas-v1-' + document.getElementById('m-notif')?.dataset.usuario
+  const hoje = new Date().toLocaleDateString('sv-SE')
+  let antes = null
+  try { antes = JSON.parse(localStorage.getItem(chave) || 'null') } catch { /* mostra de novo */ }
+  const vistas = antes?.dia === hoje && Array.isArray(antes.ids) ? antes.ids : []
+  if (leis.every(n => vistas.includes(n.leitura_id))) return
+  try { localStorage.setItem(chave, JSON.stringify({ dia: hoje, ids: [...new Set([...vistas, ...leis.map(n => n.leitura_id)])] })) } catch { /* vale nesta abertura */ }
+  document.getElementById('leis-n').textContent = leis.length
+  document.getElementById('lista-leis-novas').innerHTML = leis.map(n => `<article class="lei-nova">
+      <h4>${esc(n.titulo)}</h4><p>${esc(n.texto)}</p>
+      <div><time>${esc(n.quando)}</time>${n.url ? `<a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.onde || 'Abrir')}</a>` : ''}</div>
+    </article>`).join('')
+  document.getElementById('leis-lidas').onclick = () => {
+    leis.forEach(n => lidas.add(n.leitura_id))
+    salvarLeiturasNotificacoes(); renderCentralNotificacoes()
+    fModalBtn('m-leis')
+  }
+  openModal('m-leis')
+}
+
 function detalhesNotificacao(indice, botao) {
   const detalhe = document.getElementById('notif-detalhe-' + indice)
   if (!detalhe) return
@@ -267,11 +316,17 @@ function renderCentralNotificacoes() {
   if (chip) { chip.textContent = total; chip.style.display = total ? '' : 'none' }
   const contagem = document.getElementById('notif-contagem')
   if (contagem) { contagem.textContent = total; contagem.setAttribute('aria-label', total + ' não lidas') }
-  document.querySelectorAll('[data-notif-filtro]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.notifFiltro === filtroNotificacoes)))
-  const vis = avisos.map((n, i) => ({ n, i, lida: lidas.has(n.leitura_id) })).filter(x => filtroNotificacoes !== 'nao-lidas' || !x.lida)
+  const porAssunto = { todas: () => true, documentos: n => !ehDeLegislacao(n), legislacao: ehDeLegislacao }
+  document.querySelectorAll('[data-notif-filtro]').forEach(b => {
+    const f = b.dataset.notifFiltro, novas = avisos.filter(n => porAssunto[f](n) && !lidas.has(n.leitura_id)).length
+    b.setAttribute('aria-pressed', String(f === filtroNotificacoes))
+    b.querySelector('span').textContent = novas || ''
+  })
+  document.getElementById('notif-so-novas')?.setAttribute('aria-pressed', String(soNaoLidasNotificacoes))
+  const vis = avisos.map((n, i) => ({ n, i, lida: lidas.has(n.leitura_id) })).filter(x => _noAssunto(x.n) && (!soNaoLidasNotificacoes || !x.lida))
   lista.innerHTML = vis.length ? vis.map(({ n, i, lida }) => `<article class="notif-feed${lida ? ' lida' : ''}">
     <div class="notif-icone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">${n.tipo === 'rascunho' ? '<path d="M14 2H6v20h12V6zM14 2v5h5M9 12h6M9 16h4"/>' : '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'}</svg></div>
     <div class="notif-conteudo"><h4>${esc(n.titulo)}</h4><p>${esc(n.texto)}</p><time>${esc(n.quando)}</time>
     <div class="notif-acoes"><button type="button" aria-expanded="false" aria-controls="notif-detalhe-${i}" onclick="detalhesNotificacao(${i},this)">Saiba mais</button><button type="button" onclick="alternarLeituraNotificacao(${i})">${lida ? 'Marcar como não lida' : 'Marcar como lida'}</button></div>
-    <div class="notif-detalhe" id="notif-detalhe-${i}" hidden>${n.tipo === 'lei' ? 'O sistema não muda nada sozinho. Leia o texto e, se for o caso, atualize o zoneamento ou os artigos em Parâmetros › Legislação.' : n.tipo === 'rascunho' ? 'Este documento ainda aguarda conclusão. Consulte os detalhes na aba Documentos.' : 'Confira a situação atual e o prazo na aba Documentos. Ler este aviso não resolve a pendência.'}${n.aba === 'documentos' ? '<button type="button" onclick="fModalBtn(\'m-notif\');irPara(\'documentos\')">Ir para Documentos</button>' : ''}${n.url ? `<a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.onde || 'Abrir')}</a>` : ''}</div></div><span class="notif-ponto" aria-label="${lida ? 'Lida' : 'Não lida'}"></span></article>`).join('') : `<div class="lista-vazia">${avisos.length ? 'Você leu todas as notificações.' : 'Nenhuma notificação no momento.'}</div>`
+    <div class="notif-detalhe" id="notif-detalhe-${i}" hidden>${n.tipo === 'lei' ? 'O sistema não muda nada sozinho. Leia o texto e, se for o caso, atualize o zoneamento ou os artigos em Parâmetros › Legislação.' : n.tipo === 'rascunho' ? 'Este documento ainda aguarda conclusão. Consulte os detalhes na aba Documentos.' : 'Confira a situação atual e o prazo na aba Documentos. Ler este aviso não resolve a pendência.'}${n.aba === 'documentos' ? '<button type="button" onclick="fModalBtn(\'m-notif\');irPara(\'documentos\')">Ir para Documentos</button>' : ''}${n.url ? `<a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.onde || 'Abrir')}</a>` : ''}</div></div><span class="notif-ponto" aria-label="${lida ? 'Lida' : 'Não lida'}"></span></article>`).join('') : `<div class="lista-vazia">${soNaoLidasNotificacoes && avisos.some(_noAssunto) ? 'Você leu todas estas notificações.' : 'Nenhuma notificação aqui no momento.'}</div>`
 }

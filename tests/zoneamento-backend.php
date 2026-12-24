@@ -141,6 +141,32 @@ try {
     confere($recusou, 'sem lei ou motivo, não grava');
     $r = $pede($curador, ['zonas' => []])->getData(true);
     confere(! $r['manual'] && count($r['zonas']) === 2 && $r['unificacao']['data'] === '2015-03-10', 'em branco volta ao da lei e mantém a data');
+
+    echo "Em vários lotes\n";
+    $v = function (User $quem, string $metodo, array $corpo) use ($ctl) {
+        $r = Request::create('/x', 'POST', $corpo + ['so_sem_zona' => true, 'fundamento' => 'Decreto de teste']); $r->setUserResolver(fn () => $quem); Auth::login($quem);
+        try { return $ctl->$metodo($r); } catch (Illuminate\Validation\ValidationException $e) { return response()->json(['message' => $e->getMessage()], 422); }
+    };
+    // Quadras que a lei não cita: 777 com três lotes, 778 com um.
+    [$l1, $l2, $l3, $l4] = Lote::ativos()->whereNull('terreno_id')->where('bairro', 'not like', 'TESTE ZONA%')
+        ->whereNotExists(fn ($q) => $q->selectRaw(1)->from('lote_ato_lotes as x')->whereColumn('x.lote_id', 'lotes.id'))->orderBy('id')->take(4)->get()->all();
+    foreach ([[$l1, '777', '1'], [$l2, '777', '2'], [$l3, '777', '3'], [$l4, '778', '1']] as [$l, $q, $n]) { $poe($l, 9, $q, $n); }
+    $svc->informar(Lote::find($l3->id), ['ZR3'], 'à mão', $curador->id);
+    $corpo = ['ids' => [$l1->id], 'zonas' => ['zr2'], 'alcance' => 'quadras'];
+    confere($v($outro, 'previaVarios', $corpo)->status() === 403 && $v($outro, 'salvarVarios', $corpo)->status() === 403, 'só o curador confere e grava');
+    $p = $v($curador, 'previaVarios', $corpo)->getData(true);
+    confere($p['recebem'] === 2 && $p['ficam'] === 1 && $p['ja_tinham'] === 0 && $p['desconhecidas'] === [], 'a quadra a partir de um lote: só quem está sem zona');
+    confere($v($curador, 'previaVarios', ['alcance' => 'bairros'] + $corpo)->getData(true)['recebem'] === 3
+        && $v($curador, 'previaVarios', ['alcance' => 'lotes'] + $corpo)->getData(true)['recebem'] === 1, 'o bairro inteiro, ou só o marcado');
+    confere($v($curador, 'previaVarios', ['so_sem_zona' => false, 'zonas' => ['ZR99']] + $corpo)->getData(true) == ['desconhecidas' => ['ZR99'], 'ja_tinham' => 1, 'recebem' => 3, 'ficam' => 0,
+        'bairros' => [['bairro' => 'TESTE ZONA 9', 'lotes' => 3, 'quadras' => ['777']]]], 'avisa quem já tinha zona e a sigla que nenhuma lei traz');
+    confere($v($curador, 'salvarVarios', ['esperados' => 9] + $corpo)->status() === 409 && $svc->siglas(Lote::find($l1->id)) === [], 'total diferente da conferência: não grava');
+    confere($v($curador, 'salvarVarios', ['fundamento' => null, 'esperados' => 2] + $corpo)->status() === 422, 'sem lei ou motivo, não grava');
+    $z = fn () => array_map(fn ($l) => implode('+', $svc->siglas(Lote::find($l->id))), [$l1, $l2, $l3, $l4]);
+    confere($v($curador, 'salvarVarios', ['esperados' => 2] + $corpo)->status() === 200 && $z() === ['ZR2', 'ZR2', 'ZR3', ''], 'grava só em quem recebe');
+    $t = DB::table('auditoria')->whereIn('registro_id', [$l1->id, $l2->id])->where('acao', 'alterou zoneamento')->pluck('dados_novos');
+    confere($t->count() === 2 && json_decode($t[0], true)['zoneamento'] === 'ZR2' && json_decode($t[0], true)['em_conjunto'] === 2, 'cada lote com a sua trilha');
+    confere($v($curador, 'salvarVarios', ['zonas' => [], 'esperados' => 3] + $corpo)->status() === 200 && $z() === ['', '', '', ''], 'em branco devolve à lei quem tinha zona à mão');
 } finally {
     DB::rollBack();
 }

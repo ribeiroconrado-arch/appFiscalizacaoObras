@@ -114,6 +114,8 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
         // Zoneamento: todos leem; gravar é do curador interno (ZoneamentoController).
         Route::get('/imoveis/{lote}/zoneamento', [\App\Http\Controllers\ZoneamentoController::class, 'mostrar']);
         Route::post('/imoveis/{lote}/zoneamento', [\App\Http\Controllers\ZoneamentoController::class, 'salvar']);
+        Route::post('/zoneamento/lotes/previa', [\App\Http\Controllers\ZoneamentoController::class, 'previaVarios']);
+        Route::post('/zoneamento/lotes', [\App\Http\Controllers\ZoneamentoController::class, 'salvarVarios']);
         // As unidades de fração ideal do terreno (ou o terreno e as irmãs, vista da unidade).
         Route::get('/imoveis/{lote}/unidades', [\App\Http\Controllers\UnidadesDoTerrenoController::class, 'mostrar']);
         // Edificações desenhadas dentro do lote — o croqui e a área construída.

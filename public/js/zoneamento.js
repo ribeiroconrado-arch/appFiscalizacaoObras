@@ -65,7 +65,7 @@ function pintarZoneamento() {
 
   el.innerHTML = `
     <div class="zon-cab"><span class="ato-k">Zoneamento</span>
-      ${d.pode_editar ? '<button type="button" class="btn sm" onclick="editarZoneamento()">Editar</button>' : ''}</div>
+      ${d.pode_editar ? '<span class="zon-botoes"><button type="button" class="btn sm" onclick="abrirZoneamentoEmVarios([_zon.loteId], \'quadras\')">Aplicar a vários</button><button type="button" class="btn sm" onclick="editarZoneamento()">Editar</button></span>' : ''}</div>
     ${linhas || '<small>Sem zoneamento lançado para este lote.</small>'}
     ${avisos.map(a => `<small class="zon-aviso">${esc(a)}</small>`).join('')}`
 }
