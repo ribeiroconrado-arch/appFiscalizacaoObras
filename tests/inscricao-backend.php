@@ -116,6 +116,18 @@ try {
     confere((new BairrosDoDesenho())->apelido($nome) === 'APELIDO NOVO', 'o mapa rotula pelo apelido');
     confere((new BairrosDoDesenho())->oficial($nome) === 'BAIRRO TESTE INSCRICAO', 'documentos continuam com o nome oficial');
 
+    // De 13/12 a 24/12/2026 toda gravação daqui dava erro 500: o nome antigo não
+    // chegava à transação. Bairro novo e nome trocado passam pelo mesmo ponto.
+    $r = pedir($admin, 'POST', '/api/parametros/bairros', ['codigo' => '986', 'nome_cadastro' => 'BAIRRO TESTE NOVO']);
+    $cbNovo = CadastroBairro::where('codigo', '986')->first();
+    confere($r->getStatusCode() === 200 && $cbNovo?->nome_cadastro === 'BAIRRO TESTE NOVO', 'bairro novo é gravado');
+    $rua = App\Models\Logradouro::create(['nome' => 'RUA TESTE DO BAIRRO NOVO'])->id;
+    App\Models\LogradouroBairro::create(['logradouro_id' => $rua, 'bairro' => 'BAIRRO TESTE NOVO']);
+    $r = pedir($admin, 'POST', '/api/parametros/bairros', ['id' => $cbNovo->id, 'codigo' => '986', 'nome_cadastro' => 'BAIRRO TESTE TROCADO']);
+    confere($r->getStatusCode() === 200
+        && App\Models\LogradouroBairro::where('logradouro_id', $rua)->pluck('bairro')->all() === ['BAIRRO TESTE TROCADO'],
+        'trocar o nome leva a ligação das ruas');
+
     echo "Atos do bairro\n";
     $base = ['id' => $cb->id, 'codigo' => '987', 'nome_cadastro' => 'BAIRRO TESTE INSCRICAO', 'nome_gis' => $nome, 'apelido' => 'APELIDO NOVO'];
     $atos = fn () => App\Models\BairroAto::where('cadastro_bairro_id', $cb->id)->orderByRaw('data IS NULL')->orderBy('data')->get();

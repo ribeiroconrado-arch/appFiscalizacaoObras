@@ -485,7 +485,7 @@ class ParametroController extends Controller
             }
         }
 
-        DB::transaction(function () use ($bairro, $d, $novo) {
+        DB::transaction(function () use ($bairro, $d, $novo, $nomeAnterior) {
             $bairro->fill([
                 'codigo'        => $d['codigo'],
                 'nome_cadastro' => $d['nome_cadastro'],
