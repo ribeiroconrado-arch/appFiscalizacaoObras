@@ -384,7 +384,8 @@ final class ZoneamentoDosLotes
      * As regras da quadra e as do bairro inteiro ("TODAS" na lei, quadra "*").
      *
      * O cadastro escreve a letra da quadra como algarismo: a 39A da lei é a 391,
-     * a 24B é a 242, e a 46/1 é a 461. Só vale quando a lei não tem a quadra com
+     * a 24B é a 242, e a 46/1 é a 461. O desenho às vezes traz a letra: "34/A" é a
+     * 34A, e "46A" é a 46/1. A letra nunca é largada: a 109-A não é a 109. Só vale quando a lei não tem a quadra com
      * o número pedido; conferido com o cadastro inteiro em 24/12/2026.
      */
     private function regrasDaQuadra(int $bairro, string $quadra): \Illuminate\Support\Collection
@@ -392,6 +393,8 @@ final class ZoneamentoDosLotes
         $grafias = [$quadra];
         if (preg_match('/^(\d+)([1-9])$/', $quadra, $m)) {
             array_push($grafias, $m[1] . chr(64 + (int) $m[2]), $m[1] . '/' . $m[2]);
+        } elseif (preg_match('#^(\d+)[/-]?([A-I])$#', $quadra, $m)) {
+            array_push($grafias, $m[1] . $m[2], $m[1] . '/' . (ord($m[2]) - 64));
         }
         $ler = fn (string $q) => $this->base
             ? ($this->base['regras'][$bairro . '|' . $q] ?? collect())
