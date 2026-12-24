@@ -67,6 +67,7 @@ try {
     $z = $svc->zonasDe($poe($c, 115, '2', '1'));
     confere(count($z) === 1 && $z[0]['zona'] === 'ZC2' && str_contains($z[0]['fonte'], '2.681/2026'), 'Ipês II: vale o decreto que alterou (ZR2 → ZC2)');
     confere($svc->siglas($poe($c, 108, '1', '1')) === ['ZEIS2'] && $svc->siglas($poe($c, 121, '1', '1')) === ['ZEIS2'], 'Ipês I e IV passaram de ZEIS para ZEIS2');
+    confere($svc->siglas($poe($c, 125, '14', '7')) === ['ZR2'] && $svc->siglas($poe($c, 125, '14', '8')) === [] && $svc->siglas($poe($c, 125, '0', '1')) === [], 'Ipês III: ZR2 só nos lotes do decreto; a quadra 0 fica sem zona');
     confere($svc->siglas($poe($c, 124, '66', '9')) === ['ZR2'] && $svc->siglas($poe($c, 61, '17', '2')) === ['ZR3'], 'quadra inteira no decreto; e o Anexo I continua valendo no Poncho Verde III');
     $d = $svc->doLote($poe($c, 5, '10', '5'));
     confere($d['divergente'] && $d['zonas'][0]['condicao'] !== null, 'zona por frente: as duas, com a condição');
