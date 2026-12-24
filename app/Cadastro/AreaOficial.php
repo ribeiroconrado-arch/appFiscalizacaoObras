@@ -3,6 +3,7 @@
 namespace App\Cadastro;
 
 use App\Support\InscricaoImobiliaria;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
@@ -62,19 +63,34 @@ class AreaOficial
     /** @return array<string,float> inscrição (15 dígitos) => área do terreno */
     private function areasDoBairro(string $codigo): array
     {
-        return Cache::remember('cadastro:areas-por-inscricao:' . $codigo, now()->addMinutes(5), function () use ($codigo) {
-            $areas = [];
-            $linhas = DB::table('cadastro_externo_imoveis')
-                ->whereRaw("TRIM(LEADING '0' FROM codigo_bairro) = ?", [$codigo])
-                ->whereNotNull('area_terreno_m2')
-                ->get(['inscricao', 'area_terreno_m2']);
-            foreach ($linhas as $l) {
-                if ($insc = InscricaoImobiliaria::normalizar($l->inscricao)) {
-                    $areas[$insc] = (float) $l->area_terreno_m2;
-                }
-            }
+        $chave = 'cadastro:areas-por-inscricao:' . $codigo;
+        if (is_array($guardadas = Cache::get($chave))) {
+            return $guardadas;
+        }
 
-            return $areas;
-        });
+        $areas = [];
+        $linhas = DB::table('cadastro_externo_imoveis')
+            ->whereRaw("TRIM(LEADING '0' FROM codigo_bairro) = ?", [$codigo])
+            ->whereNotNull('area_terreno_m2')
+            ->get(['inscricao', 'area_terreno_m2']);
+        foreach ($linhas as $l) {
+            if ($insc = InscricaoImobiliaria::normalizar($l->inscricao)) {
+                $areas[$insc] = (float) $l->area_terreno_m2;
+            }
+        }
+
+        // Dois pedidos do mapa no mesmo bairro disputam esta gravação, e o banco
+        // recusa um deles. Guardar é só para ganhar tempo: quem perdeu já tem as
+        // áreas e segue. Dentro de uma transação, não: a recusa pode ter desfeito
+        // o que veio antes, e quem grava precisa saber.
+        try {
+            Cache::put($chave, $areas, now()->addMinutes(5));
+        } catch (QueryException $e) {
+            if (DB::transactionLevel() > 0) {
+                throw $e;
+            }
+        }
+
+        return $areas;
     }
 }
