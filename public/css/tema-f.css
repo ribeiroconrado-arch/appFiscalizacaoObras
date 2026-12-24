@@ -586,7 +586,8 @@ body.login-bg{
    ══════════════════════════════════════════════════════════════ */
 
 /* O corpo do app rola só dentro da aba ativa; o mapa é a exceção (tela cheia) */
-/* top:68px = altura do cabeçalho (56) + 12 de respiro. Estava em 96, que
+/* O topo destas telas é 98px: a barra (56) + a faixa do caminho (42), sem folga
+   entre as duas (23/12/2026). Já esteve maior, medida que
    vinha de quando o cabeçalho ainda carregava a fileira de abas; sem elas,
    sobrava uma faixa vazia grande antes do primeiro filtro.
    Listas param acima da barra flutuante; o mapa corre por baixo dela, que é
@@ -1970,9 +1971,9 @@ body.nivel-quadras .leaflet-tooltip.rot.rot-quadra.rot-quadra-contorno{display:b
 
 /* ── SUB-CABEÇALHO ──
    De quem é o sistema à esquerda, onde se está à direita. Fixo logo abaixo do
-   cabeçalho, então as telas (que são position:fixed com top:68px) precisam
+   cabeçalho, então as telas (que são position:fixed com top:56px) precisam
    descer o equivalente à altura dele. */
-.subcab{position:fixed;top:68px;left:0;right:0;z-index:940;
+.subcab{position:fixed;top:56px;left:0;right:0;z-index:940;
   height:42px;box-sizing:border-box;
   display:flex;align-items:center;justify-content:space-between;gap:12px;
   padding:0 14px;background:var(--sur);border-bottom:1px solid var(--bord)}
@@ -1989,7 +1990,7 @@ body.nivel-quadras .leaflet-tooltip.rot.rot-quadra.rot-quadra-contorno{display:b
 .subcab-ico svg{width:17px;height:17px}
 
 /* As telas descem 42px: o sub-cabeçalho ocupa a faixa que era delas. */
-#t-painel, #t-busca, #t-documentos, #t-denuncias, #t-protocolos,#t-historico, #t-mapa{top:110px}
+#t-painel, #t-busca, #t-documentos, #t-denuncias, #t-protocolos,#t-historico, #t-mapa{top:98px}
 
 /* Em tela estreita o nome da entidade some e fica só o brasão — o módulo é a
    informação que muda, então é ela que tem prioridade no espaço. */
@@ -2058,7 +2059,7 @@ body.nivel-quadras .leaflet-tooltip.rot.rot-quadra.rot-quadra-contorno{display:b
    equivalente à altura dele, em vez de ir para o rodapé: lá disputaria lugar
    com o aviso do sistema, que é transitório e mais importante. O canto
    superior esquerdo segue livre — os controles do Leaflet ficam à direita. */
-.chip-estado{top:118px;left:12px;z-index:880;max-width:calc(100vw - 24px)}
+.chip-estado{top:106px;left:12px;z-index:880;max-width:calc(100vw - 24px)}
 
 /* ══════════════════════════════════════════════
    ABA "BCI" DA FICHA (cadastro municipal do imóvel)
@@ -2244,10 +2245,10 @@ body.nivel-quadras .leaflet-tooltip.rot.rot-quadra.rot-quadra-contorno{display:b
    ganha o lugar certo. */
 .cad-barra{
   /* 156px: uma linha ABAIXO do chip de contagem (118px), que por sua vez ficou
-     abaixo do sub-cabecalho (68 a 110px). A barra nasceu com top:66px, copiado
+     abaixo do sub-cabecalho (56 a 98px). A barra nasceu com top:66px, copiado
      do chip ANTES do sub-cabecalho existir — e passou a cair em cima dele.
      Quem mexer nesta altura confira as tres faixas juntas. */
-  position:fixed;top:156px;left:50%;transform:translateX(-50%);z-index:890;
+  position:fixed;top:144px;left:50%;transform:translateX(-50%);z-index:890;
   display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:center;
   /* `max-content` para a barra crescer até caber o conteúdo em UMA linha. Sem
      isso, a largura por ajuste automático parava em 590px e a barra quebrava em
@@ -3359,7 +3360,7 @@ body.nivel-quadras .leaflet-tooltip.rot.rot-quadra.rot-quadra-contorno{display:b
        Com `bottom` fixo, a ferramenta ativa — quatro linhas — ficava dentro de
        uma caixa branca de 660px de altura, quase toda vazia, tapando o mapa
        sem motivo. O teto continua existindo para o menu não passar do rodapé. */
-    left:12px; top:120px; max-height:calc(100vh - 136px); width:326px;
+    left:12px; top:108px; max-height:calc(100vh - 124px); width:326px;
     background:rgba(255,255,255,.97); border:1.5px solid var(--bord);
     border-radius:var(--rl); box-shadow:0 10px 32px rgba(0,0,0,.14);
     /* DUAS COLUNAS: régua encostada na borda, propriedades ao lado. A largura
@@ -3400,7 +3401,7 @@ body.nivel-quadras .leaflet-tooltip.rot.rot-quadra.rot-quadra-contorno{display:b
    está no mapa enquanto se desenha — é lá que ela precisa ser encontrada sem
    procurar. */
 .des-barra{
-  position:fixed; z-index:920; top:126px; left:50%; transform:translateX(-50%);
+  position:fixed; z-index:920; top:114px; left:50%; transform:translateX(-50%);
   display:flex; align-items:center; gap:8px; flex-wrap:wrap;
   max-width:calc(100vw - 24px);
   background:rgba(255,255,255,.97); border:1.5px solid var(--bord);
@@ -3707,7 +3708,7 @@ body.prancheta-aberta .mapa-barras{visibility:hidden}
 @media (min-width:600px){
   .desm-mesa{
     display:flex; flex-direction:column; position:fixed; z-index:901;
-    left:12px; top:120px; max-height:calc(100vh - 200px); width:340px;
+    left:12px; top:108px; max-height:calc(100vh - 188px); width:340px;
     background:rgba(255,255,255,.97); border:1.5px solid var(--bord);
     border-radius:var(--rl); box-shadow:0 10px 32px rgba(0,0,0,.14);
   }
@@ -3754,7 +3755,7 @@ body.prancheta-aberta .mapa-barras{visibility:hidden}
 
 /* Fica em cima do mapa, centralizado no alto — no mesmo lugar da barra de
    estado do cadastro, porque diz a mesma coisa: há algo em curso na tela. */
-.inativo-sair{position:fixed;z-index:902;top:122px;left:50%;transform:translateX(-50%);
+.inativo-sair{position:fixed;z-index:902;top:110px;left:50%;transform:translateX(-50%);
   background:var(--sur);box-shadow:0 4px 16px rgba(0,0,0,.16)}
 .inativo-sair[hidden]{display:none}
 
@@ -3789,7 +3790,7 @@ body.prancheta-aberta .mapa-barras{visibility:hidden}
 .cad-selo-sel:disabled{cursor:default}
 .cad-selo-sel.tem:hover{background:var(--gm)}
 
-/* O chip "N lotes carregados" fica em top:118px/left:12px — debaixo da mesa,
+/* O chip "N lotes carregados" fica em top:106px/left:12px — debaixo da mesa,
    que começa dois pixels abaixo no mesmo canto. Enquanto a mesa só aparecia
    quando alguém a abria, isso passava; com a régua permanente, o número de
    lotes vive escondido. Ele se desloca o quanto a mesa estiver ocupando. */

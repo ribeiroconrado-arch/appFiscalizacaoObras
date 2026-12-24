@@ -84,7 +84,7 @@
 /* Um único menu: a troca de posição não recria abas nem perde o estado. */
 @media(min-width:1280px){
   .abas{
-    top:110px;left:0;right:auto;bottom:0;width:var(--menu-largura);height:auto;
+    top:98px;left:0;right:auto;bottom:0;width:var(--menu-largura);height:auto;
     flex-direction:column;justify-content:flex-start;padding:16px 10px;gap:6px;
     border:0;border-right:1px solid var(--bord);box-shadow:none
   }
