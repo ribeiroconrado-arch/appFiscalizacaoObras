@@ -1236,6 +1236,7 @@ function calcularContorno(lotes, raio, vizinhos = []) {
   }
 
   _juntarQuaseEncostados(ficam, fabrica)
+  for (let i = 0; i < ficam.length; i++) ficam[i] = _soldarEncontros(ficam[i], fabrica)
 
   let geometry = _multiPoligonoLonLat(ficam.map(p => escritor.write(p).coordinates), plano)
   // Conferência JÁ EM LON/LAT, como o servidor confere: o arredondamento da
@@ -1287,6 +1288,75 @@ function _juntarQuaseEncostados(ficam, fabrica) {
     ficam[i] = junto.getGeometryN(0)
     ficam.splice(j, 1)
   }
+}
+
+/** Bordas do mesmo polígono a menos disto (m) uma da outra: o MySQL as dá como cruzadas. */
+const CONTORNO_ENCONTRO_M = 0.02
+/** Meio lado (m) do remendo que solda o encontro. */
+const CONTORNO_SOLDA_M = 0.1
+
+/**
+ * ENCONTRO DE QUINAS: a borda que quase se toca em si mesma (quina com quina,
+ * ou furo colado na borda) é válida no plano, e o MySQL, sobre o elipsoide, a
+ * recusa como "linhas se cruzando" em QUALQUER raio (Primavera II, 23/12/2026:
+ * 1,7 mm na divisa com o Primavera I, depois do acerto dos lotes). Crescer e
+ * encolher (_limparContorno) não cura: refaz a mesma quina. Aqui cada encontro
+ * ganha um remendo de 20 cm de lado, e o gargalo deixa de existir.
+ * Polígono sem encontro volta intacto; se a solda não der num polígono só e
+ * válido, também.
+ */
+function _soldarEncontros(p, fabrica) {
+  const J = window.jsts
+  let atual = p
+  for (let volta = 0; volta < 4; volta++) {
+    const pontos = _encontrosDaBorda(atual)
+    if (!pontos.length) return atual
+    const m = CONTORNO_SOLDA_M
+    const remendos = pontos.map(([x, y]) => fabrica.createPolygon(fabrica.createLinearRing(
+      [[-m, -m], [m, -m], [m, m], [-m, m], [-m, -m]].map(([a, b]) => new J.geom.Coordinate(x + a, y + b))), []))
+    let novo
+    try {
+      novo = _unirComSeguranca(fabrica, [atual, ...remendos])
+      novo = J.precision.GeometryPrecisionReducer.reduce(novo, new J.geom.PrecisionModel(100))
+    } catch { return atual }
+    if (novo.getGeometryType() !== 'Polygon' || !novo.isValid()) return atual
+    atual = novo
+  }
+  return atual
+}
+
+/** Os pontos em que dois lados não vizinhos da borda (ou dos furos) quase se tocam. */
+function _encontrosDaBorda(p) {
+  const lados = []
+  const juntar = (anel, k) => {
+    const c = anel.getCoordinates(), n = c.length - 1
+    for (let i = 0; i < n; i++) {
+      const a = c[i], b = c[i + 1]
+      lados.push({ k, i, n, a, b, x0: Math.min(a.x, b.x), x1: Math.max(a.x, b.x), y0: Math.min(a.y, b.y), y1: Math.max(a.y, b.y) })
+    }
+  }
+  juntar(p.getExteriorRing(), 0)
+  for (let h = 0; h < p.getNumInteriorRing(); h++) juntar(p.getInteriorRingN(h), h + 1)
+  lados.sort((u, v) => u.x0 - v.x0)
+
+  const D = CONTORNO_ENCONTRO_M, pontos = []
+  const perto = (c, l) => {   // o ponto do lado mais perto de c
+    const dx = l.b.x - l.a.x, dy = l.b.y - l.a.y, q = dx * dx + dy * dy
+    const t = q ? Math.max(0, Math.min(1, ((c.x - l.a.x) * dx + (c.y - l.a.y) * dy) / q)) : 0
+    const x = l.a.x + t * dx, y = l.a.y + t * dy
+    return { d: Math.hypot(c.x - x, c.y - y), x: (c.x + x) / 2, y: (c.y + y) / 2 }
+  }
+  for (let u = 0; u < lados.length; u++) {
+    const s = lados[u]
+    for (let v = u + 1; v < lados.length && lados[v].x0 <= s.x1 + D; v++) {
+      const t = lados[v]
+      if (t.y0 > s.y1 + D || t.y1 < s.y0 - D) continue
+      if (s.k === t.k) { const dif = Math.abs(s.i - t.i); if (dif <= 1 || dif === s.n - 1) continue }
+      const m = [perto(s.a, t), perto(s.b, t), perto(t.a, s), perto(t.b, s)].sort((e, f) => e.d - f.d)[0]
+      if (m.d < D && !pontos.some(([x, y]) => Math.hypot(x - m.x, y - m.y) < D)) pontos.push([m.x, m.y])
+    }
+  }
+  return pontos
 }
 
 /**
