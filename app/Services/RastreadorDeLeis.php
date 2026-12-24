@@ -12,19 +12,22 @@ use Illuminate\Support\Str;
 use RuntimeException;
 
 /**
- * O RASTREADOR DE LEIS DE ZONEAMENTO (24/12/2026).
+ * O RASTREADOR DE LEIS (24/12/2026).
  *
  * Lê a consulta pública da Câmara (SAPL) e separa as leis e os projetos cuja
- * ementa fala de zoneamento. Só AVISA, no sino do curador: nenhuma zona muda
- * sozinha, porque a ementa não diz quais lotes a lei alcança.
+ * ementa fala de zoneamento, mexe numa lei da aba Legislação ou trata de
+ * assunto de Obras ou Posturas (LeisAcompanhadas). Só AVISA, no sino: nem zona
+ * nem artigo mudam sozinhos, porque a ementa não traz o texto novo.
  *
  * Pergunta pelo que foi EDITADO desde a última vez, não pelo que tem data nova:
- * assim aparece também a lei antiga que a Câmara corrigiu.
+ * assim aparece também a lei antiga que a Câmara corrigiu. Quando muda o que
+ * está cadastrado em Legislação, relê a Câmara inteira: o que já mexeu na lei
+ * antes aparece na aba dela, e só o recente vai para o sino.
  *
  * A Câmara não tem os decretos do prefeito, e é neles que está a zona dos
  * loteamentos novos: esses vêm do diário oficial, pelo RastreadorDoDioprima.
  *
- * Roda uma vez por dia, depois da resposta, quando um curador usa o sistema
+ * Roda uma vez por dia, depois da resposta, quando alguém usa o sistema
  * (PainelController::notificacoes), ou por `cadastro:rastrear-leis`.
  */
 final class RastreadorDeLeis
@@ -39,6 +42,9 @@ final class RastreadorDeLeis
 
     private const ULTIMA = 'rastreador-leis:ultima';
 
+    /** As leis cadastradas na última consulta (LeisAcompanhadas::digital). */
+    private const DIGITAL = 'rastreador-leis:legislacao';
+
     private const ULTIMA_DO_DIARIO = 'rastreador-leis:ultima-dioprima';
 
     /** Edições do Dioprima por vez quando roda atrás de uma tela; o resto fica para a hora seguinte. */
@@ -50,11 +56,11 @@ final class RastreadorDeLeis
         'projeto' => ['caminho' => 'materia/materialegislativa', 'tipos' => '19,23,25,29,31,35,36,39', 'data' => 'data_apresentacao'],
     ];
 
-    public function __construct(private RastreadorDoDioprima $diario)
+    public function __construct(private RastreadorDoDioprima $diario, private LeisAcompanhadas $acompanhadas)
     {
     }
 
-    /** O motivo do aviso, ou null quando a ementa não interessa. */
+    /** O motivo do aviso de zoneamento, ou null quando a ementa não fala dele. */
     public static function motivo(string $ementa): ?string
     {
         $t = Str::lower(Str::ascii($ementa));
@@ -73,7 +79,8 @@ final class RastreadorDeLeis
         foreach ([self::ULTIMA => fn () => $this->rastrear(),
             self::ULTIMA_DO_DIARIO => fn () => $this->rastrearDiario(self::EDICOES_POR_VEZ)] as $chave => $rodar) {
             $ultima = Cache::get($chave);
-            if (($ultima && Carbon::parse($ultima)->gt(now()->subDay())) || ! Cache::add($chave . ':vez', 1, 3600)) {
+            $leiMudou = $chave === self::ULTIMA && Cache::get(self::DIGITAL) !== $this->acompanhadas->digital();
+            if (($ultima && ! $leiMudou && Carbon::parse($ultima)->gt(now()->subDay())) || ! Cache::add($chave . ':vez', 1, 3600)) {
                 continue;
             }
             try {
@@ -100,40 +107,44 @@ final class RastreadorDeLeis
     public function rastrear(): int
     {
         $ultima = Cache::get(self::ULTIMA);
+        $digital = $this->acompanhadas->digital();
+        $varredura = ! $ultima || Cache::get(self::DIGITAL) !== $digital;
         // Dois dias de folga: repetir não avisa de novo.
-        $desde = $ultima ? Carbon::parse($ultima)->subDays(2)->toDateString() : null;
-        $primeira = ! DB::table('leis_rastreadas')->where('fonte', '!=', 'decreto')->exists();
+        $desde = $varredura ? null : Carbon::parse($ultima)->subDays(2)->toDateString();
         $inicio = now();
 
         $achadas = [];
         foreach (self::FONTES as $fonte => $f) {
-            // Na primeira vez, os projetos em andamento do último semestre também entram.
-            $de = $desde ?? ($fonte === 'norma' ? self::TEXTO_ATE : now()->subMonths(6)->toDateString());
+            // Na varredura, todas as leis (as antigas não têm data de edição) e os projetos mexidos no último semestre.
+            $de = $desde ?? ($fonte === 'norma' ? null : now()->subMonths(6)->toDateString());
             foreach ($this->ler($f, $de) as $x) {
-                if ($motivo = self::motivo((string) ($x['ementa'] ?? ''))) {
+                $ementa = (string) ($x['ementa'] ?? '');
+                $motivo = self::motivo($ementa);
+                if ($motivo || $this->acompanhadas->interesse($ementa)) {
                     $achadas[] = [$fonte, $x, $motivo, $x[$f['data']] ?? null];
                 }
             }
         }
 
         $avisos = 0;
-        DB::transaction(function () use ($achadas, $primeira, &$avisos) {
+        DB::transaction(function () use ($achadas, $varredura, &$avisos) {
             foreach ($achadas as [$fonte, $x, $motivo, $data]) {
-                $avisos += (int) $this->guardar($fonte, $x, $motivo, $data, $primeira);
+                $avisos += (int) $this->guardar($fonte, $x, $motivo, $data, $varredura);
             }
         });
         Cache::forever(self::ULTIMA, $inicio->toIso8601String());
+        Cache::forever(self::DIGITAL, $digital);
 
         return $avisos;
     }
 
     /** @return list<array<string,mixed>> */
-    private function ler(array $fonte, string $desde): array
+    private function ler(array $fonte, ?string $desde): array
     {
         $tudo = [];
         for ($pagina = 1; $pagina <= 20; $pagina++) {
-            $r = Http::connectTimeout(6)->timeout(25)->acceptJson()->get(self::SITE . '/api/' . $fonte['caminho'] . '/', [
-                'ultima_edicao__gte' => $desde, 'tipo__in' => $fonte['tipos'], 'o' => 'id', 'page_size' => 100, 'page' => $pagina,
+            $r = Http::connectTimeout(6)->timeout(25)->acceptJson()->get(self::SITE . '/api/' . $fonte['caminho'] . '/', ($desde ? ['ultima_edicao__gte' => $desde] : []) + [
+                'tipo__in' => $fonte['tipos'], 'o' => 'id', 'page_size' => 100, 'page' => $pagina,
             ]);
             $d = $r->json();
             if (! $r->successful() || ! is_array($d['results'] ?? null)) {
@@ -149,7 +160,7 @@ final class RastreadorDeLeis
     }
 
     /** Grava o registro; true quando ele passa a ter aviso. */
-    private function guardar(string $fonte, array $x, string $motivo, ?string $data, bool $primeira): bool
+    private function guardar(string $fonte, array $x, ?string $motivo, ?string $data, bool $varredura): bool
     {
         $ementa = trim(preg_replace('/\s+/u', ' ', $x['ementa']));
         $arquivo = (string) ($x['texto_integral'] ?? $x['texto_original'] ?? '');
@@ -160,13 +171,15 @@ final class RastreadorDeLeis
         if ($antes && $antes->assinatura === $assinatura) {
             return false;
         }
-        $jaNoTexto = $fonte === 'norma' && $data !== null && $data <= self::TEXTO_ATE;
+        // Lei que não é novidade: a do zoneamento que já está no texto, ou a de antes do prazo do aviso.
+        $antiga = $fonte === 'norma' && $data !== null
+            && ($data < now()->subDays(self::DIAS_DE_AVISO)->toDateString() || ($motivo !== null && $data <= self::TEXTO_ATE));
         $situacao = match (true) {
             // Projeto encerrado: se virou lei, ela aparece como lei.
             $fonte === 'projeto' && ! ($x['em_tramitacao'] ?? false) => 'historico',
-            (bool) $antes, $jaNoTexto && ! $primeira => 'corrigida',
-            $jaNoTexto                               => 'historico',
-            default                                  => 'nova',
+            (bool) $antes, $antiga && ! $varredura => 'corrigida',
+            $antiga                                => 'historico',
+            default                                => 'nova',
         };
         DB::table('leis_rastreadas')->updateOrInsert($chave, [
             'titulo' => Str::limit((string) ($x['__str__'] ?? ''), 190), 'data' => $data, 'ementa' => $ementa, 'motivo' => $motivo,
@@ -184,10 +197,51 @@ final class RastreadorDeLeis
             ->orderByDesc('data')->orderByDesc('id')->get();
     }
 
-    /** Os avisos do sino. @return list<array<string,mixed>> */
-    public function avisos(): array
+    /**
+     * O que mexeu em cada lei cadastrada, da mais nova para a mais velha: a
+     * aba Legislação mostra. Projeto, só o que ainda anda.
+     *
+     * @return array<int,list<array<string,mixed>>> id da legislação => atos
+     */
+    public function mudancasPorLei(): array
     {
-        $avisos = $this->comAviso()->map(fn ($l) => [
+        $porLei = [];
+        foreach (DB::table('leis_rastreadas')->where(fn ($q) => $q->where('fonte', '!=', 'projeto')->orWhere('situacao', '!=', 'historico'))
+            ->orderByDesc('data')->orderByDesc('id')->get() as $l) {
+            foreach (collect($this->acompanhadas->citadas($l->ementa))->groupBy('id') as $id => $c) {
+                $porLei[$id][] = ['titulo' => $l->titulo, 'data' => $l->data ? Carbon::parse($l->data)->format('d/m/Y') : null,
+                    'ementa' => $l->ementa, 'url' => self::endereco($l), 'projeto' => $l->fonte === 'projeto', 'altera' => $c->contains('altera', true)];
+            }
+        }
+
+        return $porLei;
+    }
+
+    /**
+     * Por que este registro interessa a quem está olhando; null quando não interessa.
+     * O zoneamento é do curador, em Obras; o resto, de quem trabalha no módulo.
+     */
+    private function motivoPara(object $l, string $modulo, bool $curador): ?string
+    {
+        $motivos = array_filter([
+            $modulo === 'obras' && $curador ? $l->motivo : null,
+            $this->acompanhadas->interesse($l->ementa)[$modulo] ?? null,
+        ]);
+
+        return $motivos ? implode('. ', $motivos) : null;
+    }
+
+    /**
+     * Os avisos do sino.
+     *
+     * @param  bool  $curador  recebe o que é só de zoneamento
+     * @param  bool  $cuida    recebe também as falhas do rastreador
+     * @return list<array<string,mixed>>
+     */
+    public function avisos(string $modulo = 'obras', bool $curador = true, bool $cuida = true): array
+    {
+        $avisos = $this->comAviso()->each(fn ($l) => $l->porque = $this->motivoPara($l, $modulo, $curador))
+            ->filter(fn ($l) => $l->porque !== null)->values()->map(fn ($l) => [
             'leitura_id' => "lei-{$l->fonte}-{$l->sapl_id}-" . substr($l->assinatura, 0, 8),
             'tipo'   => 'lei',
             'titulo' => match (true) {
@@ -196,16 +250,20 @@ final class RastreadorDeLeis
                 $l->fonte === 'projeto'      => 'Projeto na Câmara: ',
                 default                      => 'Lei nova: ',
             } . $l->titulo,
-            'texto'  => $l->motivo . '. ' . Str::limit($l->ementa, 260),
+            'texto'  => $l->porque . '. ' . Str::limit($l->ementa, 260),
             'quando' => $l->data ? Carbon::parse($l->data)->format('d/m/Y') : '',
             'url'    => self::endereco($l),
             'onde'   => $l->fonte === 'decreto' ? 'Abrir a edição do Dioprima' : 'Abrir no site da Câmara',
         ])->all();
 
+        if (! $cuida) {
+            return $avisos;
+        }
+
         // Edição que não deu para ler pode esconder um decreto: alguém precisa abrir.
         foreach ($this->edicoesIlegiveis() as $e) {
             $avisos[] = ['leitura_id' => 'dioprima-' . $e->codigo, 'tipo' => 'lei', 'titulo' => 'Dioprima não lido: ' . $e->titulo,
-                'texto' => "O rastreador não conseguiu ler esta edição: {$e->erro}. Confira se ela traz decreto de zoneamento ou de loteamento.",
+                'texto' => "O rastreador não conseguiu ler esta edição: {$e->erro}. Confira se ela traz decreto de zoneamento, de loteamento ou das leis cadastradas.",
                 'quando' => Carbon::parse($e->lida_em)->format('d/m/Y'), 'url' => $e->url, 'onde' => 'Abrir a edição do Dioprima'];
         }
 

@@ -448,7 +448,7 @@ function renderLeis() {
       <div class="par-linha${l.ativa ? '' : ' par-linha-inativa'}">
         <div class="principal clicavel" title="Clique para visualizar" onclick="abrirLei(${l.id})">
           <b>${esc(l.numero)} · ${esc(l.nome)}</b>
-          <span>${l.artigos.length} artigo(s) · defesa em ${esc(l.prazo_defesa_dias)} dia(s) úteis${l.ativa ? '' : ' · inativa'}</span>
+          <span>${l.artigos.length} artigo(s) · defesa em ${esc(l.prazo_defesa_dias)} dia(s) úteis${l.ativa ? '' : ' · inativa'}${rotuloMudancas(l)}</span>
         </div>
         <div class="par-acoes">
           <button type="button" class="btn sm" onclick="abrirLei(${l.id}, 'artigos')">Artigos ›</button>
@@ -457,6 +457,23 @@ function renderLeis() {
         </div>
       </div>`).join('')
     || `<div class="lista-vazia">${termo ? 'Nenhuma lei encontrada.' : 'Nenhuma lei cadastrada.'}</div>`
+}
+
+/** @param {Object} l */
+function rotuloMudancas(l) {
+  const n = (l.mudancas || []).filter(m => m.altera && !m.projeto).length
+  return n ? ` · ${n === 1 ? '1 ato altera' : n + ' atos alteram'} esta lei` : ''
+}
+
+/** O que a Câmara e o Dioprima publicaram mexendo na lei (RastreadorDeLeis::mudancasPorLei). @param {Object} l */
+function mudancasDaLei(l) {
+  if (!l.mudancas?.length) return ''
+  return `<div class="ed-grupo lei-mudancas"><div class="ed-grupo-tit">O que mexeu nesta lei</div>
+    <p class="cad-dica">Achado pela ementa. Confira se os artigos cadastrados já trazem a redação atual. Decretos, só os publicados depois de 18/12/2026.</p>
+    ${l.mudancas.map(m => `<div class="par-linha"><div class="principal">
+      <b><a href="${esc(m.url)}" target="_blank" rel="noopener">${esc(m.titulo)}</a></b>
+      <span>${m.projeto ? 'Projeto em andamento' : m.altera ? 'Altera ou revoga' : 'Só cita'} · ${esc(m.data || 'sem data')} · ${esc(m.ementa)}</span></div></div>`).join('')}
+  </div>`
 }
 
 /**
@@ -615,7 +632,7 @@ function renderDetalheLei(l) {
   if (parState.subLei === 'dados') {
     // Em edição só quando se pediu (Editar, ou lei nova); senão, leitura.
     const editando = parEditando('leis', nova ? 'novo' : l.id) && !parState.ed.ver
-    document.getElementById('lista-leis').innerHTML = formLei(l, !editando)
+    document.getElementById('lista-leis').innerHTML = formLei(l, !editando) + (editando ? '' : mudancasDaLei(l))
     return
   }
   if (parState.subLei === 'textos') { renderTextosDaLei(l); return }

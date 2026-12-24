@@ -9,6 +9,8 @@ $app = require __DIR__.'/../bootstrap/app.php';
 $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 
 use App\Models\User;
+use App\Models\Legislacao;
+use App\Services\LeisAcompanhadas;
 use App\Services\RastreadorDeLeis;
 use App\Services\RastreadorDoDioprima;
 use Illuminate\Support\Facades\Cache;
@@ -121,18 +123,62 @@ try {
     Cache::forever('rastreador-leis:ultima-dioprima', now()->subDays(8)->toIso8601String());
     confere($caiu && $svc->avisos()[0]['titulo'] === 'O rastreador do Dioprima está parado', 'sem o pdftotext, para e diz que está parado');
 
+    echo "Leis da aba Legislação\n";
+    $num = fn (string $n, string $nome, ?int $ano = null) => implode(', ', array_column(LeisAcompanhadas::numeros($n, $nome, $ano), 'rotulo'));
+    confere($num('1.420', 'Lei 1.420/14 e Dec. 1.450/14 - RESID. SÓLIDOS', 2014) === 'Lei 1.420/2014, Decreto 1.450/2014'
+        && $num('LC 001/2023', 'Código de Obras') === 'Lei Complementar 1/2023' && $num('723', 'Sossego', 2002) === 'Lei 723/2002'
+        && $num('Lei 500/1998', 'Lei 500/98 - CÓD. POSTURAS', 1998) === 'Lei 500/1998', 'lê o número do jeito que foi cadastrado');
+    DB::table('legislacoes')->update(['ativa' => false, 'numero' => DB::raw("concat('x', id)")]);
+    $nova = fn (string $modulo, string $numero, string $nome) => Legislacao::withoutEvents(fn () => Legislacao::create(['modulo' => $modulo, 'numero' => $numero, 'nome' => $nome, 'ativa' => true]));
+    $sossego = $nova('posturas', 'Lei 723/2002', 'Sossego'); $codigo = $nova('obras', 'LC 001/2023', 'Código de Obras');
+    $la = app(LeisAcompanhadas::class);
+    $cita = fn (string $t) => array_map(fn ($c) => $c['rotulo'] . ($c['altera'] ? ' altera' : ''), $la->citadas($t));
+    confere($cita('Altera o art. 98 da Lei Complementar nº 001/2023') === ['Lei Complementar 1/2023 altera'] && $cita('Altera a Lei Complementar nº 01, de 15 de dezembro de 2023') !== [], 'lei complementar pelo número e ano');
+    confere($cita('Altera a Lei nº 1.285, de 01 de fevereiro de 2023') === [] && $cita('Altera a Lei Complementar nº 1, de 3 de maio de 2019') === [], 'dia do mês e complementar de outro ano, não');
+    confere($cita('Regulariza o que está em desacordo com a Lei Municipal n° 723, de 16 de abril de 2002') === ['Lei 723/2002'], 'citar não é alterar');
+    confere($cita('Altera os artigos 722 e 723 da Lei nº 900/2010') === [] && $cita('Nos termos da Lei Federal nº 723/2002') === [] && $cita('Altera a Lei nº 1.723/2002') === [], 'número de artigo, lei federal e outra lei, não');
+    confere(array_keys($la->interesse('Atualiza o valor da Unidade Padrão Fiscal')) === ['obras', 'posturas'] && array_keys($la->interesse('Dispõe sobre caçambas de entulho')) === ['posturas']
+        && array_keys($la->interesse('Disciplina a construção de calçadas')) === ['obras'] && $la->interesse('Denomina praça') === [], 'assunto de cada módulo, e a UPF nos dois');
+
+    DB::table('leis_rastreadas')->delete(); DB::table('dioprima_edicoes')->delete(); $status = 200;
+    $dia = fn (int $n) => now()->subDays($n)->toDateString();
+    $normas = [$lei(20, '2019-12-04', 'Altera a Lei nº 723, de 16 de abril de 2002'), $lei(21, $dia(20), 'Revoga a Lei nº 723/2002'), $lei(22, $dia(10), 'Altera a Lei nº 1.820, de 2019'), $lei(23, $dia(5), 'Denomina praça')];
+    $projetos = [$pl(24, true, 'Altera a Lei Complementar nº 1/2023')];
+    $ler = function () use (&$svc) { $svc = app(RastreadorDeLeis::class); return $svc->rastrear(); };
+    confere($ler() === 2 && $sit(20) === 'historico' && $sit(21) === 'nova' && $sit(22) === null, 'cadastrou a lei: o recente avisa, o antigo só fica registrado');
+    confere(count($svc->avisos('posturas', false, false)) === 1 && str_starts_with($svc->avisos('posturas', false, false)[0]['texto'], 'Altera ou revoga a Lei 723/2002, cadastrada na Legislação')
+        && array_column($svc->avisos('obras', false, false), 'titulo') === ['Projeto na Câmara: Projeto 24'], 'cada módulo recebe o seu');
+    $m = $svc->mudancasPorLei();
+    confere(count($m[$sossego->id]) === 2 && $m[$sossego->id][0]['altera'] && $m[$codigo->id][0]['projeto'], 'a aba da lei mostra tudo o que mexeu nela');
+    confere($ler() === 0, 'nada mudou, nenhum aviso repetido');
+    $ambulantes = $nova('posturas', 'Lei 1.820/19', 'Ambulantes');
+    app(RastreadorDeLeis::class)->seVencido();
+    confere($sit(22) === null, 'na mesma hora ainda não consulta de novo');
+    Cache::forget('rastreador-leis:ultima:vez'); app(RastreadorDeLeis::class)->seVencido();
+    confere($sit(22) === 'nova' && isset(app(RastreadorDeLeis::class)->mudancasPorLei()[$ambulantes->id]), 'lei cadastrada depois: olha para trás sem esperar o dia seguinte');
+    $ambulantes->updateQuietly(['ativa' => false]);
+    confere(! isset(app(RastreadorDeLeis::class)->mudancasPorLei()[$ambulantes->id]) && count(app(RastreadorDeLeis::class)->avisos('posturas', false, false)) === 1, 'lei desativada deixa de avisar');
+    DB::table('leis_rastreadas')->insert(['fonte' => 'norma', 'sapl_id' => 30, 'titulo' => 'Lei 30', 'data' => $dia(1), 'ementa' => 'Aprova o plano diretor', 'motivo' => 'Pode afetar o zoneamento', 'assinatura' => 'z', 'situacao' => 'nova', 'avisada_em' => now()]);
+    confere(count($svc->avisos('obras', true, false)) === 2 && count($svc->avisos('obras', false, false)) === 1, 'o que é só de zoneamento continua só com o curador');
+    config(['services.pdftotext' => PHP_BINARY]); $statusDiario = 200;
+    $edicoes = array_fill_keys(range(8540, 8553), '') + [8570 => $enche . "DECRETO Nº 2.950 DE 14 DE JANEIRO DE 2027\n“Atualiza o valor da Unidade Padrão Fiscal do Muni-\ncípio”.\n"];
+    confere($svc->rastrearDiario(5)['avisos'] === 1 && str_contains(json_encode($svc->avisos('posturas', false, false), JSON_UNESCAPED_UNICODE), 'Trata da UPF'), 'o decreto da UPF, no Dioprima');
+
     echo "Quem recebe\n";
     $tem = function (User $u) use ($app) {
         Illuminate\Support\Facades\Auth::login($u);
         $r = Illuminate\Http\Request::create('/api/notificacoes'); $r->setUserResolver(fn () => $u);
         $d = $app->call([app(App\Http\Controllers\PainelController::class), 'notificacoes'], ['request' => $r])->getData(true);
-        return (bool) array_filter($d['notificacoes'], fn ($a) => ($a['tipo'] ?? '') === 'lei');
+        return array_column(array_filter($d['notificacoes'], fn ($a) => ($a['tipo'] ?? '') === 'lei'), 'titulo');
     };
     $todos = User::where('ativo', true)->get();
     $curador = $todos->first(fn (User $u) => $u->podeCurarCadastro() && $u->canEdit() && App\Support\Modulo::ativo($u) === 'obras');
+    confere($curador && in_array('Lei nova: Lei 30', $tem($curador), true), 'o curador, com o zoneamento');
     $outro = $todos->first(fn (User $u) => ! $u->podeCurarCadastro());
-    confere($curador && $tem($curador), 'o curador');
-    confere($outro && ! $tem($outro), 'e mais ninguém');
+    $outro->forceFill(['perfil' => 'comum', 'tipo_usuario' => 'agente']);
+    confere($outro->canEdit() && in_array('Projeto na Câmara: Projeto 24', $tem($outro), true) && ! in_array('Lei nova: Lei 30', $tem($outro), true), 'o agente, só as leis do módulo dele');
+    $outro->forceFill(['perfil' => 'viewer']);
+    confere($tem($outro) === [], 'quem só consulta, nada');
 } finally {
     DB::rollBack();
 }

@@ -34,6 +34,10 @@ final class RastreadorDoDioprima
     private const MESES = ['JANEIRO' => 1, 'FEVEREIRO' => 2, 'MARCO' => 3, 'ABRIL' => 4, 'MAIO' => 5, 'JUNHO' => 6,
         'JULHO' => 7, 'AGOSTO' => 8, 'SETEMBRO' => 9, 'OUTUBRO' => 10, 'NOVEMBRO' => 11, 'DEZEMBRO' => 12];
 
+    public function __construct(private LeisAcompanhadas $acompanhadas)
+    {
+    }
+
     /**
      * Lê até $maximo edições ainda não lidas, da mais velha para a mais nova.
      *
@@ -47,7 +51,7 @@ final class RastreadorDoDioprima
         foreach (array_slice($novas, 0, $maximo) as $e) {
             [$texto, $erro] = $this->texto($e['url'], $programa);
             DB::transaction(function () use ($e, $texto, $erro, &$avisos) {
-                foreach ($texto === null ? [] : self::decretos($texto) as $d) {
+                foreach ($texto === null ? [] : self::decretos($texto, $this->acompanhadas) as $d) {
                     $avisos += (int) $this->guardar($d, $e);
                 }
                 DB::table('dioprima_edicoes')->insert(['codigo' => $e['codigo'], 'titulo' => Str::limit($e['titulo'], 180),
@@ -169,7 +173,7 @@ final class RastreadorDoDioprima
      *
      * @return list<array{numero:int,ano:int,data:?string,ementa:string,motivo:string,zonas:list<string>}>
      */
-    public static function decretos(string $texto): array
+    public static function decretos(string $texto, ?LeisAcompanhadas $acompanhadas = null): array
     {
         // Sem o cabeçalho das páginas e com a palavra partida no fim da linha inteira de novo.
         $texto = preg_replace(['/\r/', '/^(_{5,}|E-mails: |DIOPRIMA - |\d{1,3}$).*\n/mu', '/(?<=\p{L})-\n(?=\p{L})/u'], '', $texto);
@@ -196,7 +200,7 @@ final class RastreadorDoDioprima
                 preg_match('/altera|retifica|revoga|nova reda/iu', $ementa) && preg_match('/projeto de loteamento/iu', $corpo) => 'Pode afetar o zoneamento',
                 default => null,
             };
-            if ($motivo === null) {
+            if ($motivo === null && ! $acompanhadas?->interesse($ementa)) {
                 continue;
             }
             if (preg_match('/\bdenominad[oa]s?:?\s+(?:de\s+)?((?:LOTEAMENTO|CONDOM[IÍ]NIO|RESIDENCIAL|["“])[^,;]{3,110}?)(?:["”]?\s*,|["”]\.)/u', $corpo, $n)
@@ -248,7 +252,7 @@ final class RastreadorDoDioprima
         DB::table('leis_rastreadas')->updateOrInsert($chave, [
             'titulo' => sprintf('Decreto %s/%d', number_format($d['numero'], 0, '', '.'), $d['ano']),
             'url' => $edicao['url'], 'data' => $d['data'], 'ementa' => Str::limit($d['ementa'], 700) . ' (' . $edicao['titulo'] . ')',
-            'motivo' => Str::limit($d['motivo'], 76), 'assinatura' => $assinatura, 'situacao' => $antes ? 'corrigida' : 'nova',
+            'motivo' => $d['motivo'] === null ? null : Str::limit($d['motivo'], 76), 'assinatura' => $assinatura, 'situacao' => $antes ? 'corrigida' : 'nova',
             'avisada_em' => now(), 'created_at' => $antes->created_at ?? now(), 'updated_at' => now(),
         ]);
 

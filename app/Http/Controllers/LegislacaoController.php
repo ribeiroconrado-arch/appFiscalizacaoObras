@@ -31,8 +31,9 @@ class LegislacaoController extends Controller
     }
 
     /** GET /api/legislacao — leis com os artigos e os termos de busca. */
-    public function index(): JsonResponse
+    public function index(\App\Services\RastreadorDeLeis $rastreador): JsonResponse
     {
+        $mudancas = $rastreador->mudancasPorLei();
         // As leis do módulo ativo: o administrador cuida das de cada
         // fiscalização trocando de módulo no cabeçalho.
         $leis = Legislacao::doModulo()->with(['artigos' => fn ($q) => $q->orderBy('numero'), 'artigos.cumulados.legislacao'])
@@ -51,6 +52,8 @@ class LegislacaoController extends Controller
                 'ciencia_notificacao' => $l->ciencia_notificacao,
                 'ciencia_auto'      => $l->ciencia_auto,
                 'ativa'             => $l->ativa,
+                // O que a Câmara e o Dioprima publicaram mexendo nela.
+                'mudancas'          => $mudancas[$l->id] ?? [],
                 // Posturas: o formulário da Lei 723 e as peças de apreensão.
                 'modulo'            => $l->modulo,
                 'formulario_tipo'   => $l->formulario_tipo,

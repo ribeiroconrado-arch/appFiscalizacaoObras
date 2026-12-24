@@ -9,7 +9,7 @@ class RastrearLeis extends Command
 {
     protected $signature = 'cadastro:rastrear-leis';
 
-    protected $description = 'Procura na Câmara e no Dioprima o que pode mudar o zoneamento';
+    protected $description = 'Procura na Câmara e no Dioprima o que mexe no zoneamento e nas leis cadastradas';
 
     public function handle(RastreadorDeLeis $svc): int
     {

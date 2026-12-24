@@ -558,7 +558,7 @@ class PainelController extends Controller
 
     /**
      * GET /api/notificacoes — avisos ligados aos ATOS DO PRÓPRIO USUÁRIO e, para
-     * o curador em Obras, as leis que podem mudar o zoneamento (RastreadorDeLeis).
+     * quem trabalha no módulo, as leis que mexem nele (RastreadorDeLeis).
      *
      * Calculado sob demanda, sem tabela de notificações: com este volume, uma
      * consulta é mais barata e sempre coerente com o estado real. Tabela só se
@@ -605,8 +605,9 @@ class PainelController extends Controller
         }
 
         $u = $request->user();
-        if ($u->podeCurarCadastro() && $u->canEdit() && Modulo::ativo($u) === 'obras') {
-            array_push($avisos, ...$leis->avisos());
+        if ($u->canEdit()) {
+            $curador = $u->podeCurarCadastro() && Modulo::ativo($u) === 'obras';
+            array_push($avisos, ...$leis->avisos(Modulo::ativo($u), $curador, $curador || $u->isAdmin()));
             app()->terminating(fn () => $leis->seVencido());   // depois da resposta: não atrasa a tela
         }
 
