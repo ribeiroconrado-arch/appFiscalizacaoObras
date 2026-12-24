@@ -54,8 +54,48 @@ function camadaLigada(id) {
   return _camadasEscolha[id] ?? c.padrao ?? true
 }
 
+/**
+ * O PAINEL SÓ MARCA (24/12/2026, pedido dele): cada troca fica aqui até o
+ * "Aplicar", e só então o mapa carrega. Fechar o painel sem aplicar desfaz.
+ * @type {Object<string, boolean>}
+ */
+let _camadasMarcadas = {}
+/** Duas camadas que pintam a quadra: juntas, nenhuma das cores se lê. */
+const CAMADAS_QUE_SE_EXCLUEM = ['zoneamento', 'etapas']
+
+/** Como a camada está no painel: a marca ainda não aplicada ou, sem ela, a do mapa. */
+function camadaMarcada(id) { return _camadasMarcadas[id] ?? camadaLigada(id) }
+
+/** @param {string} id @param {boolean} ligada */
+function marcarCamada(id, ligada) {
+  const marcar = (c, v) => { if (v === camadaLigada(c)) delete _camadasMarcadas[c]; else _camadasMarcadas[c] = v }
+  marcar(id, !!ligada)
+  if (ligada && CAMADAS_QUE_SE_EXCLUEM.includes(id)) CAMADAS_QUE_SE_EXCLUEM.filter(c => c !== id).forEach(c => marcar(c, false))
+  pintarPainelCamadas()
+}
+
+function aplicarCamadasMarcadas() {
+  const marcadas = _camadasMarcadas
+  _camadasMarcadas = {}
+  Object.assign(_camadasEscolha, marcadas)
+  try { localStorage.setItem(CAMADAS_CHAVE, JSON.stringify(_camadasEscolha)) } catch { /* vale até recarregar */ }
+  // Todas gravadas antes de carregar a primeira, e as desligadas na frente.
+  camadasMapa.filter(c => c.id in marcadas).sort((a, b) => Number(marcadas[a.id]) - Number(marcadas[b.id])).forEach(aplicarCamada)
+  pintarPainelCamadas()
+  fecharPaineisMapa()
+  document.querySelector('#grupo-camadas .ctrl-btn')?.focus()
+}
+
+/** O painel fechou sem "Aplicar" (mapa.js, fecharPaineisMapa). */
+function desfazerCamadasMarcadas() {
+  if (!Object.keys(_camadasMarcadas).length) return
+  _camadasMarcadas = {}
+  pintarPainelCamadas()
+}
+
 /** @param {string} id @param {boolean} ligada */
 function ligarCamada(id, ligada) {
+  delete _camadasMarcadas[id]
   _camadasEscolha[id] = !!ligada
   try { localStorage.setItem(CAMADAS_CHAVE, JSON.stringify(_camadasEscolha)) } catch { /* navegador sem armazenamento: vale até recarregar */ }
   const c = camadasMapa.find(x => x.id === id)
@@ -95,39 +135,40 @@ function pintarPainelCamadas() {
   }
   const item = c => `
       <label class="cam-item">
-        <input id="cam-${c.id}" role="switch" type="checkbox" ${camadaLigada(c.id) ? 'checked' : ''}
-               onchange="ligarCamada('${c.id}', this.checked)">
+        <input id="cam-${c.id}" role="switch" type="checkbox" ${camadaMarcada(c.id) ? 'checked' : ''}
+               onchange="marcarCamada('${c.id}', this.checked)">
         ${esc(c.rotulo)}
       </label>`
   // O zoneamento é o primeiro e fica à mão, fora dos grupos (pedido dele, 24/12/2026).
   alvo.innerHTML = camadasMapa.filter(c => c.id === 'zoneamento').map(c => `<div class="cam-grupo cam-destaque">${item(c)}</div>`).join('') + grupos.filter(g => g.nome !== 'Fundo').map(g => `
     <details class="cam-grupo" data-grupo="${esc(g.nome)}" ${abertos.has(g.nome) || (inicial && g.nome === 'Lotes') ? 'open' : ''}>
-    <summary>${esc(g.nome)}<span>${g.itens.filter(c => camadaLigada(c.id)).length}/${g.itens.length}</span></summary>
+    <summary>${esc(g.nome)}<span>${g.itens.filter(c => camadaMarcada(c.id)).length}/${g.itens.length}</span></summary>
     ${g.itens.map(item).join('')}</details>`).join('')
   alvo.scrollTop = rolagem
   if (foco) document.getElementById(foco)?.focus({ preventScroll: true })
 }
 
 /** Compara as opções disponíveis com os padrões declarados pelos módulos. */
-function camadasForaDoPadrao() {
+function camadasForaDoPadrao(estado = camadaLigada) {
   return camadasMapa.filter(c => c.id !== 'satelite' && (!c.disponivel || c.disponivel())
-    && camadaLigada(c.id) !== (c.padrao ?? true))
+    && estado(c.id) !== (c.padrao ?? true))
 }
 
-/** O fundo é uma preferência independente; restaura somente as camadas disponíveis. */
+/** Marca o padrão no painel; quem muda o mapa é o "Aplicar". O fundo é preferência à parte. */
 function restaurarPadraoCamadas() {
-  const alteradas = camadasForaDoPadrao()
-  // Atualiza todas as preferências antes dos callbacks que recarregam o mapa.
-  alteradas.forEach(c => { delete _camadasEscolha[c.id] })
-  try { localStorage.setItem(CAMADAS_CHAVE, JSON.stringify(_camadasEscolha)) } catch { /* vale nesta sessão */ }
-  alteradas.forEach(aplicarCamada)
-  pintarPainelCamadas()
+  camadasForaDoPadrao(camadaMarcada).forEach(c => marcarCamada(c.id, c.padrao ?? true))
 }
 
 function atualizarIndicadorCamadas() {
   const quantidade = camadasForaDoPadrao().length
   const restaurar = document.getElementById('cam-restaurar')
-  if (restaurar) restaurar.disabled = quantidade === 0
+  if (restaurar) restaurar.disabled = camadasForaDoPadrao(camadaMarcada).length === 0
+  const aplicar = document.getElementById('cam-aplicar')
+  if (aplicar) {
+    const mudancas = Object.keys(_camadasMarcadas).length
+    aplicar.disabled = !mudancas
+    aplicar.textContent = mudancas ? `Aplicar (${mudancas})` : 'Aplicar'
+  }
   if (typeof marcarIndicadorControle === 'function') marcarIndicadorControle('grupo-camadas', quantidade || null)
   const botao = document.querySelector('#grupo-camadas .ctrl-btn')
   const descricao = quantidade ? `Mapa e camadas — ${quantidade} camadas diferentes do padrão` : 'Mapa e camadas — camadas no padrão'

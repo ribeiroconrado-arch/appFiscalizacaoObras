@@ -700,6 +700,12 @@ table.per-mem tr.ruim td{background:rgba(217,119,6,.12)}
 /* Com o menu embaixo, a legenda sobe para não ficar atrás dele. */
 @media (max-width:1279px){ #zn-legenda{bottom:calc(var(--menu-altura) + 10px);max-height:42%} }
 @media (max-width:720px){ #zn-legenda{bottom:calc(var(--menu-altura) + 62px);max-height:30%} }
+/* Cobre só o mapa (o menu continua) até o zoneamento estar todo pintado. */
+.zn-carga{position:absolute;inset:0;z-index:1200;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(31,41,55,.32);cursor:progress}
+.zn-carga[hidden]{display:none}
+.zn-carga-caixa{width:min(360px,100%);box-sizing:border-box;padding:16px;border:1px solid var(--bord);border-radius:12px;background:var(--sur);color:var(--tx);box-shadow:0 10px 30px rgba(0,0,0,.22);font-size:14px;cursor:default}
+.zn-carga .fundo-prog-barra{transition:width .15s linear}
+.zn-carga .btn{display:block;margin:12px 0 0 auto}
 .zn-topo{display:flex;align-items:center;justify-content:space-between;position:sticky;top:-8px;background:var(--sur);z-index:1}
 .zn-topo button{min-width:32px;min-height:32px;border:0;border-radius:6px;background:none;color:var(--tx2);cursor:pointer}
 .zn-topo button:hover{background:var(--blt)}

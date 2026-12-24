@@ -293,6 +293,14 @@
 <div class="et-legenda" id="et-legenda" hidden></div>
 {{-- Legenda da camada "Zoneamento" (zoneamento-mapa.js): as zonas à vista. --}}
 <div class="et-legenda" id="zn-legenda" hidden></div>
+{{-- Enquanto o zoneamento carrega, o mapa fica coberto: só libera com tudo pintado (zoneamento-mapa.js). --}}
+<div class="zn-carga" id="zn-carga" hidden>
+  <div class="zn-carga-caixa">
+    <div class="fundo-prog-texto"><strong id="zn-carga-texto" role="status"></strong><span id="zn-carga-pct"></span></div>
+    <div class="fundo-prog" id="zn-carga-prog" role="progressbar" aria-label="Carregando o zoneamento" aria-valuemin="0" aria-valuemax="100"><div class="fundo-prog-barra"></div></div>
+    <button type="button" class="btn sm" onclick="ligarCamada('zoneamento', false)">Cancelar</button>
+  </div>
+</div>
 <details class="mapa-fundo-seletor" aria-label="Fundo do mapa">
   <summary aria-label="Escolher fundo do mapa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m3 7 9-5 9 5-9 5zM3 12l9 5 9-5M3 17l9 5 9-5"/></svg><span id="fundo-mapa-atual">Cadastral</span><span aria-hidden="true">⌃</span></summary>
   <div class="fundo-mapa-opcoes" role="group" aria-label="Tipo de mapa">
@@ -518,7 +526,7 @@
                 title="Fechar" aria-label="Fechar as camadas">&#10005;</button>
       </div>
       <div id="camadas-lista"></div>
-      <div class="cam-rodape"><button type="button" id="cam-restaurar" onclick="restaurarPadraoCamadas()" title="Restaura as camadas e mantém o fundo escolhido" disabled>Restaurar padrão</button><button type="button" onclick="alternarPainelMapa('grupo-camadas')">Ver mapa</button></div>
+      <div class="cam-rodape"><button type="button" id="cam-restaurar" onclick="restaurarPadraoCamadas()" title="Marca as camadas do padrão e mantém o fundo escolhido" disabled>Restaurar padrão</button><button type="button" id="cam-aplicar" onclick="aplicarCamadasMarcadas()" title="Carrega no mapa o que foi marcado" disabled>Aplicar</button></div>
     </div>
   </div>
 

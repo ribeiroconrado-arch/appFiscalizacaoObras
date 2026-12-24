@@ -48,4 +48,9 @@ return [
     // vem do pacote poppler-utils; no Windows, informe o caminho do .exe.
     'pdftotext' => env('PDFTOTEXT', 'pdftotext'),
 
+    // E as páginas publicadas como imagem: uma vira figura, a outra reconhece as
+    // letras. No servidor: poppler-utils, tesseract-ocr e tesseract-ocr-por.
+    'pdftoppm'  => env('PDFTOPPM', 'pdftoppm'),
+    'tesseract' => env('TESSERACT', 'tesseract'),
+
 ];

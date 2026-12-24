@@ -500,6 +500,7 @@ function fecharPaineisMapa() {
     g.classList.remove('aberto')
     g.querySelector('.ctrl-btn')?.setAttribute('aria-expanded', 'false')
   }
+  if (typeof desfazerCamadasMarcadas === 'function') desfazerCamadasMarcadas()   // marcada e não aplicada
 }
 
 // Clique fora recolhe o painel, como no seletor de camadas.

@@ -33,7 +33,7 @@ registrarCamada({
 })
 registrarCamada({
   id: 'etapas-alteradas', grupo: 'Bairros', rotulo: 'Etapas: marcar quadras alteradas',
-  disponivel: () => camadaLigada('etapas'),
+  disponivel: () => camadaMarcada('etapas'),
   aoMudar: () => _desenharSelos(),
 })
 
@@ -55,7 +55,7 @@ async function carregarEtapasDoMapa() {
       .then(r => (r.ok ? r.json() : null)).catch(() => null)
     const d = await etState.pedido
     etState.pedido = null
-    if (!d) { toast('Não foi possível ler as etapas dos loteamentos.', 'erro'); return }
+    if (!d) { toast('Não foi possível ler as etapas dos loteamentos.', 'err'); return }
     etState.dados = d
   }
   if (!camadaLigada('etapas')) return

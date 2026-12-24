@@ -25,8 +25,7 @@ registrarCamada({
   id: 'zoneamento', grupo: 'Zoneamento', rotulo: 'Zoneamento', padrao: false,
   aoMudar: ligada => {
     if (!ligada) { _apagarZoneamento(); return }
-    // As duas pintam a quadra: juntas, nenhuma das cores se lê.
-    if (camadaLigada('etapas')) ligarCamada('etapas', false)
+    if (camadaLigada('etapas')) ligarCamada('etapas', false)   // as duas pintam a quadra
     carregarZoneamentoDoMapa()
   },
 })
@@ -35,28 +34,85 @@ async function carregarZoneamentoDoMapa() {
   const mapa = mapaState?.obj
   if (!mapa || !camadaLigada('zoneamento')) return
   const vez = ++znState.pedido
-  // Costuma vir pronto; só depois de lançar uma lei o servidor refaz a cidade (uns 15 s).
-  const demora = setTimeout(() => toast('Carregando as zonas da cidade…', 'aviso'), 1200)
-  const d = await fetch('/api/mapa/zoneamento', { headers: { Accept: 'application/json' } })
-    .then(r => (r.ok ? r.json() : null)).catch(() => null)
-  clearTimeout(demora)
-  if (vez !== znState.pedido || !camadaLigada('zoneamento')) return   // desligada (ou pedida de novo) no meio
-  if (!d) {
-    toast('Não foi possível ler o zoneamento.', 'erro')
+  const desistiu = () => vez !== znState.pedido || !camadaLigada('zoneamento')   // desligada (ou pedida de novo) no meio
+  try {
+    // Costuma vir pronto; só depois de lançar uma lei o servidor refaz a cidade (uns 15 s).
+    _progressoDoZoneamento('Preparando as zonas…', null)
+    const d = await _baixarZoneamento(desistiu)
+    if (desistiu()) return
+    await _pintarZoneamento(d, mapa, desistiu)
+    if (desistiu()) return
+    _progressoDoZoneamento('Escrevendo as siglas…', 100)
+    // O canvas pinta no quadro seguinte: só depois dele o mapa está completo.
+    await new Promise(r => setTimeout(r, 60))
+  } catch (e) {
+    if (desistiu()) return
+    console.error(e)
+    toast('Não foi possível carregar o zoneamento.', 'err')
     ligarCamada('zoneamento', false)
-    return
+  } finally {
+    if (vez === znState.pedido) _progressoDoZoneamento()
   }
-  znState.dados = d
-  znState.camada?.remove()
+}
+
+/** Baixa medindo: o servidor diz o tamanho em X-Tamanho (Content-Length é o do gzip). */
+async function _baixarZoneamento(desistiu) {
+  const r = await fetch('/api/mapa/zoneamento', { headers: { Accept: 'application/json' } })
+  if (!r.ok) throw new Error(`zoneamento: ${r.status}`)
+  const total = Number(r.headers.get('X-Tamanho'))
+  if (!total || !r.body) return r.json()
+  const leitor = r.body.getReader(), partes = []
+  for (let lido = 0; ;) {
+    const { done, value } = await leitor.read()
+    if (done) break
+    if (desistiu()) { leitor.cancel(); return null }
+    partes.push(value); lido += value.length
+    _progressoDoZoneamento('Baixando as zonas…', Math.min(50, 50 * lido / total))
+  }
+  return JSON.parse(await new Blob(partes).text())
+}
+
+/** Desenha aos poucos, para a barra andar e a página não travar; a camada velha só sai com a nova pronta. */
+async function _pintarZoneamento(d, mapa, desistiu) {
   if (!mapa.getPane('zoneamento')) {
     const p = mapa.createPane('zoneamento')
     p.style.zIndex = 442            // acima dos lotes e das quadras, abaixo do contorno do bairro e dos números
     p.style.pointerEvents = 'none'
   }
-  znState.camada = L.geoJSON({ type: 'FeatureCollection', features: d.features }, {
-    pane: 'zoneamento', interactive: false, style: _estiloDaArea,
-  }).addTo(mapa)
-  _aoMoverZoneamento()
+  const camada = L.geoJSON(null, { pane: 'zoneamento', interactive: false, style: _estiloDaArea })
+  for (let i = 0, t = performance.now(); i < d.features.length; i++) {
+    camada.addData(d.features[i])
+    if (performance.now() - t < 40) continue
+    _progressoDoZoneamento('Pintando o mapa…', 50 + 45 * i / d.features.length)
+    await new Promise(r => setTimeout(r))
+    if (desistiu()) return
+    t = performance.now()
+  }
+  _progressoDoZoneamento('Pintando o mapa…', 95)
+  await new Promise(r => setTimeout(r))
+  if (desistiu()) return
+  znState.camada?.remove()
+  znState.dados = d
+  znState.camada = camada.addTo(mapa)
+  _legendaDoZoneamento()
+  clearTimeout(znState.espera)
+  _desenharSiglas()
+}
+
+/** A barra sobre o mapa. `pct` nulo: esperando o servidor, sem como medir. Sem `texto`, libera o mapa. */
+function _progressoDoZoneamento(texto, pct) {
+  const caixa = document.getElementById('zn-carga')
+  if (!caixa) return
+  caixa.hidden = !texto
+  if (!texto) return
+  const medindo = pct !== null
+  const barra = caixa.querySelector('.fundo-prog-barra')
+  document.getElementById('zn-carga-texto').textContent = texto
+  document.getElementById('zn-carga-pct').textContent = medindo ? `${Math.round(pct)}%` : ''
+  barra.style.width = medindo ? `${pct}%` : '100%'
+  barra.classList.toggle('esperando', !medindo)
+  const prog = document.getElementById('zn-carga-prog')
+  if (medindo) prog.setAttribute('aria-valuenow', String(Math.round(pct))); else prog.removeAttribute('aria-valuenow')
 }
 
 /** Depois de mudar a zona de um lote na ficha. */
@@ -71,6 +127,7 @@ function repintarZoneamento() {
 
 function _apagarZoneamento() {
   znState.pedido++
+  _progressoDoZoneamento()
   znState.camada?.remove(); znState.camada = null
   znState.siglas?.remove(); znState.siglas = null
   znState.dados = null
@@ -90,6 +147,7 @@ const COR_DA_ZONA = {
   ZR1: '#FFF7A6', ZR2: '#FFF153', ZR3: '#FFEA00',
   ZC1: '#FFA89C', ZC2: '#F76E67', ZCA: '#E50000',
   ZS1: '#F3B3FF', ZS2: '#E187F3', ZS3: '#CF5CE6',
+  ZECS: '#E88BC0',   // exclusiva de comércio e serviços: entre o vermelho e o roxo
   ZI1: '#A63CC4', ZI2: '#8A2BAA',
   ZREC: '#FBC27A', ZREC6: '#F5A94D', ZREC7: '#E88F2A',
   ZQU1: '#BFE3F5', ZQU2: '#8FCBEA',

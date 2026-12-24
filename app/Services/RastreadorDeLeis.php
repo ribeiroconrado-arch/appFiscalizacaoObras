@@ -50,6 +50,9 @@ final class RastreadorDeLeis
     /** Edições do Dioprima por vez quando roda atrás de uma tela; o resto fica para a hora seguinte. */
     private const EDICOES_POR_VEZ = 6;
 
+    /** Tempo de leitura das páginas em imagem quando roda atrás de uma tela: umas 12 páginas por hora. */
+    private const SEGUNDOS_POR_VEZ = 180;
+
     /** Tipos no SAPL: leis, lei orgânica e emendas a ela; projetos de lei e suas emendas. */
     private const FONTES = [
         'norma'   => ['caminho' => 'norma/normajuridica', 'tipos' => '1,2,4,8', 'data' => 'data'],
@@ -77,7 +80,7 @@ final class RastreadorDeLeis
     public function seVencido(): void
     {
         foreach ([self::ULTIMA => fn () => $this->rastrear(),
-            self::ULTIMA_DO_DIARIO => fn () => $this->rastrearDiario(self::EDICOES_POR_VEZ)] as $chave => $rodar) {
+            self::ULTIMA_DO_DIARIO => fn () => $this->rastrearDiario(self::EDICOES_POR_VEZ, self::SEGUNDOS_POR_VEZ)] as $chave => $rodar) {
             $ultima = Cache::get($chave);
             $leiMudou = $chave === self::ULTIMA && Cache::get(self::DIGITAL) !== $this->acompanhadas->digital();
             if (($ultima && ! $leiMudou && Carbon::parse($ultima)->gt(now()->subDay())) || ! Cache::add($chave . ':vez', 1, 3600)) {
@@ -99,10 +102,10 @@ final class RastreadorDeLeis
     }
 
     /** @return array{avisos:int,faltam:int} */
-    public function rastrearDiario(int $maximo): array
+    public function rastrearDiario(int $maximo, int $segundos = 3600): array
     {
         @set_time_limit(600);
-        $r = $this->diario->rastrear($maximo);
+        $r = $this->diario->rastrear($maximo, $segundos);
         if ($r['faltam'] === 0) {
             Cache::forever(self::ULTIMA_DO_DIARIO, now()->toIso8601String());
         }
@@ -299,7 +302,7 @@ final class RastreadorDeLeis
 
     /**
      * Sete dias sem uma leitura completa. A primeira espera conta de quando ela
-     * começou, para avisar também se nunca funcionar (falta do pdftotext).
+     * começou, para avisar também se nunca funcionar (falta um programa no servidor).
      */
     private function diarioParadoDesde(): ?Carbon
     {

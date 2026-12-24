@@ -110,7 +110,7 @@ function abrirQuadrasPorDecreto(bairro) {
       _desenharQuadrasDecretos(q)
       _pintarPainelDecretos()
     } catch (e) {
-      toast('Não foi possível ler os decretos das quadras.', 'erro')
+      toast('Não foi possível ler os decretos das quadras.', 'err')
       fecharQuadrasPorDecreto(true)
     }
   })
@@ -312,7 +312,7 @@ async function gravarQuadrasPorDecreto() {
     if (typeof recarregarEtapas === 'function') recarregarEtapas()
     toast('Quadras dos decretos gravadas.')
   } catch (e) {
-    toast(e.message, 'erro')
+    toast(e.message, 'err')
   } finally {
     qdState.gravando = false
     _pintarPainelDecretos()

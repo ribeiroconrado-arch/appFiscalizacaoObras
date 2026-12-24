@@ -25,7 +25,10 @@ class ZoneamentoController extends Controller
     /** GET /api/mapa/zoneamento — a camada do mapa. O bairro em revisão só vai para o curador. */
     public function mapa(Request $request): JsonResponse
     {
-        return JsonResponse::fromJsonString($this->svc->daCidade((bool) $request->user()?->podeCurarCadastro()));
+        $json = $this->svc->daCidade((bool) $request->user()?->podeCurarCadastro());
+
+        // O tamanho antes do gzip: é o que a barra de progresso do mapa conta.
+        return JsonResponse::fromJsonString($json)->header('X-Tamanho', (string) strlen($json));
     }
 
     public function salvar(Request $request, Lote $lote): JsonResponse

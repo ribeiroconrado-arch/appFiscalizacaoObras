@@ -26,9 +26,25 @@ Http::preventStrayRequests();
 $normas = $projetos = []; $status = 200; $pedidos = [];
 // O Dioprima: código da edição => texto do PDF (null = o arquivo não é PDF). Duas por página, da mais nova para a mais velha.
 $edicoes = array_fill_keys(range(8540, 8553), ''); $statusDiario = 200; $lidas = [];
-config(['services.pdftotext' => PHP_BINARY]);   // só precisa existir: quem responde é o Process::fake
+$programas = ['services.pdftotext' => PHP_BINARY, 'services.pdftoppm' => PHP_BINARY, 'services.tesseract' => PHP_BINARY];
+config($programas);   // só precisam existir: quem responde é o Process::fake
+// As páginas em imagem: edição => página => o que o tesseract lê (null = falha). $reconhecidas: as que foram pedidas.
+$imagens = $reconhecidas = []; $idiomas = "List of available languages (2):\nosd\npor\n"; $naTela = null;
 Process::preventStrayProcesses();
-Process::fake(function ($p) use (&$edicoes) { return Process::result($edicoes[(int) substr(file_get_contents($p->command[4]), 5)]); });
+Process::fake(function ($p) use (&$edicoes, &$imagens, &$reconhecidas, &$idiomas, &$naTela) {
+    $c = $p->command;
+    if (in_array('--list-langs', $c, true)) { return Process::result($idiomas); }
+    if (in_array('-singlefile', $c, true)) {
+        $naTela = [(int) substr(file_get_contents($c[count($c) - 2]), 5), (int) $c[array_search('-f', $c, true) + 1]];
+        return Process::result('');
+    }
+    if (in_array('--psm', $c, true)) {
+        $reconhecidas[] = implode('/', $naTela);
+        $t = $imagens[$naTela[0]][$naTela[1]] ?? null;
+        return $t === null ? Process::result('', 'erro', 1) : Process::result($t);
+    }
+    return Process::result($edicoes[(int) substr(file_get_contents($c[4]), 5)]);
+});
 Http::fake(function ($r) use (&$normas, &$projetos, &$status, &$pedidos, &$edicoes, &$statusDiario, &$lidas) {
     if (str_contains($r->url(), 'www.primaveradoleste')) {
         if (preg_match('#fotos_downloads/(\d+)\.pdf$#', $r->url(), $m)) {
@@ -102,14 +118,14 @@ try {
     echo "Dioprima\n";
     Cache::forever('rastreador-leis:ultima', now()->toIso8601String());
     DB::table('leis_rastreadas')->delete(); $lidas = [];
-    $edicoes += [8555 => $enche . $aprova('ZR2'), 8556 => $enche, 8558 => null, 8559 => 'só carimbo'];
+    $edicoes += [8555 => $enche . $aprova('ZR2'), 8556 => $enche, 8558 => null, 8559 => "só carimbo\f"];
     $r = $svc->rastrearDiario(3);
     confere($r === ['avisos' => 1, 'faltam' => 1] && $lidas === [8555, 8556, 8558], 'lê as novas em ordem, até o limite da vez');
     $r = $svc->rastrearDiario(3);
-    confere($r === ['avisos' => 0, 'faltam' => 0] && $lidas === [8555, 8556, 8558, 8559], 'na seguinte, só o que faltou');
+    confere($r === ['avisos' => 0, 'faltam' => 0] && $lidas === [8555, 8556, 8558, 8559, 8559], 'na seguinte, só o que faltou');
     $a = $svc->avisos();
     confere($a[0]['titulo'] === 'Decreto novo: Decreto 2.900/2027' && str_ends_with($a[0]['url'], '/fotos_downloads/8555.pdf') && str_contains($a[0]['texto'], '(Edição 8555)'), 'o aviso leva à edição');
-    confere(count($a) === 3 && str_contains($a[1]['texto'], 'só imagem') && str_contains($a[2]['texto'], 'não é um PDF'), 'edição que não deu para ler também avisa');
+    confere(count($a) === 3 && str_contains($a[1]['texto'], 'a página 1 em imagem não deu leitura') && str_contains($a[2]['texto'], 'não é um PDF'), 'edição que não deu para ler também avisa');
     $edicoes[8560] = $enche . $aprova('ZR2'); $edicoes[8561] = $enche . $aprova('ZC1');
     confere($svc->rastrearDiario(1)['avisos'] === 0, 'decreto republicado igual não repete o aviso');
     confere($svc->rastrearDiario(1)['avisos'] === 1 && str_starts_with($svc->avisos()[0]['titulo'], 'Decreto publicado de novo'), 'republicado com outra zona, avisa');
@@ -122,6 +138,50 @@ try {
     $caiu = false; try { $svc->rastrearDiario(3); } catch (RuntimeException $e) { $caiu = str_contains($e->getMessage(), 'poppler-utils'); }
     Cache::forever('rastreador-leis:ultima-dioprima', now()->subDays(8)->toIso8601String());
     confere($caiu && $svc->avisos()[0]['titulo'] === 'O rastreador do Dioprima está parado', 'sem o pdftotext, para e diz que está parado');
+
+    echo "Páginas em imagem\n";
+    // Fundo cinza (200), uma linha deitada, uma em pé e uma letra (5 x 8) escuras.
+    $folha = array_fill(0, 100, str_repeat(chr(200), 100));
+    $folha[10] = str_repeat(chr(20), 100);
+    foreach (range(20, 99) as $y) { $folha[$y][50] = chr(20); }
+    foreach (range(40, 47) as $y) { $folha[$y] = substr_replace($folha[$y], str_repeat(chr(90), 5), 5, 5); }
+    $limpa = RastreadorDoDioprima::semGrade("P5\n100 100\n255\n" . implode('', $folha));
+    confere(strlen($limpa) === 15 + 10000 && substr_count($limpa, "\0", 15) === 40 && substr_count($limpa, "\xFF", 15) === 9960, 'apaga a grade da tabela e o fundo cinza, e deixa a letra');
+    confere(RastreadorDoDioprima::semGrade('outra coisa') === 'outra coisa', 'imagem de outro tipo passa como veio');
+    config($programas); DB::table('leis_rastreadas')->delete(); DB::table('dioprima_edicoes')->delete(); DB::table('dioprima_paginas')->delete();
+    $edicoes = array_fill_keys(range(8540, 8553), ''); $reconhecidas = [];
+    $carimbo = "DIOPRIMA - Diário Oficial\n"; $faltam = fn () => DB::table('dioprima_paginas')->count();
+    $edicoes[8601] = "{$enche}\f{$carimbo}\f{$carimbo}\f{$enche}\f";
+    [$frente, $tabela] = explode('QUADRAS LOTES ZONA', $aprova('ZR2'));
+    $imagens[8601] = [2 => $carimbo . $frente, 3 => $carimbo . 'QUADRAS LOTES ZONA' . $tabela];
+    $r = $svc->rastrearDiario(5, 0);
+    confere($r === ['avisos' => 0, 'faltam' => 1] && $faltam() === 2 && $reconhecidas === [], 'sem tempo, a página fica na fila e a edição não conta como lida');
+    $r = $svc->rastrearDiario(5);
+    $a = $svc->avisos();
+    confere($r === ['avisos' => 1, 'faltam' => 0] && $reconhecidas === ['8601/2', '8601/3'] && $faltam() === 0, 'lê só as páginas em imagem');
+    confere(str_contains($a[0]['texto'], '(ZC2, ZR2)') && str_contains($a[0]['texto'], 'JARDIM TESTE') && str_contains(DB::table('leis_rastreadas')->value('ementa'), 'lido de página em imagem'),
+        'o decreto numa página e as zonas na outra dão um aviso só, que diz de onde foi lido');
+    confere($svc->rastrearDiario(5) === ['avisos' => 0, 'faltam' => 0] && count($reconhecidas) === 2, 'e não lê de novo');
+
+    $edicoes[8602] = str_replace('2.900', '2.910', "{$enche}{$frente}") . "\f{$carimbo}\f"; $imagens[8602] = [2 => 'QUADRAS LOTES ZONA' . $tabela];
+    confere($svc->rastrearDiario(5, 0)['avisos'] === 1 && str_contains($svc->avisos()[0]['texto'], 'Pode afetar'), 'decreto em texto avisa na hora, sem esperar as imagens');
+    confere($svc->rastrearDiario(5)['avisos'] === 1 && str_starts_with($svc->avisos()[0]['titulo'], 'Decreto novo: Decreto 2.910') && str_contains($svc->avisos()[0]['texto'], '(ZC2, ZR2)')
+        && ! str_contains(DB::table('leis_rastreadas')->where('sapl_id', 202702910)->value('ementa'), 'lido de página'), 'a tabela em imagem completa o aviso, e ele não vira "publicado de novo"');
+
+    $edicoes[8603] = str_repeat("{$carimbo}\f", 3); $edicoes[8604] = "{$carimbo}\f"; $reconhecidas = [];
+    $imagens[8603] = [1 => 'a', 2 => null, 3 => 'c']; $imagens[8604] = [1 => 'x'];
+    $svc->rastrearDiario(5);
+    confere($reconhecidas === ['8604/1', '8603/1', '8603/2', '8603/2', '8603/3'], 'a edição com menos imagens vai primeiro; página que falha tem duas chances');
+    confere(DB::table('dioprima_edicoes')->where('codigo', 8603)->value('erro') === 'a página 2 em imagem não deu leitura' && ! DB::table('dioprima_edicoes')->where('codigo', 8604)->value('erro'), 'e a que não deu para ler aparece no sino');
+
+    $edicoes[8605] = "{$carimbo}\f"; $imagens[8605] = [1 => $aprova('ZR1')]; $falta = null;
+    $tenta = function () use ($svc, &$falta) { try { $svc->rastrearDiario(5); $falta = null; } catch (RuntimeException $e) { $falta = $e->getMessage(); } return $falta; };
+    config(['services.tesseract' => 'programa-que-nao-existe']);
+    confere(str_contains($tenta(), 'pacote tesseract-ocr)') && $faltam() === 1, 'sem o tesseract, diz o que falta e guarda a página');
+    config($programas); $idiomas = "eng\n";
+    confere(str_contains($tenta(), 'tesseract-ocr-por') && $faltam() === 1, 'e também sem o português dele');
+    $idiomas = "eng\r\npor\r\n";
+    confere($tenta() === null && $faltam() === 0 && DB::table('leis_rastreadas')->where('motivo', 'like', '%ZR1%')->exists(), 'instalado, lê o que ficou esperando');
 
     echo "Leis da aba Legislação\n";
     $num = fn (string $n, string $nome, ?int $ano = null) => implode(', ', array_column(LeisAcompanhadas::numeros($n, $nome, $ano), 'rotulo'));
@@ -160,7 +220,7 @@ try {
     confere(! isset(app(RastreadorDeLeis::class)->mudancasPorLei()[$ambulantes->id]) && count(app(RastreadorDeLeis::class)->avisos('posturas', false, false)) === 1, 'lei desativada deixa de avisar');
     DB::table('leis_rastreadas')->insert(['fonte' => 'norma', 'sapl_id' => 30, 'titulo' => 'Lei 30', 'data' => $dia(1), 'ementa' => 'Aprova o plano diretor', 'motivo' => 'Pode afetar o zoneamento', 'assinatura' => 'z', 'situacao' => 'nova', 'avisada_em' => now()]);
     confere(count($svc->avisos('obras', true, false)) === 2 && count($svc->avisos('obras', false, false)) === 1, 'o que é só de zoneamento continua só com o curador');
-    config(['services.pdftotext' => PHP_BINARY]); $statusDiario = 200;
+    config($programas); $statusDiario = 200;
     $edicoes = array_fill_keys(range(8540, 8553), '') + [8570 => $enche . "DECRETO Nº 2.950 DE 14 DE JANEIRO DE 2027\n“Atualiza o valor da Unidade Padrão Fiscal do Muni-\ncípio”.\n"];
     confere($svc->rastrearDiario(5)['avisos'] === 1 && str_contains(json_encode($svc->avisos('posturas', false, false), JSON_UNESCAPED_UNICODE), 'Trata da UPF'), 'o decreto da UPF, no Dioprima');
 
