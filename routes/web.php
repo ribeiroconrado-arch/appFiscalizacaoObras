@@ -111,6 +111,9 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
         Route::get('/imoveis/{lote}/bci', [CadastroImobiliarioController::class, 'mostrar']);
         // O proprietário do balão do mapa: só o nome (CadastroImobiliarioController::resumo).
         Route::get('/imoveis/{lote}/resumo', [CadastroImobiliarioController::class, 'resumo']);
+        // Zoneamento: todos leem; gravar é do curador interno (ZoneamentoController).
+        Route::get('/imoveis/{lote}/zoneamento', [\App\Http\Controllers\ZoneamentoController::class, 'mostrar']);
+        Route::post('/imoveis/{lote}/zoneamento', [\App\Http\Controllers\ZoneamentoController::class, 'salvar']);
         // As unidades de fração ideal do terreno (ou o terreno e as irmãs, vista da unidade).
         Route::get('/imoveis/{lote}/unidades', [\App\Http\Controllers\UnidadesDoTerrenoController::class, 'mostrar']);
         // Edificações desenhadas dentro do lote — o croqui e a área construída.
@@ -135,6 +138,7 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
         Route::get('/mapa/quadras-silhueta', [BairroContornoController::class, 'silhuetaDasQuadras'])->middleware('comprimir');
         // Camada "Etapas dos loteamentos": as quadras pelo decreto que as criou (DecretosDasQuadras).
         Route::get('/mapa/etapas', [\App\Http\Controllers\DecretosDasQuadrasController::class, 'etapas'])->middleware('comprimir');
+        Route::get('/mapa/zoneamento', [\App\Http\Controllers\ZoneamentoController::class, 'mapa'])->middleware('comprimir');
         Route::get('/bairros/lotes', [BairroContornoController::class, 'lotes'])->middleware('comprimir');
         Route::post('/bairros/contorno', [BairroContornoController::class, 'gravar']);
         // Quadras por decreto: o balão do lote lê; a curadoria marca (DecretosDasQuadras).

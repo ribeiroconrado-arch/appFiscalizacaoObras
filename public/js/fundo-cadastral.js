@@ -63,6 +63,7 @@ function aplicarFundoDoMapa() {
     if (quadraState.silhueta && quadraState.silhueta !== 'carregando') quadraState.silhueta.setStyle(estiloSilhuetaDaQuadra())
   }
   if (typeof contornoState !== 'undefined') contornoState.camada?.setStyle(_estiloContorno())
+  if (typeof repintarZoneamento === 'function') repintarZoneamento()
   if (typeof desenharNumerosDosLotes === 'function') desenharNumerosDosLotes()
 }
 

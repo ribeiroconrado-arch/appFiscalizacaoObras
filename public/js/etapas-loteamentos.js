@@ -25,7 +25,11 @@ const etState = {
 
 registrarCamada({
   id: 'etapas', grupo: 'Bairros', rotulo: 'Etapas dos loteamentos', padrao: false,
-  aoMudar: ligada => { ligada ? carregarEtapasDoMapa() : _apagarEtapas() },
+  aoMudar: ligada => {
+    if (!ligada) { _apagarEtapas(); return }
+    if (camadaLigada('zoneamento')) ligarCamada('zoneamento', false)   // as duas pintam a quadra
+    carregarEtapasDoMapa()
+  },
 })
 registrarCamada({
   id: 'etapas-alteradas', grupo: 'Bairros', rotulo: 'Etapas: marcar quadras alteradas',

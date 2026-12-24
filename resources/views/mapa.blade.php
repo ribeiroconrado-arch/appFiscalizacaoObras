@@ -291,11 +291,15 @@
 @endif
 {{-- Legenda da camada "Etapas dos loteamentos" (etapas-loteamentos.js): o bairro do centro do mapa. --}}
 <div class="et-legenda" id="et-legenda" hidden></div>
+{{-- Legenda da camada "Zoneamento" (zoneamento-mapa.js): as zonas à vista. --}}
+<div class="et-legenda" id="zn-legenda" hidden></div>
 <details class="mapa-fundo-seletor" aria-label="Fundo do mapa">
   <summary aria-label="Escolher fundo do mapa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m3 7 9-5 9 5-9 5zM3 12l9 5 9-5M3 17l9 5 9-5"/></svg><span id="fundo-mapa-atual">Cadastral</span><span aria-hidden="true">⌃</span></summary>
   <div class="fundo-mapa-opcoes" role="group" aria-label="Tipo de mapa">
     <button type="button" data-fundo-mapa="cadastral" aria-pressed="true" onclick="escolherFundoMapa(false)"><span><strong>Cadastral</strong><small>Ruas, quadras e lotes</small></span><span class="fundo-check" aria-hidden="true">✓</span></button>
     <button type="button" data-fundo-mapa="satelite" aria-pressed="false" onclick="escolherFundoMapa(true)"><span><strong>Satélite</strong><small>Imagem aérea</small></span><span class="fundo-check" aria-hidden="true">✓</span></button>
+    {{-- Não é um terceiro fundo: liga e desliga por cima do que estiver escolhido. --}}
+    <button type="button" class="fundo-zoneamento" id="fundo-zoneamento" aria-pressed="false" onclick="ligarCamada('zoneamento', !camadaLigada('zoneamento'))"><span><strong>Zoneamento</strong><small>Ligar por cima do mapa</small></span><span class="fundo-check" aria-hidden="true">✓</span></button>
   </div>
 </details>
 
@@ -1641,6 +1645,9 @@
       {{-- Procedência: de qual lote este veio e para quais foi, com o ato que os
            liga. Preenchida por renderProcedencia() (identidades.js); some sem dado. --}}
       <div class="fi-procedencia" id="fi-procedencia" hidden></div>
+
+      {{-- Zoneamento: a zona da lei, a herdada dos lotes de origem ou a informada (zoneamento.js). --}}
+      <div class="fi-zoneamento" id="fi-zoneamento"></div>
 
       {{-- A tela do ato (identidades.js): desenho, partes, histórico e a troca de
            identidades. Vai para o corpo da página ao abrir (a tela Histórico
@@ -4743,6 +4750,7 @@ window.SATELITE_ALT = {{ Js::from($sateliteAlt) }}
 <script src="@assetv('js/mapa.js')"></script>
 <script src="@assetv('js/vistoria.js')"></script>
 <script src="@assetv('js/identidades.js')"></script>
+<script src="@assetv('js/zoneamento.js')"></script>
 {{-- A tela Histórico: os atos do cadastro; cada linha abre a tela do ato (identidades.js). --}}
 <script src="@assetv('js/historico-atos.js')"></script>
 <script src="@assetv('js/mapa-cores.js')"></script>
@@ -4775,6 +4783,7 @@ window.SATELITE_ALT = {{ Js::from($sateliteAlt) }}
 <script src="@assetv('js/decretos-quadras.js')"></script>
 {{-- Etapas dos loteamentos: a camada que pinta as quadras pelo decreto que as criou. --}}
 <script src="@assetv('js/etapas-loteamentos.js')"></script>
+<script src="@assetv('js/zoneamento-mapa.js')"></script>
 <script src="@assetv('js/prancheta-cadastral.js')"></script>
 {{-- Mover lotes no mapa: usa planoLocal e o encaixe de desenho.js. --}}
 <script src="@assetv('js/mover-lotes.js')"></script>

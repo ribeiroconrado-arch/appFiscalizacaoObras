@@ -1,0 +1,237 @@
+/**
+ * ZONEAMENTO NO MAPA (24/12/2026) — camada que se LIGA para consultar.
+ *
+ * Decisão dele: não fica fixa. O mapa sempre abre sem ela (camadas-mapa.js não
+ * a lembra), e o botão está no seletor de fundo e no painel Camadas. Sobre o
+ * cadastral a zona é pintada; sobre o satélite, uma tinta leve com o contorno
+ * na cor, para o telhado continuar à vista.
+ *
+ * O servidor junta os lotes de mesma zona de cada quadra num desenho só, então
+ * a cidade inteira cabe na camada e ela vale em qualquer aproximação. Lote com
+ * mais de uma zona sai listrado, com as cores das duas: o sistema não escolhe.
+ * Não recebe clique: o lote por baixo continua abrindo o balão.
+ * Servidor: GET /api/mapa/zoneamento (ZoneamentoDosLotes::daCidade).
+ */
+
+const znState = {
+  /** @type {?{zonas:Object<string,?string>, ressalvas:string[], features:any[]}} */ dados: null,
+  /** @type {L.GeoJSON|null} */ camada: null,
+  /** @type {L.LayerGroup|null} */ siglas: null,
+  /** @type {?string} zona isolada na legenda; '' = sem zona */ foco: null,
+  pedido: 0,
+  /** @type {any} */ espera: null,
+}
+
+registrarCamada({
+  id: 'zoneamento', grupo: 'Zoneamento', rotulo: 'Pintar as zonas', padrao: false,
+  aoMudar: ligada => {
+    if (!ligada) { _apagarZoneamento(); return }
+    // As duas pintam a quadra: juntas, nenhuma das cores se lê.
+    if (camadaLigada('etapas')) ligarCamada('etapas', false)
+    carregarZoneamentoDoMapa()
+  },
+})
+
+async function carregarZoneamentoDoMapa() {
+  const mapa = mapaState?.obj
+  if (!mapa || !camadaLigada('zoneamento')) return
+  const vez = ++znState.pedido
+  const d = await fetch('/api/mapa/zoneamento', { headers: { Accept: 'application/json' } })
+    .then(r => (r.ok ? r.json() : null)).catch(() => null)
+  if (vez !== znState.pedido || !camadaLigada('zoneamento')) return   // desligada (ou pedida de novo) no meio
+  if (!d) {
+    toast('Não foi possível ler o zoneamento.', 'erro')
+    ligarCamada('zoneamento', false)
+    return
+  }
+  znState.dados = d
+  znState.camada?.remove()
+  if (!mapa.getPane('zoneamento')) {
+    const p = mapa.createPane('zoneamento')
+    p.style.zIndex = 442            // acima dos lotes e das quadras, abaixo do contorno do bairro e dos números
+    p.style.pointerEvents = 'none'
+  }
+  znState.camada = L.geoJSON({ type: 'FeatureCollection', features: d.features }, {
+    pane: 'zoneamento', interactive: false, style: f => _estiloZona(f.properties),
+  }).addTo(mapa)
+  _aoMoverZoneamento()
+}
+
+/** Depois de mudar a zona de um lote na ficha. */
+function recarregarZoneamentoDoMapa() {
+  if (camadaLigada('zoneamento')) carregarZoneamentoDoMapa()
+}
+
+/** Troca de fundo (fundo-cadastral.js): tinta cheia no cadastral, leve no satélite. */
+function repintarZoneamento() {
+  znState.camada?.setStyle(f => _estiloZona(f.properties))
+}
+
+function _apagarZoneamento() {
+  znState.pedido++
+  znState.camada?.remove(); znState.camada = null
+  znState.siglas?.remove(); znState.siglas = null
+  znState.dados = null
+  znState.foco = null
+  const leg = document.getElementById('zn-legenda')
+  if (leg) leg.hidden = true
+}
+
+/* ── Cores ──────────────────────────────────────────────────────────── */
+
+/**
+ * A paleta do mapa de zoneamento de Nova York (ZoLa), escolhida por ele em
+ * 24/12/2026: residência em amarelo, comércio em vermelho, serviço e indústria
+ * em roxo, verde no verde. O que Nova York não tem ganhou um tom vizinho.
+ */
+const COR_DA_ZONA = {
+  ZR1: '#FFF7A6', ZR2: '#FFF153', ZR3: '#FFEA00',
+  ZC1: '#FFA89C', ZC2: '#F76E67', ZCA: '#E50000',
+  ZS1: '#F3B3FF', ZS2: '#E187F3', ZS3: '#CF5CE6',
+  ZI1: '#A63CC4', ZI2: '#8A2BAA',
+  ZREC: '#FBC27A', ZREC6: '#F5A94D', ZREC7: '#E88F2A',
+  ZQU1: '#BFE3F5', ZQU2: '#8FCBEA',
+  ZEIA: '#78D271', 'ÁREA VERDE': '#78D271', OUC: '#9A9A9A',
+}
+const MATIZ_DA_FAMILIA = { ZRU: 200, ZI: 285, ZE: 100, ZER: 45, ZEIA: 115, ZEIP: 30, ZEIS: 25, ZEI: 270, ZEIC: 340, ZEII: 260, ZC: 5, ZR: 54, ZS: 290, ZQU: 200, ZREC: 32 }
+
+/** @param {string} zona */
+function corDaZona(zona) {
+  if (COR_DA_ZONA[zona]) return COR_DA_ZONA[zona]
+  const m = /^([A-Z]+)(?:[ -]+[A-Z])?(\d*)/.exec(zona)
+  let matiz = MATIZ_DA_FAMILIA[m?.[1]]
+  if (matiz === undefined) { matiz = 0; for (const c of zona) matiz = (matiz * 31 + c.charCodeAt(0)) % 360 }
+  // Número maior, tom mais escuro: ZRU1, ZRU2 e ZRU3 são parentes, mas se distinguem.
+  return `hsl(${matiz}, 65%, ${70 - ((Number(m?.[2] || 1) - 1) % 7) * 6}%)`
+}
+
+const _listras = new Map()
+/** Listras com as cores das zonas do lote. O mapa é em canvas, que aceita um padrão no lugar da cor. */
+function _listrasDas(zonas) {
+  const chave = zonas.join('|')
+  if (!_listras.has(chave)) {
+    const lado = 8, t = document.createElement('canvas')
+    t.width = t.height = lado * zonas.length
+    const c = t.getContext('2d'), n = t.width
+    // Faixas a 45° que emendam nas bordas do quadro.
+    for (let i = -zonas.length; i < zonas.length; i++) {
+      c.fillStyle = corDaZona(zonas[(i + zonas.length) % zonas.length])
+      c.beginPath()
+      c.moveTo(i * lado, 0); c.lineTo((i + 1) * lado, 0)
+      c.lineTo((i + 1) * lado + n, n); c.lineTo(i * lado + n, n)
+      c.fill()
+    }
+    _listras.set(chave, c.createPattern(t, 'repeat'))
+  }
+  return _listras.get(chave)
+}
+
+const _temFoco = zonas => znState.foco === null || (znState.foco === '' ? !zonas.length : zonas.includes(znState.foco))
+
+function _estiloZona(p) {
+  const sat = typeof fundoCadastral === 'function' && !fundoCadastral()
+  if (!_temFoco(p.zonas)) return { stroke: false, fill: false }
+  if (!p.zonas.length) {
+    return { stroke: true, color: '#6B7280', weight: 1.2, opacity: .9, dashArray: '4 3', fill: znState.foco === '', fillColor: '#6B7280', fillOpacity: .4 }
+  }
+  const varias = p.zonas.length > 1
+  const cor = corDaZona(p.zonas[0])
+  return {
+    stroke: true, color: sat ? cor : '#FFFFFF', weight: sat ? 1.5 : 1, opacity: sat ? 1 : .9, dashArray: null,
+    fill: true, fillColor: varias ? _listrasDas(p.zonas) : cor, fillOpacity: sat ? .38 : .6,
+  }
+}
+
+/* ── As siglas sobre as áreas ───────────────────────────────────────── */
+
+function _desenharSiglas() {
+  const mapa = mapaState.obj
+  znState.siglas?.remove(); znState.siglas = null
+  if (nivelDoMapa(mapa) === 'municipio') return
+  const vista = mapa.getBounds()
+  // Os números de quadra e os nomes de bairro já escritos: a sigla desvia deles.
+  const quadro = mapa.getContainer().getBoundingClientRect()
+  const postas = [...mapa.getContainer().querySelectorAll('.rot-quadra, .rot-bairro')].map(e => {
+    const c = e.getBoundingClientRect()
+    return { x: c.left + c.width / 2 - quadro.left, y: c.top + c.height / 2 - quadro.top, larg: c.width, alt: c.height }
+  }).filter(c => c.larg)
+  const marcas = []
+  const candidatas = znState.dados.features.map(f => f.properties)
+    .filter(p => p.zonas.length && _temFoco(p.zonas) && vista.contains(p.rotulo))
+    .sort((a, b) => b.n - a.n)
+  for (const p of candidatas) {
+    const texto = p.zonas.join(' + ')
+    const pt = mapa.latLngToContainerPoint(p.rotulo)
+    const larg = texto.length * 10 + 6
+    // Acima do número do lote; senão, abaixo. Onde não cabe, a cor já diz: melhor faltar sigla do que empilhar.
+    const dy = [-23, 23].find(d => !postas.some(o =>
+      Math.abs(o.x - pt.x) < (o.larg + larg) / 2 + 4 && Math.abs(o.y - pt.y - d) < (o.alt + 20) / 2 + 3))
+    if (dy === undefined) continue
+    postas.push({ x: pt.x, y: pt.y + dy, larg, alt: 20 })
+    marcas.push(L.marker(p.rotulo, {
+      pane: 'zoneamentoSiglas', interactive: false, keyboard: false,
+      icon: L.divIcon({ className: 'zn-sigla', iconSize: [larg, 20], iconAnchor: [larg / 2, 10 - dy],
+        html: `<span>${esc(texto)}</span>` }),
+    }))
+  }
+  if (!mapa.getPane('zoneamentoSiglas')) {
+    const p = mapa.createPane('zoneamentoSiglas')
+    p.style.zIndex = 643
+    p.style.pointerEvents = 'none'
+  }
+  znState.siglas = L.layerGroup(marcas).addTo(mapa)
+}
+
+/* ── A legenda: só as zonas à vista ─────────────────────────────────── */
+
+function _legendaDoZoneamento() {
+  const leg = document.getElementById('zn-legenda')
+  if (!leg) return
+  const vista = mapaState.obj.getBounds()
+  const conta = {}
+  let varias = 0
+  znState.camada.eachLayer(l => {
+    const p = l.feature.properties
+    if (!vista.intersects(l.getBounds())) return
+    for (const z of p.zonas.length ? p.zonas : ['']) conta[z] = (conta[z] || 0) + p.n
+    if (p.zonas.length > 1) varias += p.n
+  })
+  // A isolada continua na lista mesmo fora da vista: é por ela que se desfaz.
+  if (znState.foco !== null) conta[znState.foco] ??= 0
+  const lotes = n => `${fmtBR(n, 0)} lote${n === 1 ? '' : 's'}`
+  const ordem = Object.keys(conta).sort((a, b) => (a === '') - (b === '') || a.localeCompare(b, 'pt-BR', { numeric: true }))
+  leg.innerHTML = `<div class="et-topo zn-topo"><b>Zoneamento à vista</b>
+      <button type="button" aria-label="Desligar o zoneamento" title="Desligar o zoneamento" onclick="ligarCamada('zoneamento', false)">&#10005;</button></div>`
+    + (ordem.map(z => `<button type="button" class="et-item${znState.foco === z ? ' sel' : ''}${znState.foco !== null && znState.foco !== z ? ' apagado' : ''}"
+        data-zona="${esc(z)}" aria-pressed="${znState.foco === z}" onclick="isolarZona(this.dataset.zona)">
+        <i ${z ? `style="background:${corDaZona(z)}"` : 'class="zn-sem"'}></i>
+        <span><b>${esc(z || 'Sem zona lançada')}</b><small>${z && znState.dados.zonas[z] ? esc(znState.dados.zonas[z]) + ' · ' : ''}${lotes(conta[z])}</small></span>
+      </button>`).join('') || '<small class="zn-nota">Nenhum lote nesta parte do mapa.</small>')
+    + (varias ? `<small class="zn-nota">Listrado: ${lotes(varias)} com mais de uma zona.</small>` : '')
+    + znState.dados.ressalvas.map(r => `<small class="zn-nota">${esc(r)}</small>`).join('')
+  leg.hidden = false
+}
+
+/** Clique na legenda: só aquela zona no mapa; de novo, todas. */
+function isolarZona(zona) {
+  znState.foco = znState.foco === zona ? null : zona
+  repintarZoneamento()
+  _aoMoverZoneamento()
+}
+
+function _aoMoverZoneamento() {
+  if (!znState.camada) return
+  _legendaDoZoneamento()
+  // Depois dos números de quadra, que chegam um instante após o movimento.
+  clearTimeout(znState.espera)
+  znState.espera = setTimeout(() => { if (znState.camada) _desenharSiglas() }, 250)
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  const t = setInterval(() => {
+    if (!mapaState?.obj) return
+    clearInterval(t)
+    mapaState.obj.on('moveend', _aoMoverZoneamento)
+    carregarZoneamentoDoMapa()      // ligada antes de o mapa existir
+  }, 200)
+})

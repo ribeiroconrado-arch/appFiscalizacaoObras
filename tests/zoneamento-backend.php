@@ -1,0 +1,125 @@
+<?php
+// Diagnóstico local, numa transação DESFEITA no fim. O zoneamento do lote
+// (ZoneamentoDosLotes, 24/12/2026): a lei, a herança na unificação, a zona
+// informada e quem pode gravar.
+//
+//   php tests/zoneamento-backend.php
+
+require __DIR__.'/../vendor/autoload.php';
+$app = require __DIR__.'/../bootstrap/app.php';
+$app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+
+use App\Http\Controllers\ZoneamentoController;
+use App\Models\Lote;
+use App\Models\User;
+use App\Services\SucessaoDeLotes;
+use App\Services\ZoneamentoDosLotes;
+use App\Support\InscricaoImobiliaria;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+
+$ok = 0;
+function confere(bool $c, string $o): void { global $ok; if (! $c) { throw new RuntimeException('FALHOU: ' . $o); } $ok++; echo "  ok  {$o}\n"; }
+
+$curador = User::where('ativo', true)->get()->first(fn (User $u) => $u->podeCurarCadastro() && $u->canEdit());
+$outro = User::where('ativo', true)->get()->first(fn (User $u) => ! $u->podeCurarCadastro());
+if (! $curador || ! $outro) { throw new RuntimeException('Sem curador e outro usuário para o teste local.'); }
+
+echo "Listas da lei\n";
+$e = fn ($t) => implode(',', ZoneamentoDosLotes::expandir($t));
+confere($e('1, 8 a 11 e 20') === '1,8,9,10,11,20', 'vírgula, "a" e "e"');
+confere($e('1 a 3A') === '1,2,3,3A' && $e('01B, 96 A') === '1B,96A', 'letras e zeros');
+confere(implode(',', ZoneamentoDosLotes::expandir('A, 46/1, 39A', true)) === 'A,46/1,39A' && $e('A') === '', 'quadra com letra ou divisão');
+confere($e('FRENTE') === '' && $e('9 a 2') === '', 'o que não se entende não vira lote');
+
+DB::beginTransaction();
+try {
+    $svc = app(ZoneamentoDosLotes::class);
+    $lotes = Lote::ativos()->whereNull('terreno_id')
+        ->whereNotExists(fn ($q) => $q->selectRaw(1)->from('lote_ato_lotes as x')->whereColumn('x.lote_id', 'lotes.id'))
+        ->orderBy('id')->take(4)->get();
+    // Põe o lote num endereço da lei pela inscrição informada, que é de onde sai o bairro.
+    $poe = function (Lote $l, int $bairro, string $q, string $n) {
+        DB::table('lotes')->where('id', $l->id)->update(['bairro' => 'TESTE ZONA ' . $bairro, 'quadra' => $q, 'numero_lote' => $n,
+            'inscricao_imobiliaria' => InscricaoImobiliaria::formatar(sprintf('01%03d%03d%04d000', $bairro, (int) $q, (int) $n))]);
+        return Lote::find($l->id);
+    };
+    [$a, $b, $c, $u] = $lotes->all();
+
+    echo "Pela lei\n";
+    $a = $poe($a, 1, '3', '1'); $b = $poe($b, 1, '3', '2');
+    confere($svc->siglas($a) === ['ZCA'] && $svc->siglas($b) === ['ZC2'], 'Q 3: lote 1 é ZCA, lote 2 é ZC2');
+    confere($svc->siglas($poe($c, 1, '14', '7')) === ['ZCA'], 'quadra inteira (TODOS)');
+    confere($svc->siglas($poe($c, 1, '3', '2B')) === ['ZC2'], 'desmembrado "2B" segue o lote 2');
+    confere($svc->siglas($poe($c, 1, '3', '1/2')) === ['ZCA', 'ZC2'], 'desenhado como "1/2" guarda as duas');
+    confere($svc->siglas($poe($c, 1, '3', '1718')) === ['ZC2', 'ZCA'], 'o "1718" do cadastro é o 17 com o 18');
+    confere($svc->siglas($poe($c, 12, '1', '119')) === [], 'mas o 119 do Parque Industrial não é o 1 com o 19');
+    confere($svc->siglas($poe($c, 6, '461', '2')) === ['ZC2'] && $svc->siglas($poe($c, 38, '171', '1')) !== [], 'quadra 461 é a 46/1; 171 é a 17A');
+    confere($svc->siglas($poe($c, 71, '9', '3')) === ['ZR2'], 'bairro inteiro (TODAS)');
+    confere($svc->siglas($poe($c, 2, '99A', '3')) === ['ZS1'] && $svc->siglas($poe($c, 2, '99A', '4')) === ['ZC2'], 'ímpares e pares');
+
+    echo "Pelos decretos de aprovação\n";
+    confere($svc->siglas($poe($c, 105, '3', '1')) === ['ZC1'] && $svc->siglas($poe($c, 99, '5', '1')) === ['ZR2'], 'Europa IV e Belas Artes, fora do Anexo I');
+    $z = $svc->zonasDe($poe($c, 115, '2', '1'));
+    confere(count($z) === 1 && $z[0]['zona'] === 'ZC2' && str_contains($z[0]['fonte'], '2.681/2026'), 'Ipês II: vale o decreto que alterou (ZR2 → ZC2)');
+    confere($svc->siglas($poe($c, 108, '1', '1')) === ['ZEIS2'] && $svc->siglas($poe($c, 121, '1', '1')) === ['ZEIS2'], 'Ipês I e IV passaram de ZEIS para ZEIS2');
+    confere($svc->siglas($poe($c, 124, '66', '9')) === ['ZR2'] && $svc->siglas($poe($c, 61, '17', '2')) === ['ZR3'], 'quadra inteira no decreto; e o Anexo I continua valendo no Poncho Verde III');
+    $d = $svc->doLote($poe($c, 5, '10', '5'));
+    confere($d['divergente'] && $d['zonas'][0]['condicao'] !== null, 'zona por frente: as duas, com a condição');
+    confere($svc->siglas($poe($c, 89, '1', '1')) === [], 'bairro fora da lei fica sem zona');
+
+    echo "Lei mais nova\n";
+    $lei = DB::table('zoneamento_leis')->insertGetId(['nome' => 'Lei de teste', 'data' => '2026-01-01']);
+    DB::table('zoneamento_regras')->insert(['lei_id' => $lei, 'codigo_bairro' => 1, 'quadra' => '3', 'lote' => '5', 'zona' => 'ZS2']);
+    confere($svc->siglas($poe($c, 1, '3', '5')) === ['ZS2'], 'vence no lote que ela cita');
+    confere($svc->siglas($b) === ['ZC2'], 'e não mexe nos outros');
+
+    echo "Unificação\n";
+    Auth::login($curador);
+    $u = $poe($u, 1, '3', '900');
+    app(SucessaoDeLotes::class)->registrar('unificacao', [$a->id, $b->id], [$u->id]);
+    $d = $svc->doLote($u);
+    confere(array_column($d['zonas'], 'zona') === ['ZCA', 'ZC2'] && $d['divergente'], 'guarda as duas zonas');
+    confere($d['zonas'][0]['lotes'] === ['1'] && $d['zonas'][1]['lotes'] === ['2'], 'e diz de qual lote veio cada uma');
+    confere($d['unificacao']['data'] === null && $d['unificacao']['lancada'] !== null, 'sem data informada, não inventa');
+
+    echo "Camada do mapa\n";
+    // A camada lê tudo de uma vez; tem de dizer o mesmo que a ficha, lote a lote.
+    $cidade = $svc->daCidade(true);
+    $porLote = [];
+    foreach (Lote::ativos()->whereNull('terreno_id')->whereNotNull('geom')->get() as $l) {
+        $s = $svc->siglas($l); sort($s, SORT_NATURAL); $porLote[implode('+', $s)] = ($porLote[implode('+', $s)] ?? 0) + 1;
+    }
+    $daCamada = [];
+    foreach ($cidade['features'] as $f) { $k = implode('+', $f['properties']['zonas']); $daCamada[$k] = ($daCamada[$k] ?? 0) + $f['properties']['n']; }
+    ksort($porLote); ksort($daCamada);
+    confere($porLote === $daCamada, 'a mesma contagem por zona que a ficha dá: ' . json_encode($daCamada));
+    confere(isset($daCamada['ZC2+ZCA']), 'o unificado sai com as duas zonas');
+    DB::table('lotes')->where('id', $c->id)->update(['em_revisao' => true]);
+    $n = fn (array $x) => array_sum(array_map(fn ($f) => $f['properties']['n'], $x['features']));
+    confere($n($svc->daCidade(false)) === Lote::ativos()->whereNull('terreno_id')->whereNotNull('geom')->where('em_revisao', false)->count()
+        && $n($svc->daCidade(true)) > $n($svc->daCidade(false)), 'lote em revisão só para o curador');
+
+    echo "Gravar\n";
+    $ctl = app(ZoneamentoController::class);
+    $pede = function (User $quem, array $corpo) use ($ctl, $u) {
+        $r = Request::create('/x', 'POST', $corpo); $r->setUserResolver(fn () => $quem); Auth::login($quem);
+        return $ctl->salvar($r, $u);
+    };
+    confere($pede($outro, ['zonas' => ['ZC1'], 'fundamento' => 'x'])->status() === 403, 'só o curador grava');
+    $trilha = fn () => DB::table('auditoria')->where('registro_id', $u->id)->where('acao', 'alterou zoneamento')->count();
+    $r = $pede($curador, ['zonas' => [], 'data_unificacao' => '2015-03-10'])->getData(true);
+    confere($r['unificacao']['data'] === '2015-03-10' && ! $r['manual'] && $trilha() === 0, 'só a data: as zonas da lei ficam');
+    $r = $pede($curador, ['zonas' => ['zc2'], 'fundamento' => 'Parecer 1', 'data_unificacao' => '2015-03-10'])->getData(true);
+    confere($r['manual'] && array_column($r['zonas'], 'zona') === ['ZC2'] && $r['da_lei'] === ['ZCA', 'ZC2'], 'a informada vale e a da lei continua à vista');
+    confere($trilha() === 1, 'fica na trilha');
+    $recusou = false;
+    try { $pede($curador, ['zonas' => ['ZC1']]); } catch (Illuminate\Validation\ValidationException) { $recusou = true; }
+    confere($recusou, 'sem lei ou motivo, não grava');
+    $r = $pede($curador, ['zonas' => []])->getData(true);
+    confere(! $r['manual'] && count($r['zonas']) === 2 && $r['unificacao']['data'] === '2015-03-10', 'em branco volta ao da lei e mantém a data');
+} finally {
+    DB::rollBack();
+}
+echo "\n{$ok} conferências.\n";

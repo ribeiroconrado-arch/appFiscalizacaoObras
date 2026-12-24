@@ -1,0 +1,251 @@
+<?php
+
+namespace App\Services;
+
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+use RuntimeException;
+
+/**
+ * O RASTREADOR DE LEIS DE ZONEAMENTO (24/12/2026).
+ *
+ * Lê a consulta pública da Câmara (SAPL) e separa as leis e os projetos cuja
+ * ementa fala de zoneamento. Só AVISA, no sino do curador: nenhuma zona muda
+ * sozinha, porque a ementa não diz quais lotes a lei alcança.
+ *
+ * Pergunta pelo que foi EDITADO desde a última vez, não pelo que tem data nova:
+ * assim aparece também a lei antiga que a Câmara corrigiu.
+ *
+ * A Câmara não tem os decretos do prefeito, e é neles que está a zona dos
+ * loteamentos novos: esses vêm do diário oficial, pelo RastreadorDoDioprima.
+ *
+ * Roda uma vez por dia, depois da resposta, quando um curador usa o sistema
+ * (PainelController::notificacoes), ou por `cadastro:rastrear-leis`.
+ */
+final class RastreadorDeLeis
+{
+    private const SITE = 'https://sapl.primaveradoleste.mt.leg.br';
+
+    /** Até quando vai o texto da Lei 497/1998 que está no sistema. */
+    public const TEXTO_ATE = '2026-10-26';
+
+    /** Quanto tempo o aviso fica no sino. */
+    private const DIAS_DE_AVISO = 90;
+
+    private const ULTIMA = 'rastreador-leis:ultima';
+
+    private const ULTIMA_DO_DIARIO = 'rastreador-leis:ultima-dioprima';
+
+    /** Edições do Dioprima por vez quando roda atrás de uma tela; o resto fica para a hora seguinte. */
+    private const EDICOES_POR_VEZ = 6;
+
+    /** Tipos no SAPL: leis, lei orgânica e emendas a ela; projetos de lei e suas emendas. */
+    private const FONTES = [
+        'norma'   => ['caminho' => 'norma/normajuridica', 'tipos' => '1,2,4,8', 'data' => 'data'],
+        'projeto' => ['caminho' => 'materia/materialegislativa', 'tipos' => '19,23,25,29,31,35,36,39', 'data' => 'data_apresentacao'],
+    ];
+
+    public function __construct(private RastreadorDoDioprima $diario)
+    {
+    }
+
+    /** O motivo do aviso, ou null quando a ementa não interessa. */
+    public static function motivo(string $ementa): ?string
+    {
+        $t = Str::lower(Str::ascii($ementa));
+
+        return match (true) {
+            (bool) preg_match('/zoneament|ocupacao do solo|uso do solo|(?<![\d.])497(?!\d)/', $t) => 'Trata de zoneamento ou da Lei 497/1998',
+            (bool) preg_match('/plano diretor|loteamento|perimetro urbano|parcelamento do solo|(unificacao|remembramento) d[eao]s? (lote|quadra)|(?<![\d.])498(?!\d)/', $t)
+                => 'Pode afetar o zoneamento',
+            default => null,
+        };
+    }
+
+    /** Cada fonte uma vez por dia; a que não responder tenta de novo em uma hora, sem segurar a outra. */
+    public function seVencido(): void
+    {
+        foreach ([self::ULTIMA => fn () => $this->rastrear(),
+            self::ULTIMA_DO_DIARIO => fn () => $this->rastrearDiario(self::EDICOES_POR_VEZ)] as $chave => $rodar) {
+            $ultima = Cache::get($chave);
+            if (($ultima && Carbon::parse($ultima)->gt(now()->subDay())) || ! Cache::add($chave . ':vez', 1, 3600)) {
+                continue;
+            }
+            try {
+                $rodar();
+            } catch (\Throwable $e) {
+                Log::warning('Rastreador de leis: ' . $e->getMessage());
+            }
+        }
+    }
+
+    /** @return array{avisos:int,faltam:int} */
+    public function rastrearDiario(int $maximo): array
+    {
+        @set_time_limit(600);
+        $r = $this->diario->rastrear($maximo);
+        if ($r['faltam'] === 0) {
+            Cache::forever(self::ULTIMA_DO_DIARIO, now()->toIso8601String());
+        }
+
+        return $r;
+    }
+
+    /** @return int quantas leis e projetos passaram a ter aviso */
+    public function rastrear(): int
+    {
+        $ultima = Cache::get(self::ULTIMA);
+        // Dois dias de folga: repetir não avisa de novo.
+        $desde = $ultima ? Carbon::parse($ultima)->subDays(2)->toDateString() : null;
+        $primeira = ! DB::table('leis_rastreadas')->where('fonte', '!=', 'decreto')->exists();
+        $inicio = now();
+
+        $achadas = [];
+        foreach (self::FONTES as $fonte => $f) {
+            // Na primeira vez, os projetos em andamento do último semestre também entram.
+            $de = $desde ?? ($fonte === 'norma' ? self::TEXTO_ATE : now()->subMonths(6)->toDateString());
+            foreach ($this->ler($f, $de) as $x) {
+                if ($motivo = self::motivo((string) ($x['ementa'] ?? ''))) {
+                    $achadas[] = [$fonte, $x, $motivo, $x[$f['data']] ?? null];
+                }
+            }
+        }
+
+        $avisos = 0;
+        DB::transaction(function () use ($achadas, $primeira, &$avisos) {
+            foreach ($achadas as [$fonte, $x, $motivo, $data]) {
+                $avisos += (int) $this->guardar($fonte, $x, $motivo, $data, $primeira);
+            }
+        });
+        Cache::forever(self::ULTIMA, $inicio->toIso8601String());
+
+        return $avisos;
+    }
+
+    /** @return list<array<string,mixed>> */
+    private function ler(array $fonte, string $desde): array
+    {
+        $tudo = [];
+        for ($pagina = 1; $pagina <= 20; $pagina++) {
+            $r = Http::connectTimeout(6)->timeout(25)->acceptJson()->get(self::SITE . '/api/' . $fonte['caminho'] . '/', [
+                'ultima_edicao__gte' => $desde, 'tipo__in' => $fonte['tipos'], 'o' => 'id', 'page_size' => 100, 'page' => $pagina,
+            ]);
+            $d = $r->json();
+            if (! $r->successful() || ! is_array($d['results'] ?? null)) {
+                throw new RuntimeException("a Câmara respondeu {$r->status()} em {$fonte['caminho']}.");
+            }
+            array_push($tudo, ...$d['results']);
+            if (empty($d['pagination']['next_page'])) {
+                return $tudo;
+            }
+        }
+        // Parar no meio calado faria uma lei sumir.
+        throw new RuntimeException("mais de 20 páginas em {$fonte['caminho']}.");
+    }
+
+    /** Grava o registro; true quando ele passa a ter aviso. */
+    private function guardar(string $fonte, array $x, string $motivo, ?string $data, bool $primeira): bool
+    {
+        $ementa = trim(preg_replace('/\s+/u', ' ', $x['ementa']));
+        $arquivo = (string) ($x['texto_integral'] ?? $x['texto_original'] ?? '');
+        $chave = ['fonte' => $fonte, 'sapl_id' => (int) $x['id']];
+        // O que muda quando a Câmara corrige a lei; a data de edição sozinha muda por qualquer clique.
+        $assinatura = sha1($ementa . '|' . $data . '|' . basename($arquivo));
+        $antes = DB::table('leis_rastreadas')->where($chave)->first();
+        if ($antes && $antes->assinatura === $assinatura) {
+            return false;
+        }
+        $jaNoTexto = $fonte === 'norma' && $data !== null && $data <= self::TEXTO_ATE;
+        $situacao = match (true) {
+            // Projeto encerrado: se virou lei, ela aparece como lei.
+            $fonte === 'projeto' && ! ($x['em_tramitacao'] ?? false) => 'historico',
+            (bool) $antes, $jaNoTexto && ! $primeira => 'corrigida',
+            $jaNoTexto                               => 'historico',
+            default                                  => 'nova',
+        };
+        DB::table('leis_rastreadas')->updateOrInsert($chave, [
+            'titulo' => Str::limit((string) ($x['__str__'] ?? ''), 190), 'data' => $data, 'ementa' => $ementa, 'motivo' => $motivo,
+            'assinatura' => $assinatura, 'situacao' => $situacao, 'avisada_em' => $situacao === 'historico' ? null : now(),
+            'created_at' => $antes->created_at ?? now(), 'updated_at' => now(),
+        ]);
+
+        return $situacao !== 'historico';
+    }
+
+    /** As que têm aviso valendo, da mais nova para a mais velha. */
+    public function comAviso(): Collection
+    {
+        return DB::table('leis_rastreadas')->where('avisada_em', '>=', now()->subDays(self::DIAS_DE_AVISO))
+            ->orderByDesc('data')->orderByDesc('id')->get();
+    }
+
+    /** Os avisos do sino. @return list<array<string,mixed>> */
+    public function avisos(): array
+    {
+        $avisos = $this->comAviso()->map(fn ($l) => [
+            'leitura_id' => "lei-{$l->fonte}-{$l->sapl_id}-" . substr($l->assinatura, 0, 8),
+            'tipo'   => 'lei',
+            'titulo' => match (true) {
+                $l->fonte === 'decreto'      => $l->situacao === 'corrigida' ? 'Decreto publicado de novo, com mudança: ' : 'Decreto novo: ',
+                $l->situacao === 'corrigida' => 'Registro corrigido na Câmara: ',
+                $l->fonte === 'projeto'      => 'Projeto na Câmara: ',
+                default                      => 'Lei nova: ',
+            } . $l->titulo,
+            'texto'  => $l->motivo . '. ' . Str::limit($l->ementa, 260),
+            'quando' => $l->data ? Carbon::parse($l->data)->format('d/m/Y') : '',
+            'url'    => self::endereco($l),
+            'onde'   => $l->fonte === 'decreto' ? 'Abrir a edição do Dioprima' : 'Abrir no site da Câmara',
+        ])->all();
+
+        // Edição que não deu para ler pode esconder um decreto: alguém precisa abrir.
+        foreach ($this->edicoesIlegiveis() as $e) {
+            $avisos[] = ['leitura_id' => 'dioprima-' . $e->codigo, 'tipo' => 'lei', 'titulo' => 'Dioprima não lido: ' . $e->titulo,
+                'texto' => "O rastreador não conseguiu ler esta edição: {$e->erro}. Confira se ela traz decreto de zoneamento ou de loteamento.",
+                'quando' => Carbon::parse($e->lida_em)->format('d/m/Y'), 'url' => $e->url, 'onde' => 'Abrir a edição do Dioprima'];
+        }
+
+        // Silêncio por falha não pode parecer "nada mudou".
+        $ultima = Cache::get(self::ULTIMA);
+        if ($ultima && Carbon::parse($ultima)->lt(now()->subDays(7))) {
+            $dia = Carbon::parse($ultima);
+            array_unshift($avisos, ['leitura_id' => 'lei-parado-' . $dia->format('Ymd'), 'tipo' => 'lei', 'onde' => 'Abrir no site da Câmara',
+                'titulo' => 'O rastreador de leis está parado', 'quando' => $dia->diffForHumans(), 'url' => self::SITE . '/norma/pesquisar',
+                'texto' => 'A última consulta à Câmara que deu certo foi em ' . $dia->format('d/m/Y') . '. Leis publicadas depois disso podem não ter aviso.']);
+        }
+        if ($dia = $this->diarioParadoDesde()) {
+            array_unshift($avisos, ['leitura_id' => 'dioprima-parado-' . $dia->format('Ymd'), 'tipo' => 'lei', 'onde' => 'Abrir o Dioprima',
+                'titulo' => 'O rastreador do Dioprima está parado', 'quando' => $dia->diffForHumans(), 'url' => RastreadorDoDioprima::PAGINA,
+                'texto' => 'As edições estão sem leitura completa desde ' . $dia->format('d/m/Y') . '. Decretos publicados depois disso podem não ter aviso.']);
+        }
+
+        return $avisos;
+    }
+
+    public function edicoesIlegiveis(): Collection
+    {
+        return DB::table('dioprima_edicoes')->whereNotNull('erro')->where('lida_em', '>=', now()->subDays(self::DIAS_DE_AVISO))
+            ->orderByDesc('codigo')->get();
+    }
+
+    /**
+     * Sete dias sem uma leitura completa. A primeira espera conta de quando ela
+     * começou, para avisar também se nunca funcionar (falta do pdftotext).
+     */
+    private function diarioParadoDesde(): ?Carbon
+    {
+        $desde = Cache::get(self::ULTIMA_DO_DIARIO) ?? Cache::rememberForever(self::ULTIMA_DO_DIARIO . ':espera', fn () => now()->toIso8601String());
+        $dia = Carbon::parse($desde);
+
+        return $dia->lt(now()->subDays(7)) ? $dia : null;
+    }
+
+    public static function endereco(object $l): string
+    {
+        return $l->url ?? self::SITE . ($l->fonte === 'norma' ? '/norma/' : '/materia/') . (int) $l->sapl_id;
+    }
+}

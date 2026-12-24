@@ -7,6 +7,7 @@ use App\Models\Documento;
 use App\Models\OrdemServico;
 use App\Models\Protocolo;
 use App\Models\Vistoria;
+use App\Services\RastreadorDeLeis;
 use App\Support\Modulo;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -556,13 +557,14 @@ class PainelController extends Controller
     }
 
     /**
-     * GET /api/notificacoes — avisos ligados aos ATOS DO PRÓPRIO USUÁRIO.
+     * GET /api/notificacoes — avisos ligados aos ATOS DO PRÓPRIO USUÁRIO e, para
+     * o curador em Obras, as leis que podem mudar o zoneamento (RastreadorDeLeis).
      *
      * Calculado sob demanda, sem tabela de notificações: com este volume, uma
      * consulta é mais barata e sempre coerente com o estado real. Tabela só se
      * justifica quando houver notificação enviada por terceiro (Etapa 7).
      */
-    public function notificacoes(Request $request): JsonResponse
+    public function notificacoes(Request $request, RastreadorDeLeis $leis): JsonResponse
     {
         $uid = $request->user()->id;
         $avisos = [];
@@ -600,6 +602,12 @@ class PainelController extends Controller
                     ];
                 }
             }
+        }
+
+        $u = $request->user();
+        if ($u->podeCurarCadastro() && $u->canEdit() && Modulo::ativo($u) === 'obras') {
+            array_push($avisos, ...$leis->avisos());
+            app()->terminating(fn () => $leis->seVencido());   // depois da resposta: não atrasa a tela
         }
 
         return response()->json(['notificacoes' => $avisos, 'total' => count($avisos)]);

@@ -32,6 +32,8 @@ Thumbs.db
 # Passo a passo de deploy: caminho e topologia do servidor de produção,
 # fica só local — o repositório é público.
 /docs/deploy.md
+/docs/servidor-novo.md
+/tools/conferir-servidor.sh
 
 # Cópias do .env feitas antes de mudanças de ambiente: têm senha dentro.
 .env.backup*

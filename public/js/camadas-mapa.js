@@ -34,6 +34,8 @@ try { _camadasEscolha = JSON.parse(localStorage.getItem(CAMADAS_CHAVE) || '{}') 
 // acima do zoom 18 é cobrado, e quem esquecia o satélite ligado pagava por
 // ele em todo acesso. As demais camadas continuam guardadas.
 delete _camadasEscolha.satelite
+// O zoneamento também não: liga-se para consultar, e o mapa abre sem ele (24/12/2026).
+delete _camadasEscolha.zoneamento
 
 /** @param {Camada} c */
 function registrarCamada(c) {
@@ -73,7 +75,13 @@ function pintarPainelCamadas() {
   atualizarIndicadorCamadas()
   document.querySelectorAll('[data-fundo-mapa]').forEach(b => b.setAttribute('aria-pressed', String(camadaLigada('satelite') === (b.dataset.fundoMapa === 'satelite'))))
   const atual = document.getElementById('fundo-mapa-atual')
-  if (atual) atual.textContent = camadaLigada('satelite') ? 'Satélite' : 'Cadastral'
+  const zonas = camadasMapa.some(c => c.id === 'zoneamento') && camadaLigada('zoneamento')
+  if (atual) atual.textContent = (camadaLigada('satelite') ? 'Satélite' : 'Cadastral') + (zonas ? ' · zonas' : '')
+  const botaoZonas = document.getElementById('fundo-zoneamento')
+  if (botaoZonas) {
+    botaoZonas.setAttribute('aria-pressed', String(zonas))
+    botaoZonas.querySelector('small').textContent = zonas ? 'Ligado: toque para desligar' : 'Ligar por cima do mapa'
+  }
   const alvo = document.getElementById('camadas-lista')
   if (!alvo) return
   const abertos = new Set([...alvo.querySelectorAll('details[open]')].map(d => d.dataset.grupo))

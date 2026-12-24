@@ -4302,6 +4302,7 @@ body:not(:has(#t-mapa.at)) .base-mesa{display:none}
 .notif-detalhe{font-size:12px;line-height:1.5;color:var(--tx2);padding:4px 0 4px 10px;border-left:2px solid var(--gd)}
 .notif-detalhe[hidden]{display:none}
 .notif-detalhe button{display:block;color:var(--gd);padding-left:0}
+.notif-detalhe a{display:block;color:var(--gd);padding:10px 0 6px;font-weight:600}
 .notif-rodape{text-align:center;padding:14px;font-size:11px;color:var(--tx3)}
 @media(max-width:380px){.notif-feed{grid-template-columns:30px minmax(0,1fr) 6px;gap:8px;padding:16px 12px 10px}.notif-icone{width:30px;height:30px}}
 /* Ruas e bairros: bairro ligado que não está na aba Bairros, e o bloco dos nomes do cadastro sem tipo (parametros.js). */

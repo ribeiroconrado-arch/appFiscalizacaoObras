@@ -204,11 +204,13 @@ function renderAvisosPainel() {
   const agrupados = pState.notificacoes.length - outros.length
   document.getElementById('pn-avisos-bloco').hidden = !outros.length
   document.getElementById('pn-avisos-n').textContent = outros.length
+  const tag = n => (n.url ? 'a' : n.aba ? 'button' : 'div')
+  const atributos = n => (n.url ? `href="${esc(n.url)}" target="_blank" rel="noopener"` : n.aba ? `type="button" onclick="irPara('${n.aba}')"` : '')
   alvo.innerHTML = outros.map(n => `
-    <${n.aba ? 'button type="button"' : 'div'} class="notif" ${n.aba ? `onclick="irPara('${n.aba}')"` : ''}>
+    <${tag(n)} class="notif" ${atributos(n)}>
       <div class="c"><div class="t">${esc(n.titulo)}</div>
       <div class="b">${esc(n.texto)}</div><div class="h">${esc(n.quando)}</div></div>
-    </${n.aba ? 'button' : 'div'}>`).join('')
+    </${tag(n)}>`).join('')
   const resumo = document.getElementById('pn-avisos-agrupados')
   resumo.hidden = !agrupados
   resumo.textContent = agrupados === 1
@@ -271,5 +273,5 @@ function renderCentralNotificacoes() {
     <div class="notif-icone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">${n.tipo === 'rascunho' ? '<path d="M14 2H6v20h12V6zM14 2v5h5M9 12h6M9 16h4"/>' : '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'}</svg></div>
     <div class="notif-conteudo"><h4>${esc(n.titulo)}</h4><p>${esc(n.texto)}</p><time>${esc(n.quando)}</time>
     <div class="notif-acoes"><button type="button" aria-expanded="false" aria-controls="notif-detalhe-${i}" onclick="detalhesNotificacao(${i},this)">Saiba mais</button><button type="button" onclick="alternarLeituraNotificacao(${i})">${lida ? 'Marcar como não lida' : 'Marcar como lida'}</button></div>
-    <div class="notif-detalhe" id="notif-detalhe-${i}" hidden>${n.tipo === 'rascunho' ? 'Este documento ainda aguarda conclusão. Consulte os detalhes na aba Documentos.' : 'Confira a situação atual e o prazo na aba Documentos. Ler este aviso não resolve a pendência.'}${n.aba === 'documentos' ? '<button type="button" onclick="fModalBtn(\'m-notif\');irPara(\'documentos\')">Ir para Documentos</button>' : ''}</div></div><span class="notif-ponto" aria-label="${lida ? 'Lida' : 'Não lida'}"></span></article>`).join('') : `<div class="lista-vazia">${avisos.length ? 'Você leu todas as notificações.' : 'Nenhuma notificação no momento.'}</div>`
+    <div class="notif-detalhe" id="notif-detalhe-${i}" hidden>${n.tipo === 'lei' ? 'O sistema não muda nenhuma zona sozinho. Leia o texto e, se ele mexer no zoneamento, a mudança precisa ser lançada.' : n.tipo === 'rascunho' ? 'Este documento ainda aguarda conclusão. Consulte os detalhes na aba Documentos.' : 'Confira a situação atual e o prazo na aba Documentos. Ler este aviso não resolve a pendência.'}${n.aba === 'documentos' ? '<button type="button" onclick="fModalBtn(\'m-notif\');irPara(\'documentos\')">Ir para Documentos</button>' : ''}${n.url ? `<a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.onde || 'Abrir')}</a>` : ''}</div></div><span class="notif-ponto" aria-label="${lida ? 'Lida' : 'Não lida'}"></span></article>`).join('') : `<div class="lista-vazia">${avisos.length ? 'Você leu todas as notificações.' : 'Nenhuma notificação no momento.'}</div>`
 }

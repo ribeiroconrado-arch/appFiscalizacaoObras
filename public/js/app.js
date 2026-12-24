@@ -615,6 +615,7 @@ function abrirFicha(feicao) {
   // O histórico é o motivo de a ficha existir antes da vistoria: saber que o
   // imóvel já foi notificado muda o que o fiscal faz na visita de hoje.
   if (p.id) carregarHistorico(p.id)
+  if (p.id && typeof carregarZoneamento === 'function') carregarZoneamento(p.id)
 
   openModal('m-ficha')
 }

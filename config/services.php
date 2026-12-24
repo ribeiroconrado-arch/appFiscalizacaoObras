@@ -44,4 +44,8 @@ return [
         'chave' => env('POSTURAS_SUPABASE_CHAVE'),
     ],
 
+    // O programa que lê os PDFs do Dioprima (RastreadorDoDioprima). No servidor
+    // vem do pacote poppler-utils; no Windows, informe o caminho do .exe.
+    'pdftotext' => env('PDFTOTEXT', 'pdftotext'),
+
 ];
