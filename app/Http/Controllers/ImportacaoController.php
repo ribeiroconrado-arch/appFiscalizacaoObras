@@ -68,10 +68,12 @@ class ImportacaoController extends Controller
         // e estourou a memória de ordenação do MySQL: a lista dava erro 500
         // (24/10/2026, com o Primavera II). Do relatório do cadastro a lista
         // só usa o total de divergências, que o banco extrai sozinho.
+        // SEM LIMITE: com 100, a importação mais antiga sumia da lista sem aviso
+        // assim que entrava a 101ª (Buritis I e II, 24/12/2026).
         $ids = ImportacaoLote::query()
             ->when(! $u->isAdmin(), fn ($q) => $q->where(fn ($w) => $w
                 ->where('status', '<>', 'rascunho')->orWhere('user_id', $u->id)))
-            ->orderByRaw("status = 'rascunho' DESC")->orderByDesc('id')->limit(100)->pluck('id')->all();
+            ->orderByRaw("status = 'rascunho' DESC")->orderByDesc('id')->pluck('id')->all();
         $ordem = array_flip($ids);
         $lista = ImportacaoLote::with('usuario:id,name')
             ->select(['id', 'bairro', 'arquivo_nome', 'total_lotes', 'status', 'user_id',
