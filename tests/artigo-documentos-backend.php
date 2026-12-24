@@ -44,7 +44,8 @@ function chamar(User $u, string $classe, string $metodo, array $corpo = [], arra
     $req->setUserResolver(fn () => $u);
     $app->instance('request', $req);
     try {
-        $r = $app->make($classe)->{$metodo}($req, ...$args);
+        // Sem argumento da rota, quem entrega o que o método pede é o contêiner, como no site.
+        $r = $args ? $app->make($classe)->{$metodo}($req, ...$args) : $app->call([$app->make($classe), $metodo]);
     } catch (Illuminate\Validation\ValidationException $e) {
         return [422, ['errors' => $e->errors()]];
     }

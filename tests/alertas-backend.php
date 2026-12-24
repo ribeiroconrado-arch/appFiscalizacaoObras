@@ -44,6 +44,7 @@ try {
             'nao_encontrados' => [$item($b), $item($a)],
             'area_diferente' => [$item($c, ['area_desenho' => 300.02, 'area_cadastro' => 300])],
             'sem_inscricao' => [$item($d, ['inscricao' => null])],
+            'total_divergencias' => 5,   // sem o total, a linha conta como não conferida
         ])]);
     DB::table('conferencia_justificativas')->where('bairro', $bairro)->delete();
     DB::table('conferencia_justificativas')->insert(['bairro' => $bairro, 'chave' => 'lote:' . $d, 'tipo' => 'sem_inscricao',

@@ -41,6 +41,8 @@ function recusa(callable $f, string $trecho, string $o_que): void {
 /** GET pela pilha HTTP inteira (rotas + middleware), como usuário $u. */
 function pedir(User $u, string $url): Illuminate\Http\Response|Symfony\Component\HttpFoundation\Response {
     global $kernel, $app;
+    // Cada pedido na sua sessão: a mesma sessão com outro usuário é recusada (AuthenticateSession).
+    $app['session']->driver()->flush();
     Auth::guard('web')->setUser($u);
     $req = Illuminate\Http\Request::create($url, 'GET', [], [], [], ['HTTP_ACCEPT' => 'application/json']);
     $app->instance('request', $req);
@@ -165,7 +167,8 @@ try {
     confere(($extra['importacao_id'] ?? null) === $imp->id && $extra['em_revisao'] === true, 'emRevisaoNoBairro aponta a importação aberta');
 
     echo "Pré-curadoria\n";
-    $idDe = fn ($q, $l) => DB::table('lotes')->where('importacao_id', $imp->id)->where('quadra', $q)->where('numero_lote', $l)->value('id');
+    $idDe = fn ($q, $l) => DB::table('lotes')->where('importacao_id', $imp->id)->where('quadra', ltrim($q, '0'))   // a quadra é gravada sem zero
+       ->where('numero_lote', $l)->value('id');
     $q2l1 = $idDe('02', '1');
     $edicao = app(App\Services\EdicaoDeLote::class);
     $maior = $quadrado(-54.9 + 3 * 0.0003, -15.9);
@@ -214,7 +217,7 @@ try {
     DB::beginTransaction();   // ponto de retorno: as contagens seguintes contam com os 5 lotes
     $l3 = Lote::find($idDe('01', '3'));
     $pre->numerar($imp, $l3, '33');
-    confere(DB::table('lotes')->where('id', $l3->id)->value('chave') === $bairro . '|01|33', 'informar número grava o número e a chave');
+    confere(DB::table('lotes')->where('id', $l3->id)->value('chave') === $bairro . '|1|33', 'informar número grava o número e a chave');
     confere(DB::table('auditoria')->where('registro_id', $l3->id)->where('tabela', 'lotes_em_revisao')
         ->where('acao', 'renumerou')->exists(), 'o número informado vai para o registro da importação');
     recusa(fn () => $pre->numerar($imp, Lote::find($idDe('01', '33')), '2'), 'Já existe', 'número repetido na quadra é recusado');
