@@ -1099,6 +1099,11 @@ function abrirBalao(feicao, camada) {
   camada.bindPopup(html, {
     className: 'popup-lote', closeButton: true, maxWidth: 300, minWidth: 270, autoPan: true,
   }).openPopup()
+  // O bindPopup deixa no lote um clique PRÓPRIO do Leaflet, que reabre o balão e
+  // não deixa o clique chegar ao mapa: depois do primeiro balão, mover, medir e
+  // desenhar paravam naquele lote (24/12/2026). Quem decide se o clique abre
+  // balão é só o clique do lote, em adicionarAoMapa().
+  camada.off({ click: camada._openPopup, keypress: camada._onKeyPress })
   if (typeof preencherFracaoNoBalao === 'function') preencherFracaoNoBalao(p)
   preencherDonoNoBalao(p.id, camada.getPopup()?.getElement())
 }
