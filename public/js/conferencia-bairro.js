@@ -29,6 +29,8 @@ const confState = {
   justificativas: {},
   /** Inscrições (só dígitos) apontadas como erro do cadastro: fora da fila do mapa. @type {Set<string>} */
   errosCadastro: new Set(),
+  /** A observação de cada uma. @type {Object<string,string>} */
+  errosMotivos: {},
   /** @type {'mapa'|'cadastro'} a aba da janela (a segunda é erros-cadastro.js) */
   aba: 'mapa',
   /** As cores e a barra estão no mapa? */
@@ -154,6 +156,7 @@ async function _confCarregar(bairro, { janela = true, avisar = toast } = {}) {
   if (confState.aba !== 'cadastro') errosCad.bairro = bairro
   confState.bairro = bairro
   confState.errosCadastro = new Set(d.erros_cadastro || [])
+  confState.errosMotivos = d.erros_motivos || {}
   confState.oficial = d.oficial ?? confState.oficial
   confState.resultado = d.resultado
   confState.justificativas = d.justificativas || {}
@@ -246,6 +249,7 @@ function pintarJanelaConferencia() {
       tipo === 'sem_lote' ? [l.area_m2 ? fmtNum(l.area_m2) + ' m²' : '', esc(l.endereco || '')].filter(Boolean).join(' · ') : '',
       l.isencao ? `<span class="badge bd-in">Cadastro: ${esc(l.isencao)}</span>` : '',
       l.alterado ? '<span class="badge bd-pe" title="O lote mudou depois da conferência com a planilha: confirme com ela">alterado</span>' : '',
+      erroCad ? htmlObsTributario(confState.errosMotivos, l) : '',
       j ? `<div class="imp-sub">Justificado por ${esc(j.por || '—')} em ${esc(j.em)}: ${esc(j.motivo)}</div>` : '',
     ].filter(Boolean).join(' ')
     return `<tr${just ? ' class="conf-justificada"' : ''}>
@@ -398,6 +402,7 @@ async function conferirBairroAgora() {
     confState.resultado = d.resultado
     confState.justificativas = d.justificativas || {}
     confState.errosCadastro = new Set(d.erros_cadastro || [])
+    confState.errosMotivos = d.erros_motivos || {}
     _confMontarItens()
     // A lista de bairros traz a contagem: atualiza para o seletor.
     try { confState.bairros = (await _confPedir('/api/conferencias')).bairros } catch { /* fica a de antes */ }

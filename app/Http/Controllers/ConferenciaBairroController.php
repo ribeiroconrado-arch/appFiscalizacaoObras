@@ -97,6 +97,7 @@ class ConferenciaBairroController extends Controller
             'em_dia'         => $res ? app(ConferenciaComCadastro::class)->bairroEmDia($res, $u->conferido_em) : null,
             'justificativas' => $this->justificativas($bairro),
             'erros_cadastro' => $this->errosDoCadastro($res),
+            'erros_motivos'  => (object) app(PendenciasDoCadastro::class)->motivos($res['codigo_bairro'] ?? null),
         ]);
     }
 
@@ -157,6 +158,7 @@ class ConferenciaBairroController extends Controller
             'resultado'      => $resultado,
             'justificativas' => $this->justificativas($d['bairro']),
             'erros_cadastro' => $this->errosDoCadastro($resultado),
+            'erros_motivos'  => (object) app(PendenciasDoCadastro::class)->motivos($resultado['codigo_bairro'] ?? null),
         ]);
     }
 

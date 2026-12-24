@@ -83,7 +83,8 @@ function _corrMontar() {
   if (correcaoState.origem === 'importacao') {
     // A cópia do painel: outra ferramenta abrindo larga a importação (sairDaCuradoria).
     const i = correcaoState.imp || impState.atual
-    const c = i?.conferencia_cadastro || {}
+    // O que já foi apontado ao tributário não é pendência do desenho.
+    const c = _impSepararApontadas(i, i?.conferencia_cadastro || {})
     const p = i?.pendencias_desenho || { invalidos: [], repetidos: [] }
     junta('invalido', p.invalidos)
     junta('repetido', p.repetidos)

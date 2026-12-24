@@ -72,7 +72,7 @@
 
   @forelse ($grupos as $g)
     <div class="grupo">{{ $g['rotulo'] }}
-      <span>· {{ $g['pendentes'] }} pendente(s)@if (count($g['linhas']) > $g['pendentes']), {{ count($g['linhas']) - $g['pendentes'] }} justificada(s)@endif</span></div>
+      <span>· {{ $g['pendentes'] }} pendente(s)@if ($g['tributario']), {{ $g['tributario'] }} com o tributário @endif @if ($g['justificadas']), {{ $g['justificadas'] }} justificada(s)@endif</span></div>
     <table class="lista">
       <thead>
         <tr>
@@ -98,11 +98,14 @@
               @endif
               @if (! empty($l['fracoes'])) {{ $l['fracoes'] }} @endif
               @if (! empty($l['alterado'])) <span class="obs">(lote alterado depois da conferência)</span> @endif
+              @if (! empty($l['tributario']))
+                <div class="obs">{{ $l['tributario'] }}</div>
+              @endif
               @if (! empty($l['justificativa']))
                 <div class="obs">Justificado por {{ $l['justificativa']['por'] ?? '—' }} em {{ $l['justificativa']['em'] ?? '—' }}: {{ $l['justificativa']['motivo'] ?? '' }}</div>
               @endif
             </td>
-            <td>{{ ! empty($l['justificativa']) ? 'Justificada' : 'Pendente' }}</td>
+            <td>{{ ! empty($l['justificativa']) ? 'Justificada' : (! empty($l['tributario']) ? 'Com o tributário' : 'Pendente') }}</td>
           </tr>
         @endforeach
       </tbody>

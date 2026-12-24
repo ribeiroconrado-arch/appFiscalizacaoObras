@@ -311,6 +311,14 @@ class PendenciasDoCadastro
             ->pluck('inscricao')->map(fn ($i) => (string) $i)->all();
     }
 
+    /** @return array<string,string> inscrição (15 dígitos) => a observação do apontamento, do que está com o tributário */
+    public function motivos(?string $codigo): array
+    {
+        return (string) $codigo === '' ? [] : DB::table('cadastro_pendencias')->where('origem', 'curador')
+            ->whereIn('situacao', ['aberta', 'enviada'])->where('inscricao', 'like', self::prefixo((string) $codigo) . '%')
+            ->pluck('motivo', 'inscricao')->map(fn ($m) => (string) $m)->all();
+    }
+
     public static function prefixo(string $codigo): string
     {
         return '01' . str_pad(ltrim($codigo, '0'), 3, '0', STR_PAD_LEFT);

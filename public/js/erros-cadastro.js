@@ -235,6 +235,11 @@ async function _ecPlanilha() {
 // ── DA PRIMEIRA ABA PARA ESTA ────────────────────────────────
 
 const _ecDigitos = i => String(i ?? '').replace(/\D/g, '')
+/** A observação do apontamento, embaixo do detalhe da linha (conferência do bairro e ficha da importação). */
+const htmlObsTributario = (motivos, l) => {
+  const m = motivos?.[_ecDigitos(l?.inscricao)]
+  return m ? `<div class="imp-sub">${esc(m)}</div>` : ''
+}
 /** Esta pendência do mapa já foi dita erro do cadastro? */
 const _confErroDoCadastro = l => !!l?.inscricao && !!confState.errosCadastro?.has(_ecDigitos(l.inscricao))
 
@@ -243,6 +248,7 @@ async function apontarErroDoCadastro(inscricao, desfazer = false) {
   try {
     const d = await _ecEnviar('/api/conferencias/cadastro/apontar', { bairro: confState.bairro, inscricao, desfazer })
     confState.errosCadastro = new Set(d.erros_cadastro || [])
+    confState.errosMotivos = d.erros_motivos || {}
     _depoisDeJustificar(d.message)
   } catch (e) { toast(e.message, 'err') }
 }

@@ -156,7 +156,31 @@ try {
     confere($d['erros_cadastro'] === [$c] && $pend() === 0 && $caso($c)->origem === 'curador', '"é erro do cadastro" sai da fila do mapa e entra na aba');
     $svc->atualizar((string) $codigo);
     confere($caso($c)->situacao === 'aberta' && $caso($c)->origem === 'curador', 'o apontado fica até o cadastro mudar');
+    // A ficha da importação recebe as apontadas para tirá-las da conta das pendências.
+    $imp = App\Models\ImportacaoLote::query()->first();
+    if ($imp) {
+        $ficha = function () use ($imp, $curador, $app, $json) {
+            $req = Request::create('/api/importacoes/' . $imp->id);
+            $req->setUserResolver(fn () => $curador);
+
+            return $json($app->make(App\Http\Controllers\ImportacaoController::class)->mostrar($req, $imp->fresh()));
+        };
+        $imp->update(['bairro' => $bairroMapa, 'conferencia_cadastro' => ['codigo_bairro' => (string) $codigo, 'total_divergencias' => 1]]);
+        confere($ficha()['erros_cadastro'] === [$c], 'a ficha da importação sabe o que já foi apontado');
+        confere(($ficha()['erros_motivos'][$c] ?? '') === $caso($c)->motivo, 'e traz a observação de cada uma');
+        $imp->update(['conferencia_cadastro' => null]);
+        confere($ficha()['erros_cadastro'] === [], 'importação sem conferência: nada apontado');
+    } else {
+        echo "  --  sem importação no banco local: ficha não testada\n";
+    }
     confere($http($curador, 'POST', '/api/conferencias/cadastro/apontar', ['bairro' => $bairroMapa, 'inscricao' => $pre . '9980009000'])->getStatusCode() === 422, 'só se aponta o que a conferência apontou');
+    confere(($json($http($curador, 'GET', '/api/conferencias/bairro', ['bairro' => $bairroMapa]))['erros_motivos'][$c] ?? '') === $caso($c)->motivo, 'a conferência do bairro também traz a observação');
+    $html = '';
+    Illuminate\Support\Facades\View::composer('impressao.conferencia', function ($v) use (&$html) { $html = json_encode($v->getData()['grupos'], JSON_UNESCAPED_UNICODE); });
+    $pdf = $http($curador, 'GET', '/conferencias/bairro/pdf', ['bairro' => $bairroMapa]);
+    $g = json_decode($html, true)[0] ?? [];
+    confere(str_starts_with((string) $pdf->getContent(), '%PDF') && ($g['tributario'] ?? 0) === 1 && ($g['pendentes'] ?? 1) === 0
+        && $g['linhas'][0]['tributario'] === $caso($c)->motivo, 'o PDF separa o que está com o tributário e mostra a observação');
     $http($curador, 'POST', '/api/conferencias/cadastro/apontar', ['bairro' => $bairroMapa, 'inscricao' => $f, 'desfazer' => true]);
     confere($pend() === 1 && $caso($c)->origem === 'regra', 'devolver põe de volta na fila do mapa');
     $http($curador, 'POST', '/api/conferencias/cadastro/apontar', ['bairro' => $bairroMapa, 'inscricao' => $f]);

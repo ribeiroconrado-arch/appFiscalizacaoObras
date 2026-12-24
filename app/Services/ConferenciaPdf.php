@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\InscricaoImobiliaria;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -26,7 +27,7 @@ class ConferenciaPdf
         'area_diferente'  => 'Diferenças de área ou de frações ideais',
     ];
 
-    public function __construct(private CabecalhoOficial $cabecalho) {}
+    public function __construct(private CabecalhoOficial $cabecalho, private PendenciasDoCadastro $pendencias) {}
 
     /**
      * @param array<string,mixed>  $resultado      o resultado guardado da conferência
@@ -37,6 +38,9 @@ class ConferenciaPdf
     public function gerar(array $resultado, string $onde, ?string $tipo, array $justificativas, string $arquivo): Response
     {
         $num = fn ($v) => (int) preg_replace('/\D/', '', (string) $v);
+        $motivos = $this->pendencias->motivos($resultado['codigo_bairro'] ?? null);
+        // 0 = a corrigir no mapa; 1 = com o tributário; 2 = justificada.
+        $vez = fn (array $l) => ! empty($l['justificativa']) ? 2 : (! empty($l['tributario']) ? 1 : 0);
         $grupos = [];
         foreach (self::TIPOS as $chave => $rotulo) {
             if ($tipo !== null && $tipo !== $chave) {
@@ -45,19 +49,22 @@ class ConferenciaPdf
             $linhas = [];
             foreach ($resultado[$chave] ?? [] as $l) {
                 $id = $chave === 'sem_inscricao' ? 'lote:' . ($l['lote_id'] ?? '') : (string) ($l['inscricao'] ?? '');
-                $linhas[] = $l + ['justificativa' => $justificativas[$chave . '|' . $id] ?? null];
+                $linhas[] = $l + ['justificativa' => $justificativas[$chave . '|' . $id] ?? null,
+                    'tributario' => $motivos[InscricaoImobiliaria::normalizar($l['inscricao'] ?? null) ?? ''] ?? null];
             }
             if (! $linhas) {
                 continue;
             }
-            // A mesma ordem da tela: pendentes antes das justificadas; a área,
+            // A mesma ordem da tela: pendentes, com o tributário e justificadas; a área,
             // da maior diferença para a menor; o resto, por quadra e lote.
-            usort($linhas, fn ($a, $b) => [(int) ! empty($a['justificativa']),
+            usort($linhas, fn ($a, $b) => [$vez($a),
                     $chave === 'area_diferente' ? -abs((float) ($a['diferenca'] ?? 0)) : 0, $num($a['quadra'] ?? ''), $num($a['lote'] ?? '')]
-                <=> [(int) ! empty($b['justificativa']),
+                <=> [$vez($b),
                     $chave === 'area_diferente' ? -abs((float) ($b['diferenca'] ?? 0)) : 0, $num($b['quadra'] ?? ''), $num($b['lote'] ?? '')]);
             $grupos[] = ['tipo' => $chave, 'rotulo' => $rotulo, 'linhas' => $linhas,
-                'pendentes' => count(array_filter($linhas, fn ($l) => empty($l['justificativa'])))];
+                'pendentes' => count(array_filter($linhas, fn ($l) => $vez($l) === 0)),
+                'tributario' => count(array_filter($linhas, fn ($l) => $vez($l) === 1)),
+                'justificadas' => count(array_filter($linhas, fn ($l) => $vez($l) === 2))];
         }
 
         $pdf = Pdf::loadView('impressao.conferencia', [

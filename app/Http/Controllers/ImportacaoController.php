@@ -11,6 +11,8 @@ use App\Services\PreCuradoriaDeLotes;
 use App\Repositories\LoteRepository;
 use App\Services\ConferenciaComCadastro;
 use App\Services\ImportacaoDeBairro;
+use App\Services\PendenciasDoCadastro;
+use App\Support\InscricaoImobiliaria;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -100,6 +102,10 @@ class ImportacaoController extends Controller
             // As mudanças da revisão com as geometrias ficam no servidor (a ficha usa etapa.mudancas).
             'conferencia'          => collect($importacao->conferencia ?? [])->except('revisao_operacoes')->all() ?: null,
             'conferencia_cadastro' => $importacao->conferencia_cadastro,
+            // Já apontadas ao tributário: a ficha as mostra à parte, fora da conta das pendências.
+            'erros_cadastro'       => ! empty($importacao->conferencia_cadastro['codigo_bairro'])
+                ? app(PendenciasDoCadastro::class)->apontadas((string) $importacao->conferencia_cadastro['codigo_bairro']) : [],
+            'erros_motivos'        => (object) app(PendenciasDoCadastro::class)->motivos($importacao->conferencia_cadastro['codigo_bairro'] ?? null),
             'conferencia_em_dia'   => $importacao->emAndamento()
                 ? ! $this->importacao->mudouDepoisDaConferencia($importacao) : null,
             'vinculos'             => $importacao->status === 'excluida' ? [] : $this->importacao->vinculos($importacao),
@@ -355,11 +361,13 @@ class ImportacaoController extends Controller
             'area_diferente'  => 'Diferenças de área ou de frações ideais',
         ];
 
-        return response()->streamDownload(function () use ($c, $grupos) {
+        $motivos = app(PendenciasDoCadastro::class)->motivos($c['codigo_bairro'] ?? null);
+
+        return response()->streamDownload(function () use ($c, $grupos, $motivos) {
             $out = fopen('php://output', 'w');
             // BOM: sem ele o Excel abre o CSV em ANSI e estraga os acentos.
             fwrite($out, "\xEF\xBB\xBF");
-            fputcsv($out, ['Divergência', 'Inscrição', 'Quadra', 'Lote', 'Detalhe'], ';');
+            fputcsv($out, ['Divergência', 'Inscrição', 'Quadra', 'Lote', 'Detalhe', 'Com o tributário'], ';');
             foreach ($grupos as $chave => $rotulo) {
                 foreach ($c[$chave] ?? [] as $l) {
                     fputcsv($out, [
@@ -371,6 +379,7 @@ class ImportacaoController extends Controller
                                 number_format((float) ($l['area_cadastro'] ?? 0), 2, ',', '.'),
                                 number_format((float) ($l['diferenca'] ?? 0), 2, ',', '.')) . (isset($l['fracoes']) ? ' · ' . $l['fracoes'] : '')
                             : ($l['isencao'] ?? $l['endereco'] ?? $l['fracoes'] ?? ''),
+                        $motivos[InscricaoImobiliaria::normalizar($l['inscricao'] ?? null) ?? ''] ?? '',
                     ], ';');
                 }
             }

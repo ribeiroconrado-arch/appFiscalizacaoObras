@@ -178,6 +178,7 @@ class PendenciasDoCadastroController extends Controller
         return response()->json([
             'message' => empty($d['desfazer']) ? 'Foi para a aba Erros do cadastro.' : 'Voltou para a lista do mapa.',
             'erros_cadastro' => $this->pendencias->apontadas($this->codigo($d['bairro'])),
+            'erros_motivos'  => (object) $this->pendencias->motivos($this->codigo($d['bairro'])),
         ]);
     }
 

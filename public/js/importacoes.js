@@ -886,6 +886,23 @@ function _impAplicarFiltroConf() {
   document.querySelectorAll('#m-importacoes .jt-grupo').forEach(g => g.classList.toggle('fora-filtro', !!t && g.dataset.tipo !== t))
 }
 
+/**
+ * Já apontada como erro do cadastro (aba "Erros do cadastro" da conferência):
+ * espera o tributário, e não conta como pendência do desenho.
+ */
+const _impApontada = (i, l) => !!l?.inscricao && (i?.erros_cadastro || []).includes(String(l.inscricao).replace(/\D/g, ''))
+
+/** As listas da conferência sem o que já foi apontado, e o apontado à parte. */
+function _impSepararApontadas(i, c) {
+  const r = { ...c, apontadas: [] }
+  for (const t of ['nao_encontrados', 'inativos', 'sem_lote', 'area_diferente']) {
+    if (!c[t]) continue
+    r[t] = c[t].filter(l => !_impApontada(i, l))
+    r.apontadas.push(...c[t].filter(l => _impApontada(i, l)).map(l => ({ ...l, tipo: t })))
+  }
+  return r
+}
+
 function renderFichaImportacao(i) {
   // O filtro dos cartões é da importação aberta: outra importação começa sem ele.
   if (impState.filtroConfId !== i.id) {
@@ -899,18 +916,21 @@ function renderFichaImportacao(i) {
     ordens_servico: 'Ordens de serviço', obras: 'Obras', bci: 'Fichas do BCI', sucessao: 'Desmembramentos / unificações' }
 
   const cc = i.conferencia_cadastro
-  const conf = cc ? _htmlConferenciaCadastro(i, cc) : null
+  const sep = cc ? _impSepararApontadas(i, cc) : null
+  const conf = cc ? _htmlConferenciaCadastro(i, sep) : null
+  const nApont = sep?.apontadas.length || 0
+  const nAbertas = cc ? Math.max(0, Number(cc.total_divergencias || 0) - nApont) : 0
   // A conferência é SEMPRE com o cadastro que já está no sistema (a carga
   // mensal): não há fonte a escolher nem planilha a anexar aqui. Por isso o
   // cabeçalho é uma linha só — o título, o resumo em texto e o botão.
   const resumo = cc ? `<span class="imp-sub imp-conf-resumo">${Number(cc.casaram).toLocaleString('pt-BR')} casaram ·
-      ${cc.total_divergencias ? `${Number(cc.total_divergencias).toLocaleString('pt-BR')} divergência(s)` : 'sem divergências'}</span>` : ''
+      ${nAbertas ? `${nAbertas.toLocaleString('pt-BR')} divergência(s)` : 'sem divergências a corrigir no mapa'}${nApont ? ` · ${nApont.toLocaleString('pt-BR')} com o tributário` : ''}</span>` : ''
   const controles = andamento ? `
     <div class="sec-title-row imp-conf-linha">
       <div class="sec-title">Conferência com o cadastro da prefeitura</div>
       ${resumo}
       <button class="btn primary sm sec-title-acao" id="imp-btn-conferir" onclick="conferirComCadastro()">${cc ? 'Conferir de novo' : 'Conferir'}</button>
-    </div>${cc ? htmlCartoesConferencia(cc.casaram, t => (cc[t] || []).length, impState.filtroConf, '_impFiltrarConf') : ''}${cc && cc.total_divergencias ? `<div class="jt-linha">${jtBusca('ficha-busca', 'Pesquisar por inscrição, quadra, lote ou detalhe')}</div>` : ''}`
+    </div>${cc ? htmlCartoesConferencia(cc.casaram, t => (sep[t] || []).length, impState.filtroConf, '_impFiltrarConf') : ''}${cc && cc.total_divergencias ? `<div class="jt-linha">${jtBusca('ficha-busca', 'Pesquisar por inscrição, quadra, lote ou detalhe')}</div>` : ''}`
     : (cc ? `<div class="sec-title-row imp-conf-linha"><div class="sec-title">Última conferência com o cadastro</div>${resumo}</div>` : '')
   const naoConferida = andamento && !cc ? `<p class="imp-expl">Ainda não conferida. ${rascunho
     ? 'Conferir antes de salvar é o recomendado; a publicação exige a conferência.'
@@ -928,7 +948,7 @@ function renderFichaImportacao(i) {
     `<button class="btn" onclick="carregarListaImportacoes()">Voltar à lista</button>`,
     // Um botão só para ir ao mapa: importação não publicada vai em
     // pré-curadoria (com todas as ferramentas); a publicada, só para ver.
-    andamento && ((cc?.total_divergencias || 0) + (i.pendencias_desenho?.invalidos?.length || 0) + (i.pendencias_desenho?.repetidos?.length || 0) + (i.pendencias_desenho?.etapa?.length || 0))
+    andamento && (nAbertas + (i.pendencias_desenho?.invalidos?.length || 0) + (i.pendencias_desenho?.repetidos?.length || 0) + (i.pendencias_desenho?.etapa?.length || 0))
       ? `<button class="btn primary" onclick="abrirCorrecao('importacao')">Corrigir no mapa</button>` : '',
     // "Pré-curadoria no mapa" saiu: corrigir é pelo painel (Corrigir no mapa).
     !andamento && i.extensao && i.status !== 'excluida' ? `<button class="btn" onclick="verImportacaoNoMapa()">Ver no mapa</button>` : '',
@@ -1145,6 +1165,10 @@ function _htmlConferenciaCadastro(i, c) {
       [...(c.area_diferente || [])].sort((a, b) => Math.abs(b.diferenca ?? 0) - Math.abs(a.diferenca ?? 0)),
       l => linha(l, typeof _confAreas === 'function' ? _confAreas(l) : '', acaoDe('area_diferente')(l)), 'area_diferente')}
     ${grupo('Sem quadra ou número: a inscrição não se monta', 'bd-pe', c.sem_inscricao, l => linha(l, '', acaoDe('sem_inscricao')(l)), 'sem_inscricao')}
+    ${c.apontadas?.length ? `<div class="sec-title">Com o tributário</div>
+      <p class="imp-expl">Já apontadas como erro do cadastro: esperam a correção na prefeitura e não contam como pendência do desenho.</p>` : ''}
+    ${grupo('Apontadas como erro do cadastro', 'bd-in', c.apontadas || [],
+      l => linha(l, `<span class="badge bd-in">${esc((typeof CONF_TIPOS !== 'undefined' && CONF_TIPOS[l.tipo]?.curto) || l.tipo)}</span>${l.tipo === 'area_diferente' && typeof _confAreas === 'function' ? ' ' + _confAreas(l) : l.area_m2 ? ' ' + fmtNum(l.area_m2) + ' m²' : ''}${typeof htmlObsTributario === 'function' ? htmlObsTributario(i.erros_motivos, l) : ''}`, verLote(l)), 'apontadas')}
     ${htmlCoberturaDoCadastro(c.cobertura)}`,
     rodape: `
     <div class="imp-rodape-conf">
