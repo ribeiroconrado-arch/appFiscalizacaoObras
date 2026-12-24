@@ -75,13 +75,7 @@ function pintarPainelCamadas() {
   atualizarIndicadorCamadas()
   document.querySelectorAll('[data-fundo-mapa]').forEach(b => b.setAttribute('aria-pressed', String(camadaLigada('satelite') === (b.dataset.fundoMapa === 'satelite'))))
   const atual = document.getElementById('fundo-mapa-atual')
-  const zonas = camadasMapa.some(c => c.id === 'zoneamento') && camadaLigada('zoneamento')
-  if (atual) atual.textContent = (camadaLigada('satelite') ? 'Satélite' : 'Cadastral') + (zonas ? ' · zonas' : '')
-  const botaoZonas = document.getElementById('fundo-zoneamento')
-  if (botaoZonas) {
-    botaoZonas.setAttribute('aria-pressed', String(zonas))
-    botaoZonas.querySelector('small').textContent = zonas ? 'Ligado: toque para desligar' : 'Ligar por cima do mapa'
-  }
+  if (atual) atual.textContent = camadaLigada('satelite') ? 'Satélite' : 'Cadastral'
   const alvo = document.getElementById('camadas-lista')
   if (!alvo) return
   const abertos = new Set([...alvo.querySelectorAll('details[open]')].map(d => d.dataset.grupo))
@@ -91,6 +85,7 @@ function pintarPainelCamadas() {
   const grupos = []
   for (const c of camadasMapa) {
     if (c.disponivel && !c.disponivel()) continue
+    if (c.id === 'zoneamento') continue   // vai sozinho, no alto do painel
     const nome = ['Quadras', 'Bairros'].includes(c.grupo) ? 'Quadras e bairros'
       : ['sinalizacoes', 'nao-publicados', 'conferencia'].includes(c.id) ? 'Fiscalização e curadoria'
       : c.grupo === 'Outras' ? 'Ruas e edificações' : c.grupo
@@ -98,15 +93,17 @@ function pintarPainelCamadas() {
     if (!g) { g = { nome, itens: [] }; grupos.push(g) }
     g.itens.push(c)
   }
-  alvo.innerHTML = '' + grupos.filter(g => g.nome !== 'Fundo').map(g => `
-    <details class="cam-grupo" data-grupo="${esc(g.nome)}" ${abertos.has(g.nome) || (inicial && g.nome === 'Lotes') ? 'open' : ''}>
-    <summary>${esc(g.nome)}<span>${g.itens.filter(c => camadaLigada(c.id)).length}/${g.itens.length}</span></summary>
-    ${g.itens.map(c => `
+  const item = c => `
       <label class="cam-item">
         <input id="cam-${c.id}" role="switch" type="checkbox" ${camadaLigada(c.id) ? 'checked' : ''}
                onchange="ligarCamada('${c.id}', this.checked)">
         ${esc(c.rotulo)}
-      </label>`).join('')}</details>`).join('')
+      </label>`
+  // O zoneamento é o primeiro e fica à mão, fora dos grupos (pedido dele, 24/12/2026).
+  alvo.innerHTML = camadasMapa.filter(c => c.id === 'zoneamento').map(c => `<div class="cam-grupo cam-destaque">${item(c)}</div>`).join('') + grupos.filter(g => g.nome !== 'Fundo').map(g => `
+    <details class="cam-grupo" data-grupo="${esc(g.nome)}" ${abertos.has(g.nome) || (inicial && g.nome === 'Lotes') ? 'open' : ''}>
+    <summary>${esc(g.nome)}<span>${g.itens.filter(c => camadaLigada(c.id)).length}/${g.itens.length}</span></summary>
+    ${g.itens.map(item).join('')}</details>`).join('')
   alvo.scrollTop = rolagem
   if (foco) document.getElementById(foco)?.focus({ preventScroll: true })
 }

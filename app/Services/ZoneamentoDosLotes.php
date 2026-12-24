@@ -4,8 +4,10 @@ namespace App\Services;
 
 use App\Cadastro\BairrosDoDesenho;
 use App\Models\Lote;
+use App\Support\FundirLotes;
 use App\Support\InscricaoImobiliaria;
 use App\Support\NumeroDoLote;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -53,10 +55,64 @@ final class ZoneamentoDosLotes
      * quadra num desenho só. A unidade de fração ideal não entra: o terreno dela
      * já é o lote desenhado.
      *
-     * Devolve o JSON pronto: são quase 50 mil lotes, e o desenho deles como
-     * array do PHP passava de 180 MB num servidor de 1 GB.
+     * Os lotes vizinhos de mesma zona saem fundidos (FundirLotes): desenhar os
+     * quase 50 mil, um a um, pesava 7 MB e travava o celular. O resultado fica
+     * guardado por bairro, e só o bairro que mudou é refeito.
      */
     public function daCidade(bool $comRevisao): string
+    {
+        $guarda = Cache::store('file');
+        $chave = 'zoneamento-mapa:' . (int) $comRevisao;
+        $digitais = $this->digitaisDosBairros();
+        $prontos = array_intersect_key($guarda->get($chave, []), $digitais);
+        $refazer = array_filter($digitais, fn ($d, $b) => ($prontos[$b]['digital'] ?? null) !== $d, ARRAY_FILTER_USE_BOTH);
+        if ($refazer) {
+            foreach ($this->desenharBairros(array_keys($refazer), $comRevisao) as $b => $feito) {
+                $prontos[$b] = $feito + ['digital' => $digitais[$b]];
+            }
+            ksort($prontos);
+            $guarda->forever($chave, $prontos);
+        }
+
+        return '{"type":"FeatureCollection","zonas":' . json_encode((object) array_merge([], ...array_column($prontos, 'zonas')))
+            . ',"ressalvas":' . json_encode(array_values(array_unique(array_merge([], ...array_column($prontos, 'ressalvas')))))
+            . ',"features":[' . implode(',', array_filter(array_column($prontos, 'json'))) . ']}';
+    }
+
+    /**
+     * O que decide o desenho de cada bairro, resumido num texto. Sai do conteúdo,
+     * e não de `updated_at`, que correção feita direto no banco não muda.
+     *
+     * @return array<string,string> bairro => digital
+     */
+    private function digitaisDosBairros(): array
+    {
+        $soma = fn (string $tabela, string $campos) => json_encode(DB::table($tabela)->selectRaw("COUNT(*) n, SUM(CRC32(CONCAT_WS('|', {$campos}))) s")->first());
+        $geral = sha1(implode('|', [
+            filemtime(__FILE__), filemtime((new \ReflectionClass(FundirLotes::class))->getFileName()),
+            $soma('zoneamento_leis', 'id, nome, data, ressalva'), $soma('zoneamento_regras', 'id, lei_id, codigo_bairro, quadra, lote, zona, condicao'),
+            $soma('cadastro_bairros', 'id, codigo, nome_gis, nome_cadastro'),
+        ]));
+        $porBairro = fn ($q, string $campos) => $q->groupBy('l.bairro')->selectRaw("l.bairro, COUNT(*) n, SUM(CRC32(CONCAT_WS('|', {$campos}))) s")
+            ->get()->mapWithKeys(fn ($x) => [(string) $x->bairro => "{$x->n}-{$x->s}"]);
+        $lotes = $porBairro(DB::table('lotes as l'), "l.id, l.bairro, IFNULL(l.quadra, ''), IFNULL(l.numero_lote, ''), IFNULL(l.desmembramento, ''), l.situacao, l.em_revisao, IFNULL(l.terreno_id, 0),
+            IFNULL(l.inscricao_imobiliaria, ''), IFNULL(l.inscricao_montada, ''), IFNULL(CRC32(ST_AsWKB(l.geom)), '')");
+        $manuais = $porBairro(DB::table('lote_zoneamentos as z')->join('lotes as l', 'l.id', '=', 'z.lote_id'), 'z.id, z.lote_id, z.zona, z.fundamento');
+        // O lote de origem pode ser de outro bairro, e a zona dele vale para o que nasceu.
+        $atos = $porBairro(DB::table('lote_ato_lotes as z')->join('lotes as l', 'l.id', '=', 'z.lote_id')
+            ->leftJoin('lote_ato_lotes as o', fn ($j) => $j->on('o.ato_id', '=', 'z.ato_id')->whereIn('o.papel', ['anterior', 'terreno']))
+            ->leftJoin('lotes as v', 'v.id', '=', 'o.lote_id')->leftJoin('lote_zoneamentos as m', 'm.lote_id', '=', 'v.id'),
+            "z.id, z.ato_id, z.papel, IFNULL(v.id, 0), IFNULL(v.bairro, ''), IFNULL(v.quadra, ''), IFNULL(v.numero_lote, ''), IFNULL(v.desmembramento, ''),
+            IFNULL(v.inscricao_imobiliaria, ''), IFNULL(v.inscricao_montada, ''), IFNULL(m.zona, ''), IFNULL(m.fundamento, '')");
+
+        return $lotes->map(fn ($d, $b) => sha1("{$geral}|{$d}|" . ($manuais[$b] ?? '') . '|' . ($atos[$b] ?? '')))->all();
+    }
+
+    /**
+     * @param  list<string>  $bairros
+     * @return \Generator<string,array{zonas:array<string,?string>,ressalvas:list<string>,json:string}>
+     */
+    private function desenharBairros(array $bairros, bool $comRevisao): \Generator
     {
         $this->base = [
             'regras'     => $this->consultaDasRegras()->get()->groupBy(fn ($r) => $r->codigo_bairro . '|' . $r->quadra)->all(),
@@ -64,44 +120,42 @@ final class ZoneamentoDosLotes
             'quadras'    => [],
         ] + $this->origensDaCidade();
         try {
-            $grupos = $zonas = $ressalvas = [];
-            $lotes = DB::table('lotes')->where('situacao', 'ativo')->whereNull('terreno_id')->whereNotNull('geom')
-                ->when(! $comRevisao, fn ($q) => $q->where('em_revisao', false))
-                ->select('id', 'bairro', 'quadra', 'numero_lote', 'desmembramento', 'terreno_id', 'inscricao_imobiliaria', 'inscricao_montada')
-                ->selectRaw('ST_AsGeoJSON(geom, 6) AS geojson');
-            foreach ($lotes->cursor() as $l) {
-                $doLote = $this->zonasDe($l);
-                $siglas = array_values(array_unique(array_column($doLote, 'zona')));
-                sort($siglas, SORT_NATURAL);
-                foreach ($doLote as $z) {
-                    $zonas[$z['zona']] ??= self::nome($z['zona']);
-                    if ($z['ressalva']) {
-                        $ressalvas[$z['ressalva']] = true;
+            foreach ($bairros as $bairro) {
+                $grupos = $zonas = $ressalvas = [];
+                $lotes = DB::table('lotes')->where('situacao', 'ativo')->whereNull('terreno_id')->whereNotNull('geom')
+                    ->where('bairro', (string) $bairro)
+                    ->when(! $comRevisao, fn ($q) => $q->where('em_revisao', false))
+                    ->select('id', 'bairro', 'quadra', 'numero_lote', 'desmembramento', 'terreno_id', 'inscricao_imobiliaria', 'inscricao_montada')
+                    ->selectRaw('ST_AsGeoJSON(geom, 7) AS geojson')->orderBy('id')->get();
+                foreach ($lotes as $l) {
+                    $doLote = $this->zonasDe($l);
+                    $siglas = array_values(array_unique(array_column($doLote, 'zona')));
+                    sort($siglas, SORT_NATURAL);
+                    foreach ($doLote as $z) {
+                        $zonas[$z['zona']] ??= self::nome($z['zona']);
+                        if ($z['ressalva']) {
+                            $ressalvas[$z['ressalva']] = true;
+                        }
                     }
+                    $geo = json_decode($l->geojson, true);
+                    $partes = $geo['type'] === 'Polygon' ? [$geo['coordinates']] : $geo['coordinates'];
+                    $k = implode('|', [$l->quadra, ...$siglas]);
+                    $grupos[$k] ??= ['zonas' => $siglas, 'n' => 0, 'partes' => [], 'centros' => []];
+                    $grupos[$k]['n']++;
+                    array_push($grupos[$k]['partes'], ...$partes);
+                    $anel = $partes[0][0];
+                    $grupos[$k]['centros'][] = [array_sum(array_column($anel, 1)) / count($anel), array_sum(array_column($anel, 0)) / count($anel)];
                 }
-                $geo = json_decode($l->geojson, true);
-                $partes = $geo['type'] === 'Polygon' ? [$geo['coordinates']] : $geo['coordinates'];
-                $k = implode('|', [$l->bairro, $l->quadra, ...$siglas]);
-                $grupos[$k] ??= ['zonas' => $siglas, 'n' => 0, 'partes' => '', 'centros' => []];
-                $grupos[$k]['n']++;
-                foreach ($partes as $parte) {
-                    $grupos[$k]['partes'] .= ($grupos[$k]['partes'] === '' ? '' : ',') . json_encode($parte);
-                }
-                $anel = $partes[0][0];
-                $grupos[$k]['centros'][] = [array_sum(array_column($anel, 1)) / count($anel), array_sum(array_column($anel, 0)) / count($anel)];
+                yield (string) $bairro => ['zonas' => $zonas, 'ressalvas' => array_keys($ressalvas), 'json' => implode(',', array_map(fn ($g) => json_encode([
+                    'type'       => 'Feature',
+                    // Todos os anéis num polígono só; o mapa pinta com `nonzero` (ver FundirLotes).
+                    'geometry'   => ($c = FundirLotes::contorno($g['partes'])) ? ['type' => 'Polygon', 'coordinates' => $c] : ['type' => 'MultiPolygon', 'coordinates' => $g['partes']],
+                    'properties' => ['zonas' => $g['zonas'], 'n' => $g['n'], 'rotulo' => self::rotulo($g['centros'])],
+                ]), $grupos))];
             }
         } finally {
             $this->base = null;
         }
-
-        $json = '';
-        foreach ($grupos as $g) {
-            $json .= ($json === '' ? '' : ',') . '{"type":"Feature","geometry":{"type":"MultiPolygon","coordinates":[' . $g['partes']
-                . ']},"properties":' . json_encode(['zonas' => $g['zonas'], 'n' => $g['n'], 'rotulo' => self::rotulo($g['centros'])]) . '}';
-        }
-
-        return '{"type":"FeatureCollection","zonas":' . json_encode($zonas) . ',"ressalvas":' . json_encode(array_keys($ressalvas))
-            . ',"features":[' . $json . ']}';
     }
 
     /**

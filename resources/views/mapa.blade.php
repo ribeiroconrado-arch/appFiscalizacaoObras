@@ -298,8 +298,6 @@
   <div class="fundo-mapa-opcoes" role="group" aria-label="Tipo de mapa">
     <button type="button" data-fundo-mapa="cadastral" aria-pressed="true" onclick="escolherFundoMapa(false)"><span><strong>Cadastral</strong><small>Ruas, quadras e lotes</small></span><span class="fundo-check" aria-hidden="true">✓</span></button>
     <button type="button" data-fundo-mapa="satelite" aria-pressed="false" onclick="escolherFundoMapa(true)"><span><strong>Satélite</strong><small>Imagem aérea</small></span><span class="fundo-check" aria-hidden="true">✓</span></button>
-    {{-- Não é um terceiro fundo: liga e desliga por cima do que estiver escolhido. --}}
-    <button type="button" class="fundo-zoneamento" id="fundo-zoneamento" aria-pressed="false" onclick="ligarCamada('zoneamento', !camadaLigada('zoneamento'))"><span><strong>Zoneamento</strong><small>Ligar por cima do mapa</small></span><span class="fundo-check" aria-hidden="true">✓</span></button>
   </div>
 </details>
 

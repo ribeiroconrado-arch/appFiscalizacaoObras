@@ -3602,6 +3602,8 @@ body.prancheta-aberta .mapa-barras{visibility:hidden}
 .ctrl-camadas .cam-grupo input::after{content:'';position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:white;box-shadow:0 1px 2px #0003}
 .ctrl-camadas .cam-grupo input:checked{background:var(--gd);border-color:var(--gd)}
 .ctrl-camadas .cam-grupo input:checked::after{left:16px}
+.ctrl-camadas .cam-destaque{border-top:0}
+.ctrl-camadas .cam-destaque .cam-item{min-height:52px;font-weight:600}
 .ctrl-camadas :focus-visible{outline:2px solid var(--tx2);outline-offset:3px}
 .ctrl-camadas .cam-rodape{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 16px;border-top:1px solid var(--bord)}
 .ctrl-camadas .cam-rodape small{font-size:11px;color:var(--tx3)}

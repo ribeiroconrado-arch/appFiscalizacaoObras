@@ -2,12 +2,11 @@
  * ZONEAMENTO NO MAPA (24/12/2026) — camada que se LIGA para consultar.
  *
  * Decisão dele: não fica fixa. O mapa sempre abre sem ela (camadas-mapa.js não
- * a lembra), e o botão está no seletor de fundo e no painel Camadas. Sobre o
- * cadastral a zona é pintada; sobre o satélite, uma tinta leve com o contorno
- * na cor, para o telhado continuar à vista.
+ * a lembra), e é o primeiro item do painel Camadas. A tinta é leve, com o
+ * contorno na cor, para o lote (ou o telhado, no satélite) continuar à vista.
  *
- * O servidor junta os lotes de mesma zona de cada quadra num desenho só, então
- * a cidade inteira cabe na camada e ela vale em qualquer aproximação. Lote com
+ * O servidor funde os lotes vizinhos de mesma zona de cada quadra num desenho
+ * só, então a cidade inteira cabe na camada e ela vale em qualquer aproximação. Lote com
  * mais de uma zona sai listrado, com as cores das duas: o sistema não escolhe.
  * Não recebe clique: o lote por baixo continua abrindo o balão.
  * Servidor: GET /api/mapa/zoneamento (ZoneamentoDosLotes::daCidade).
@@ -23,7 +22,7 @@ const znState = {
 }
 
 registrarCamada({
-  id: 'zoneamento', grupo: 'Zoneamento', rotulo: 'Pintar as zonas', padrao: false,
+  id: 'zoneamento', grupo: 'Zoneamento', rotulo: 'Zoneamento', padrao: false,
   aoMudar: ligada => {
     if (!ligada) { _apagarZoneamento(); return }
     // As duas pintam a quadra: juntas, nenhuma das cores se lê.
@@ -36,9 +35,11 @@ async function carregarZoneamentoDoMapa() {
   const mapa = mapaState?.obj
   if (!mapa || !camadaLigada('zoneamento')) return
   const vez = ++znState.pedido
-  if (!znState.dados) toast('Carregando as zonas da cidade…', 'aviso')   // são uns 8 s no servidor
+  // Costuma vir pronto; só depois de lançar uma lei o servidor refaz a cidade (uns 15 s).
+  const demora = setTimeout(() => toast('Carregando as zonas da cidade…', 'aviso'), 1200)
   const d = await fetch('/api/mapa/zoneamento', { headers: { Accept: 'application/json' } })
     .then(r => (r.ok ? r.json() : null)).catch(() => null)
+  clearTimeout(demora)
   if (vez !== znState.pedido || !camadaLigada('zoneamento')) return   // desligada (ou pedida de novo) no meio
   if (!d) {
     toast('Não foi possível ler o zoneamento.', 'erro')
@@ -53,7 +54,7 @@ async function carregarZoneamentoDoMapa() {
     p.style.pointerEvents = 'none'
   }
   znState.camada = L.geoJSON({ type: 'FeatureCollection', features: d.features }, {
-    pane: 'zoneamento', interactive: false, style: f => _estiloZona(f.properties),
+    pane: 'zoneamento', interactive: false, style: _estiloDaArea,
   }).addTo(mapa)
   _aoMoverZoneamento()
 }
@@ -65,7 +66,7 @@ function recarregarZoneamentoDoMapa() {
 
 /** Troca de fundo (fundo-cadastral.js): tinta cheia no cadastral, leve no satélite. */
 function repintarZoneamento() {
-  znState.camada?.setStyle(f => _estiloZona(f.properties))
+  znState.camada?.setStyle(_estiloDaArea)
 }
 
 function _apagarZoneamento() {
@@ -129,6 +130,9 @@ function _listrasDas(zonas) {
 
 const _temFoco = zonas => znState.foco === null || (znState.foco === '' ? !zonas.length : zonas.includes(znState.foco))
 
+/** Área fundida pinta com `nonzero`: senão, onde dois lotes se sobrepõem um pouco ficaria um buraco. */
+const _estiloDaArea = f => ({ ..._estiloZona(f.properties), fillRule: f.geometry.type === 'Polygon' ? 'nonzero' : 'evenodd' })
+
 function _estiloZona(p) {
   const sat = typeof fundoCadastral === 'function' && !fundoCadastral()
   if (!_temFoco(p.zonas)) return { stroke: false, fill: false }
@@ -138,8 +142,8 @@ function _estiloZona(p) {
   const varias = p.zonas.length > 1
   const cor = corDaZona(p.zonas[0])
   return {
-    stroke: true, color: sat ? cor : '#FFFFFF', weight: sat ? 1.5 : 1, opacity: sat ? 1 : .9, dashArray: null,
-    fill: true, fillColor: varias ? _listrasDas(p.zonas) : cor, fillOpacity: sat ? .38 : .6,
+    stroke: true, color: cor, weight: 1.5, opacity: sat ? 1 : .9, dashArray: null,
+    fill: true, fillColor: varias ? _listrasDas(p.zonas) : cor, fillOpacity: sat ? .28 : .4,
   }
 }
 

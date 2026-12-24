@@ -84,6 +84,18 @@ try {
     confere($d['zonas'][0]['lotes'] === ['1'] && $d['zonas'][1]['lotes'] === ['2'], 'e diz de qual lote veio cada uma');
     confere($d['unificacao']['data'] === null && $d['unificacao']['lancada'] !== null, 'sem data informada, não inventa');
 
+    echo "Fundir os lotes\n";
+    $q = fn ($x, $y, $l, $h) => [[[-54.3 + $x * 1e-5, -15.5 + $y * 1e-5], [-54.3 + ($x + $l) * 1e-5, -15.5 + $y * 1e-5], [-54.3 + ($x + $l) * 1e-5, -15.5 + ($y + $h) * 1e-5], [-54.3 + $x * 1e-5, -15.5 + ($y + $h) * 1e-5], [-54.3 + $x * 1e-5, -15.5 + $y * 1e-5]]];
+    $f = fn (array $p) => App\Support\FundirLotes::contorno($p);
+    confere(count($f([$q(0, 0, 10, 30), $q(10, 0, 10, 30)])) === 1 && count($f([$q(0, 0, 10, 30), $q(10, 0, 10, 30)])[0]) === 5, 'dois vizinhos viram um retângulo');
+    confere(count($f([$q(0, 0, 20, 30), $q(20, 0, 10, 15), $q(20, 15, 10, 15)])[0]) === 5, 'canto do vizinho no meio do lado não atrapalha');
+    confere(count($f([$q(0, 0, 10, 10), $q(50, 0, 10, 10)])) === 2, 'separados continuam dois');
+    $volta = []; foreach ([0, 10, 20] as $x) { foreach ([0, 10, 20] as $y) { if ($x !== 10 || $y !== 10) { $volta[] = $q($x, $y, 10, 10); } } }
+    confere(count($f($volta)) === 2, 'o lote do meio, de outra zona, fica de fora');
+    $giro = function (array $a) { $s = 0; for ($i = 1; $i < count($a); $i++) { $s += $a[$i - 1][0] * $a[$i][1] - $a[$i][0] * $a[$i - 1][1]; } return $s > 0; };
+    $sobre = $f([$q(0, 0, 10, 10), $q(5, 5, 10, 10)]); $furo = $f($volta);
+    confere(count($sobre) === 2 && $giro($sobre[0]) && $giro($sobre[1]) && $giro($furo[0]) !== $giro($furo[1]), 'sobrepostos giram igual (pintam), o furo gira ao contrário (não pinta)');
+
     echo "Camada do mapa\n";
     // A camada lê tudo de uma vez; tem de dizer o mesmo que a ficha, lote a lote.
     $cidade = json_decode($svc->daCidade(true), true);
@@ -100,6 +112,13 @@ try {
     $n = fn (array $x) => array_sum(array_map(fn ($f) => $f['properties']['n'], $x['features']));
     confere($n(json_decode($svc->daCidade(false), true)) === Lote::ativos()->whereNull('terreno_id')->whereNotNull('geom')->where('em_revisao', false)->count()
         && $n(json_decode($svc->daCidade(true), true)) > $n(json_decode($svc->daCidade(false), true)), 'lote em revisão só para o curador');
+
+    $antes = $svc->daCidade(true);
+    confere($antes === $svc->daCidade(true), 'guardada, sai igual');
+    DB::table('lote_zoneamentos')->insert(['lote_id' => $a->id, 'zona' => 'ZI2', 'fundamento' => 'teste', 'created_at' => now(), 'updated_at' => now()]);
+    confere(str_contains($svc->daCidade(true), 'ZI2') && ! str_contains($antes, '"ZI2","ZC2"'), 'mudou a zona de um lote, o mapa muda na hora');
+    DB::table('lote_zoneamentos')->where('lote_id', $a->id)->delete();
+    confere($svc->daCidade(true) === $antes, 'e volta ao que era');
 
     echo "Gravar\n";
     $ctl = app(ZoneamentoController::class);
