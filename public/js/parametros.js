@@ -108,7 +108,7 @@ function renderTudoPar() {
 
 /** Qual render redesenha cada lista editável. */
 const PAR_RENDER = {
-  leis: () => renderLeis(), artigos: () => renderLeis(), textos: () => renderLeis(),
+  palavras: () => renderLeis(), leis: () => renderLeis(), artigos: () => renderLeis(), textos: () => renderLeis(),
   upf: () => renderUpfs(), anos: () => renderFeriados(), feriados: () => renderFeriados(),
   bairros: () => renderBairros(), geral: () => renderGeral(),
   decibelimetros: () => renderDecibelimetros(), ruas: () => renderRuas(),
@@ -422,6 +422,7 @@ async function recarregarLegislacao() {
   parState.leis = d.leis
   // As leis da outra fiscalização: só servem de c/c.
   parState.leisCc = d.leis_cc || []
+  parState.palavras = d.palavras_rastreador || []
   if (parState.leiAberta && !parState.leis.some(l => l.id === parState.leiAberta)) parState.leiAberta = null
   renderLeis()
 }
@@ -444,7 +445,7 @@ function renderLeis() {
   const leis = parState.leis.filter(l => !termo || (l.numero + ' ' + l.nome).toLowerCase().includes(termo))
   parContador('cont-leis', leis.length, parState.leis.length)
 
-  document.getElementById('lista-leis').innerHTML = leis.map(l => `
+  document.getElementById('lista-leis').innerHTML = (termo ? '' : linhaDasPalavras()) + (leis.map(l => `
       <div class="par-linha${l.ativa ? '' : ' par-linha-inativa'}">
         <div class="principal clicavel" title="Clique para visualizar" onclick="abrirLei(${l.id})">
           <b>${esc(l.numero)} · ${esc(l.nome)}</b>
@@ -456,7 +457,36 @@ function renderLeis() {
           <button type="button" class="btn out-vermelho sm" onclick="excluirLei(${l.id})">Excluir</button>
         </div>
       </div>`).join('')
-    || `<div class="lista-vazia">${termo ? 'Nenhuma lei encontrada.' : 'Nenhuma lei cadastrada.'}</div>`
+    || `<div class="lista-vazia">${termo ? 'Nenhuma lei encontrada.' : 'Nenhuma lei cadastrada.'}</div>`)
+}
+
+/** O campo de palavras do rastreador de leis (LeisAcompanhadas::palavras), do módulo aberto. */
+function linhaDasPalavras() {
+  const palavras = parState.palavras || []
+  if (parEditando('palavras', 'rastreador')) {
+    return parFormLinha('Editando palavras do rastreador', `
+      <div class="ed-campo"><span>Avisar também quando a lei falar de</span>
+        <div class="art-termos" onclick="this.querySelector('input')?.focus()">
+          ${palavras.map(etiquetaDeTermo).join('')}
+          <input type="text" class="art-termo-novo" maxlength="60" autocomplete="off"
+                 placeholder="piscina, food truck… (Enter adiciona)"
+                 onkeydown="teclaNoTermo(event)" onblur="adicionarTermo(this)">
+        </div>
+        <small class="art-termos-dica">O rastreador já acompanha as leis cadastradas aqui, a UPF e os assuntos do módulo; estas palavras
+          somam. Acento e plural não importam. Prefira palavras específicas: a busca é no resumo oficial de cada lei, projeto e decreto.</small>
+      </div>`, 'salvarPalavras()')
+  }
+  return `<div class="par-linha">
+      ${parPrincipal('palavras', 'rastreador')}
+        <b>Palavras do rastreador de leis</b>
+        <span>${palavras.length ? 'Avisa também sobre: ' + palavras.map(p => esc(p)).join(', ') : 'Nenhuma palavra acrescentada'}</span>
+      </div>
+      <div class="par-acoes"><button type="button" class="btn edit-verde sm" onclick="parEditar('palavras', 'rastreador')">${ICO_EDITAR}Editar</button></div>
+    </div>`
+}
+
+async function salvarPalavras() {
+  await parGravar('/api/legislacao/rastreador', { palavras: termosDoCartao() }, recarregarLegislacao)
 }
 
 /** @param {Object} l */
@@ -469,7 +499,7 @@ function rotuloMudancas(l) {
 function mudancasDaLei(l) {
   if (!l.mudancas?.length) return ''
   return `<div class="ed-grupo lei-mudancas"><div class="ed-grupo-tit">O que mexeu nesta lei</div>
-    <p class="cad-dica">Achado pela ementa. Confira se os artigos cadastrados já trazem a redação atual. Decretos, só os publicados depois de 18/12/2026.</p>
+    <p class="cad-dica">Achado pela ementa. Confira se os artigos cadastrados já trazem a redação atual. A lista vai de 2016 em diante, que é o que a Câmara tem; decretos, só os publicados depois de 18/12/2026.</p>
     ${l.mudancas.map(m => `<div class="par-linha"><div class="principal">
       <b><a href="${esc(m.url)}" target="_blank" rel="noopener">${esc(m.titulo)}</a></b>
       <span>${m.projeto ? 'Projeto em andamento' : m.altera ? 'Altera ou revoga' : 'Só cita'} · ${esc(m.data || 'sem data')} · ${esc(m.ementa)}</span></div></div>`).join('')}

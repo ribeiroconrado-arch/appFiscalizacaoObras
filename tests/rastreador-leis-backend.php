@@ -164,6 +164,34 @@ try {
     $edicoes = array_fill_keys(range(8540, 8553), '') + [8570 => $enche . "DECRETO Nº 2.950 DE 14 DE JANEIRO DE 2027\n“Atualiza o valor da Unidade Padrão Fiscal do Muni-\ncípio”.\n"];
     confere($svc->rastrearDiario(5)['avisos'] === 1 && str_contains(json_encode($svc->avisos('posturas', false, false), JSON_UNESCAPED_UNICODE), 'Trata da UPF'), 'o decreto da UPF, no Dioprima');
 
+    echo "Palavras do administrador\n";
+    foreach (App\Support\Modulo::todos() as $q) { LeisAcompanhadas::gravarPalavras($q, []); }
+    $adm = User::where('ativo', true)->get()->first(fn (User $u) => $u->isAdmin());
+    $gravar = function (User $u, array $palavras) use ($app) {
+        Illuminate\Support\Facades\Auth::login($u);
+        $r = Illuminate\Http\Request::create('/api/legislacao/rastreador', 'POST', ['palavras' => $palavras]); $r->setUserResolver(fn () => $u);
+        try { return app(App\Http\Controllers\LegislacaoController::class)->salvarPalavras($r)->status(); }
+        catch (Illuminate\Validation\ValidationException $e) { return $e->getMessage(); }
+    };
+    $modAdm = App\Support\Modulo::ativo($adm); $outroMod = $modAdm === 'obras' ? 'posturas' : 'obras';
+    confere($gravar($adm, ['Piscina', ' food  truck ', 'PISCINA']) === 200 && LeisAcompanhadas::palavras($modAdm) === ['Piscina', 'food truck']
+        && LeisAcompanhadas::palavras($outroMod) === [], 'grava no módulo aberto, sem repetir');
+    confere(str_contains((string) $gravar($adm, ['Lei municipal']), 'quase toda lei') && str_contains((string) $gravar($adm, ['m2']), 'curta demais')
+        && LeisAcompanhadas::palavras($modAdm) === ['Piscina', 'food truck'], 'palavra que avisaria de tudo é recusada');
+    $comum = (new User)->forceFill(['id' => 0, 'ativo' => true, 'perfil' => 'comum', 'tipo_usuario' => 'agente']);
+    confere($gravar($comum, ['muro']) === 403, 'só o administrador muda');
+    LeisAcompanhadas::gravarPalavras($modAdm, ['Piscina', 'food truck', 'construção', 'animal', 'bar']);
+    $la = app(LeisAcompanhadas::class); $traz = fn (string $t) => str_contains($la->interesse($t)[$modAdm] ?? '', 'palavras do rastreador');
+    confere($traz('Regula PISCINAS coletivas') && $traz('Dos food trucks') && $traz('Novas construções') && $traz('Cuidado de animais'), 'acento, maiúscula e plural não importam');
+    confere(! $traz('Incentiva o barco') && ! $traz('Piscinão da cidade') && ! isset($la->interesse('Regula piscinas')[$outroMod]), 'só a palavra inteira, e só no módulo dela');
+    $normas = [$lei(40, $dia(30), 'Regula piscinas'), $lei(41, '2019-05-05', 'Regula piscinas de clubes')]; $projetos = [];
+    LeisAcompanhadas::gravarPalavras($modAdm, ['Piscina']);
+    app(RastreadorDeLeis::class)->consultarJa();
+    confere($sit(40) === 'nova' && $sit(41) === 'historico', 'palavra nova: relê a Câmara na hora e avisa só do recente');
+    $avisa = fn () => in_array('Lei nova: Lei 40', array_column(app(RastreadorDeLeis::class)->avisos($modAdm, false, false), 'titulo'), true);
+    $antes = $avisa(); LeisAcompanhadas::gravarPalavras($modAdm, []);
+    confere($antes && ! $avisa(), 'tirou a palavra, o aviso some');
+
     echo "Quem recebe\n";
     $tem = function (User $u) use ($app) {
         Illuminate\Support\Facades\Auth::login($u);

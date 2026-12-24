@@ -91,6 +91,13 @@ final class RastreadorDeLeis
         }
     }
 
+    /** Mudou o critério: consulta já, sem esperar a próxima hora. */
+    public function consultarJa(): void
+    {
+        Cache::forget(self::ULTIMA . ':vez');
+        $this->seVencido();
+    }
+
     /** @return array{avisos:int,faltam:int} */
     public function rastrearDiario(int $maximo): array
     {

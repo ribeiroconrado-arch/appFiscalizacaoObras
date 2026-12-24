@@ -3,13 +3,15 @@
 namespace App\Services;
 
 use App\Models\Legislacao;
+use App\Models\Parametro;
 use Illuminate\Support\Str;
 
 /**
  * O QUE INTERESSA A CADA MÓDULO (24/12/2026).
  *
  * Diz, pela ementa de uma lei, decreto ou projeto, se ele mexe numa lei
- * cadastrada em Parâmetros > Legislação ou trata de assunto do módulo. São
+ * cadastrada em Parâmetros > Legislação, trata de assunto do módulo ou traz uma
+ * das palavras que o administrador pôs no campo do rastreador, na mesma aba. São
  * regras de texto, calibradas com todas as leis da Câmara: não há IA aqui, e
  * por isso o aviso pede leitura em vez de dizer o que mudou.
  */
@@ -29,6 +31,10 @@ final class LeisAcompanhadas
 
     private const UPF = '/\bupf\b|unidade padrao fiscal/';
 
+    /** Estão em quase toda ementa: como critério, avisariam de tudo. */
+    private const GENERICAS = ['lei', 'leis', 'lei municipal', 'decreto', 'projeto', 'projeto de lei', 'artigo', 'artigos', 'municipal', 'municipio',
+        'prefeitura', 'primavera', 'primavera do leste', 'mato grosso', 'dispoe', 'dispoe sobre', 'altera', 'outras providencias', 'providencias'];
+
     private const TIPOS = ['lei' => 'Lei', 'lc' => 'Lei Complementar', 'decreto' => 'Decreto'];
 
     /** @var list<array{id:int,modulo:string,tipo:string,numero:int,ano:?int,rotulo:string}>|null */
@@ -47,12 +53,53 @@ final class LeisAcompanhadas
             ))->all();
     }
 
-    /** Muda quando uma lei entra, sai ou troca de número: é hora de olhar para trás. */
+    /** As palavras do administrador. @return list<string> */
+    public static function palavras(string $modulo): array
+    {
+        return json_decode((string) Parametro::get("rastreador_palavras.$modulo", '[]'), true) ?: [];
+    }
+
+    /** @param list<string> $palavras */
+    public static function gravarPalavras(string $modulo, array $palavras): void
+    {
+        $unicas = [];
+        foreach ($palavras as $p) {
+            $unicas[self::simples($p)] ??= Str::squish($p);
+        }
+        Parametro::set("rastreador_palavras.$modulo", json_encode(array_values($unicas), JSON_UNESCAPED_UNICODE));
+    }
+
+    /** Por que a palavra não serve de critério; null quando serve. */
+    public static function recusa(string $palavra): ?string
+    {
+        $t = self::simples($palavra);
+
+        return match (true) {
+            strlen(preg_replace('/[^a-z]/', '', $t)) < 3 => "“{$palavra}” é curta demais: use pelo menos três letras.",
+            in_array($t, self::GENERICAS, true)          => "“{$palavra}” aparece em quase toda lei. Use uma palavra mais específica.",
+            default                                      => null,
+        };
+    }
+
+    /** Palavra inteira, sem ligar para acento nem maiúscula, no singular ou no plural. */
+    private static function traz(string $simples, string $palavra): bool
+    {
+        $partes = array_map(fn ($p) => match (true) {
+            str_ends_with($p, 'ao')                                => preg_quote(substr($p, 0, -2), '/') . '(?:ao|aos|oes|aes)',
+            strlen($p) > 3 && (bool) preg_match('/[aeou]l$/', $p)  => preg_quote(substr($p, 0, -1), '/') . '(?:l|is)',
+            strlen($p) > 3 && str_ends_with($p, 'm')               => preg_quote(substr($p, 0, -1), '/') . '(?:m|ns)',
+            default                                                => preg_quote($p, '/') . '(?:e?s)?',
+        }, explode(' ', self::simples($palavra)));
+
+        return (bool) preg_match('/(?<![a-z0-9])' . implode('[\s-]+', $partes) . '(?![a-z0-9])/', $simples);
+    }
+
+    /** Muda quando muda uma lei ou uma palavra: é hora de olhar para trás. */
     public function digital(): string
     {
         $this->referencias = null;
 
-        return sha1(json_encode([self::ASSUNTOS, $this->referencias()]));
+        return sha1(json_encode([self::ASSUNTOS, $this->referencias(), array_map(self::palavras(...), array_keys(self::ASSUNTOS))]));
     }
 
     /** @return list<array{tipo:string,numero:int,ano:?int,rotulo:string}> */
@@ -120,9 +167,11 @@ final class LeisAcompanhadas
         $motivos = [];
         foreach (self::ASSUNTOS as $modulo => $regra) {
             $citadas = array_filter($this->citadas($ementa), fn ($c) => $c['modulo'] === $modulo);
+            $palavras = array_filter(self::palavras($modulo), fn ($p) => self::traz($t, $p));
             $motivo = match (true) {
                 $citadas !== [] => implode('. ', array_unique(array_map(fn ($c) => ($c['altera'] ? 'Altera ou revoga a ' : 'Cita a ')
                     . $c['rotulo'] . ', cadastrada na Legislação', $citadas))),
+                $palavras !== [] => 'Traz ' . implode(' e ', array_map(fn ($p) => "“{$p}”", $palavras)) . ', do campo de palavras do rastreador',
                 (bool) preg_match(self::UPF, $t) => 'Trata da UPF, que é a base das multas',
                 (bool) preg_match($regra, $t)    => 'Assunto ligado a ' . config("modulos.$modulo.rotulo", $modulo),
                 default                          => null,

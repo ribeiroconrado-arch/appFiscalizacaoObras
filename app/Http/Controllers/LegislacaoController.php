@@ -115,7 +115,26 @@ class LegislacaoController extends Controller
                 ]),
             ])->values();
 
-        return response()->json(['leis' => $leis, 'leis_cc' => $leisCc]);
+        return response()->json(['leis' => $leis, 'leis_cc' => $leisCc,
+            'palavras_rastreador' => \App\Services\LeisAcompanhadas::palavras($ativo)]);
+    }
+
+    /** POST /api/legislacao/rastreador — as palavras que o rastreador procura, no módulo ativo. */
+    public function salvarPalavras(Request $r): JsonResponse
+    {
+        if ($erro = $this->exigirAdmin($r)) { return $erro; }
+
+        $d = $r->validate([
+            'palavras'   => ['present', 'array', 'max:40'],
+            'palavras.*' => ['string', 'max:60', function ($campo, $valor, $falha) {
+                if ($recusa = \App\Services\LeisAcompanhadas::recusa((string) $valor)) { $falha($recusa); }
+            }],
+        ], ['palavras.max' => 'São até 40 palavras por módulo.']);
+        \App\Services\LeisAcompanhadas::gravarPalavras(\App\Support\Modulo::ativo($r->user()), $d['palavras']);
+        // Depois da resposta: relê a Câmara com o critério novo.
+        app()->terminating(fn () => app(\App\Services\RastreadorDeLeis::class)->consultarJa());
+
+        return response()->json(['message' => 'Palavras gravadas. O que já saiu nos últimos 90 dias aparece no sino em alguns minutos.']);
     }
 
     /** POST /api/legislacao — cria ou atualiza uma lei. */

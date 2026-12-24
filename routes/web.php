@@ -380,6 +380,7 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
         // Parâmetros > Legislação (escrita só para administrador)
         Route::get('/legislacao', [LegislacaoController::class, 'index']);
         Route::post('/legislacao', [LegislacaoController::class, 'salvarLei']);
+        Route::post('/legislacao/rastreador', [LegislacaoController::class, 'salvarPalavras']);
         Route::post('/legislacao/artigos', [LegislacaoController::class, 'salvarArtigo']);
         Route::delete('/legislacao/artigos/{artigo}', [LegislacaoController::class, 'excluirArtigo']);
         // Depois da rota de artigos: registrada antes, a curinga engoliria
