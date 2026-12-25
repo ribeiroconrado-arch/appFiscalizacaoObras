@@ -66,13 +66,13 @@ class PendenciasDoCadastro
         $imoveis = [];
         foreach (DB::table('cadastro_externo_imoveis')->where('insc_digitos', 'like', $prefixo . '%')
             ->whereRaw('CHAR_LENGTH(insc_digitos) = 15')->whereNull('ausente_desde_carga_id')
-            ->get(['insc_digitos', 'nome_bairro', 'isencao', 'area_terreno_m2', 'testada_m', 'medida_fundo',
+            ->get(['insc_digitos', 'lote', 'nome_bairro', 'isencao', 'area_terreno_m2', 'testada_m', 'medida_fundo',
                 'medida_lado_direito', 'medida_lado_esquerdo', 'logradouro', 'numero_predial']) as $c) {
             $imoveis[$c->insc_digitos] = [
                 'inscricao' => (string) $c->insc_digitos, 'nome_bairro' => $c->nome_bairro, 'isencao' => $c->isencao,
                 'area' => $c->area_terreno_m2, 'testada' => $c->testada_m, 'fundo' => $c->medida_fundo,
                 'direito' => $c->medida_lado_direito, 'esquerdo' => $c->medida_lado_esquerdo,
-                'logradouro' => $c->logradouro, 'numero' => $c->numero_predial,
+                'logradouro' => $c->logradouro, 'numero' => $c->numero_predial, 'lote' => $c->lote,
             ];
         }
         // Condomínio: suspeita-se da área PRÓPRIA do lote, que é a que cabe nas
@@ -102,6 +102,15 @@ class PendenciasDoCadastro
         DB::transaction(function () use ($prefixo, $achados, $imoveis, $proprias, $assinatura, $nome, $conf) {
             $guardadas = DB::table('cadastro_pendencias')->where('inscricao', 'like', $prefixo . '%')
                 ->lockForUpdate()->get()->keyBy('inscricao');
+            // O apontado guarda o campo "lote" de quando foi apontado; o que é
+            // anterior a isto (24/12/2026) passa a guardar o de agora.
+            foreach ($guardadas as $insc => $g) {
+                $d = json_decode($g->dados ?? '[]', true) ?: [];
+                if ($g->origem === 'curador' && isset($imoveis[$insc]) && ! array_key_exists('lote', $d)) {
+                    $g->dados = json_encode($d + ['lote' => $imoveis[$insc]['lote']], JSON_UNESCAPED_UNICODE);
+                    DB::table('cadastro_pendencias')->where('id', $g->id)->update(['dados' => $g->dados]);
+                }
+            }
             $novas = [];
 
             foreach ($achados as $insc => $a) {
@@ -123,7 +132,7 @@ class PendenciasDoCadastro
                     $novas[] = $campos + ['inscricao' => $insc, 'created_at' => now(), 'updated_at' => now()];
                     continue;
                 }
-                $mudou = $g->assinatura !== $assinatura($insc, $g->tipo);
+                $mudou = $g->assinatura !== $assinatura($insc, $g->tipo) || self::loteCorrigido($g, $x);
                 if ($g->origem === 'curador' && ! $mudou && $g->situacao !== 'corrigida') {
                     continue;                                        // vale o que o curador apontou
                 }
@@ -145,7 +154,7 @@ class PendenciasDoCadastro
                 if (isset($achados[$insc]) || ! in_array($g->situacao, ['aberta', 'enviada'], true)) {
                     continue;
                 }
-                $mudou = $g->assinatura !== $assinatura($insc, $g->tipo);
+                $mudou = $g->assinatura !== $assinatura($insc, $g->tipo) || self::loteCorrigido($g, $imoveis[$insc] ?? null);
                 if ($g->origem === 'curador' && ! $mudou) {
                     continue;
                 }
@@ -153,6 +162,23 @@ class PendenciasDoCadastro
                     : (in_array($g->tipo, ErrosDoCadastro::DO_MAPA, true) ? 'Resolvida no mapa' : 'Deixou de ser apontada'));
             }
         }, 3);   // duas conferências ao mesmo tempo podem se travar: o banco desfaz uma, e ela tenta de novo
+    }
+
+    /**
+     * O campo "lote" do cadastro não batia com a inscrição quando o caso foi
+     * apontado, e agora bate. Fica fora da assinatura de propósito: entrar nela
+     * mudaria a de todos os casos já guardados. Trocado por outro número errado,
+     * o caso continua aberto.
+     */
+    private static function loteCorrigido(object $g, ?array $x): bool
+    {
+        if ($g->origem !== 'curador' || ! $x) {
+            return false;
+        }
+        $certo = ltrim(substr((string) $g->inscricao, 8, 4), '0');
+        $antes = json_decode($g->dados ?? '[]', true)['lote'] ?? null;
+
+        return $antes !== null && ltrim((string) $antes, '0') !== $certo && ltrim((string) $x['lote'], '0') === $certo;
     }
 
     /** As conferências guardadas, por prefixo de inscrição: áreas que divergem e inscrições sem lote. */
@@ -193,6 +219,7 @@ class PendenciasDoCadastro
             'direito' => $n($x['direito'] ?? null), 'esquerdo' => $n($x['esquerdo'] ?? null),
             'medidas' => $x ? (ErrosDoCadastro::pelasMedidas($x) ?: null) : null,
             'logradouro' => $x['logradouro'] ?? null, 'numero' => $x['numero'] ?? null,
+            'lote' => $x['lote'] ?? null,
         ];
     }
 
@@ -281,7 +308,7 @@ class PendenciasDoCadastro
         $c = DB::table('cadastro_externo_imoveis')->where('insc_digitos', $insc)->whereNull('ausente_desde_carga_id')->first();
         $x = $c ? ['isencao' => $c->isencao, 'area' => $c->area_terreno_m2, 'testada' => $c->testada_m, 'fundo' => $c->medida_fundo,
             'direito' => $c->medida_lado_direito, 'esquerdo' => $c->medida_lado_esquerdo, 'logradouro' => $c->logradouro,
-            'numero' => $c->numero_predial] : null;
+            'numero' => $c->numero_predial, 'lote' => $c->lote] : null;
         $conf = $this->conferencias()[substr($insc, 0, 5)] ?? null;
 
         DB::transaction(function () use ($insc, $motivo, $c, $x, $conf) {

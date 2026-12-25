@@ -187,6 +187,21 @@ try {
     $grava($c, ['area_terreno_m2' => 11998.5, 'testada_m' => 79.99, 'medida_fundo' => 79.99]);
     $svc->atualizar((string) $codigo);
     confere($pend() === 1 && $caso($c)->origem !== 'curador' || $caso($c)->situacao === 'corrigida', 'cadastro alterado: o apontamento acaba');
+    // ── número do lote trocado no cadastro (24/12/2026) ──
+    $e = $pre . '9980005000';
+    $grava($e, ['area_terreno_m2' => 12000, 'lote' => '0008']);
+    $svc->apontar($e, 'O campo lote do cadastro diz 8, e a inscrição é do lote 5');
+    $svc->atualizar((string) $codigo);
+    confere($caso($e)->situacao === 'aberta' && $caso($e)->origem === 'curador', 'número do lote ainda errado: o apontado continua');
+    DB::table('cadastro_pendencias')->where('inscricao', $e)->update(['dados' => DB::raw("JSON_REMOVE(dados, '$.lote')")]);
+    $svc->atualizar((string) $codigo);
+    confere((json_decode($caso($e)->dados, true)['lote'] ?? '') === '0008' && $caso($e)->situacao === 'aberta', 'apontado antigo passa a guardar o número do lote');
+    $grava($e, ['area_terreno_m2' => 12000, 'lote' => '0009']);
+    $svc->atualizar((string) $codigo);
+    confere($caso($e)->situacao === 'aberta', 'trocado por outro número errado: continua aberto');
+    $grava($e, ['area_terreno_m2' => 12000, 'lote' => '0005']);
+    $svc->atualizar((string) $codigo);
+    confere($caso($e)->situacao === 'corrigida' && $caso($e)->situacao_motivo === 'O cadastro foi alterado', 'número do lote corrigido: fecha sozinho');
     confere(DB::table('auditoria')->where('tabela', 'cadastro_pendencias')->count() >= 5, 'as decisões ficam na trilha');
 
     echo "\n{$ok} verificações passaram.\n";
