@@ -209,6 +209,9 @@ async function carregarLotesVisiveis() {
   // dispara a carga, em prepararMapa().
   if (!mapaVisivel()) return
 
+  // Só a carga mais nova mexe na pílula: a da tela anterior termina calada.
+  const vez = state.cargaVez = (state.cargaVez || 0) + 1
+
   if (!lotesNaEscala(mapa)) {
     atualizarChip(`Aproxime o mapa para ver os lotes`)
     return
@@ -220,22 +223,28 @@ async function carregarLotesVisiveis() {
 
   const faltam = chaves.filter(k => !state.blocos.has(k) && !state.pendentes.has(k))
   const fila = [...faltam]
+  const andamento = typeof andamentoDoChip === 'function' ? andamentoDoChip : () => {}
+  let chegaram = 0, esperados = 0
+  const chegou = () => { chegaram++; if (vez === state.cargaVez) andamento(chegaram, esperados) }
   const trabalhador = async () => {
     while (fila.length) {
       const k = fila.shift()
       const p = carregarBloco(k, versao)
       state.pendentes.set(k, p)
-      try { await p } finally { if (state.pendentes.get(k) === p) state.pendentes.delete(k) }
+      try { await p } finally { if (state.pendentes.get(k) === p) state.pendentes.delete(k); chegou() }
     }
   }
   const trabalho = Promise.all(Array.from({ length: Math.min(BLOCOS_EM_PARALELO, fila.length) }, trabalhador))
   // Espera também os blocos desta tela que uma chamada anterior já pediu.
   const emTransito = chaves.filter(k => state.pendentes.has(k) && !faltam.includes(k)).map(k => state.pendentes.get(k))
+  emTransito.forEach(p => p.then(chegou, chegou))
+  esperados = faltam.length + emTransito.length
+  if (esperados) andamento(0, esperados)
   await Promise.all([trabalho, ...emTransito])
 
   if (versao !== state.versaoLotes) return
   descartarLotesDistantes(chaves)
-  atualizarChip()
+  if (vez === state.cargaVez) atualizarChip()
 }
 
 /**
@@ -418,9 +427,29 @@ function agendarRepintura() {
   }, 60)
 }
 
+let _chipEspera = null
+
+/**
+ * A pílula enche conforme os blocos de lotes chegam (escolha dele, 25/12/2026).
+ * Carga de menos de meio segundo não mostra nada: piscaria a cada arrasto.
+ * atualizarChip() encerra.
+ * @param {number} chegaram @param {number} total blocos
+ */
+function andamentoDoChip(chegaram, total) {
+  const el = document.getElementById('chip-txt'), pilula = el.parentElement
+  const pct = Math.round(100 * chegaram / total)
+  pilula.style.setProperty('--carga', pct + '%')
+  pilula.dataset.pct = String(pct)
+  const mostrar = () => { pilula.classList.add('carregando'); el.textContent = `Carregando lotes… ${pilula.dataset.pct}%` }
+  if (pilula.classList.contains('carregando')) mostrar()
+  else _chipEspera ??= setTimeout(mostrar, 500)
+}
+
 /** Atualiza o chip de estado no canto do mapa. @param {string} [texto] */
 function atualizarChip(texto) {
   const el = document.getElementById('chip-txt')
+  clearTimeout(_chipEspera); _chipEspera = null
+  el.parentElement.classList.remove('carregando')
   if (texto) { el.textContent = texto; return }
   el.textContent = state.truncado
     ? `${state.lotes.size} lotes — mostrando parte, aproxime mais`

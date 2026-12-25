@@ -60,6 +60,11 @@ body{
   box-shadow:var(--sh);display:flex;align-items:center;gap:6px;
 }
 .chip-estado svg{width:13px;height:13px;color:var(--g)}
+/* Enche enquanto os lotes chegam (andamentoDoChip, app.js). */
+.chip-estado.carregando{overflow:hidden;font-variant-numeric:tabular-nums}
+.chip-estado.carregando::before{content:'';position:absolute;inset:0 auto 0 0;width:var(--carga,0%);
+  background:color-mix(in srgb,var(--g) 24%,transparent);transition:width .25s linear}
+.chip-estado > *{position:relative}
 
 /* ── BOTÕES — "Modelo E" ──────────────────────────────────── */
 .btn{

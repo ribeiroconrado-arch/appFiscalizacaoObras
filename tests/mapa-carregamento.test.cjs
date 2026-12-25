@@ -118,3 +118,18 @@ test('com a curadoria no mapa, o bairro inteiro mostra os lotes',async()=>{
   ctx.carregarLotesVisiveis();await tick();assert.ok(pedidos.length>0,'curadoria: pede os lotes');
 });
 
+test('a pílula conta os blocos de 0 ao total, e a carga da tela anterior não mexe nela',async()=>{
+  const passos=[];let fim=0;
+  const {ctx,pedidos}=contexto({andamentoDoChip:(c,t)=>passos.push([c,t]),atualizarChip:()=>fim++});
+  const responder=async()=>{for(let i=0;i<30&&pedidos.some(p=>!p.feito);i++){for(const p of pedidos)if(!p.feito){p.feito=1;p.responder([pedidos.indexOf(p)+1])}await tick();}};
+  const a=ctx.carregarLotesVisiveis();await responder();await a;
+  const total=passos[0][1];assert.ok(total>1);
+  assert.deepEqual(passos,Array.from({length:total+1},(_,i)=>[i,total]));assert.equal(fim,1);
+  await ctx.carregarLotesVisiveis();assert.equal(passos.length,total+1,'tudo na memória: sem andamento');assert.equal(fim,2);
+  ctx.mapaState.obj.getBounds=()=>retangulo(-54.251,-15.561,-54.249,-15.559);
+  const b=ctx.carregarLotesVisiveis();await tick();
+  ctx.mapaState.obj.getZoom=()=>5;ctx.mapaState.obj.getBounds=()=>retangulo(-55,-16,-54,-15);
+  await ctx.carregarLotesVisiveis();const n=passos.length;assert.equal(fim,3,'longe: o aviso de aproximar');
+  await responder();await b;
+  assert.equal(passos.length,n,'a carga antiga termina calada');assert.equal(fim,3);
+});
