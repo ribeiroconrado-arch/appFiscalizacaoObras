@@ -71,7 +71,8 @@ final class ZoneamentoDosLotes
         $guarda = Cache::store('file');
         $chave = 'zoneamento-mapa:' . (int) $comRevisao;
         $digitais = $this->digitaisDosBairros($avisar);
-        $prontos = array_intersect_key($guarda->get($chave, []), $digitais);
+        $guardados = $guarda->get($chave, []);
+        $prontos = array_intersect_key($guardados, $digitais);
         $refazer = array_filter($digitais, fn ($d, $b) => ($prontos[$b]['digital'] ?? null) !== $d, ARRAY_FILTER_USE_BOTH);
         if ($refazer) {
             $feitos = 0;
@@ -85,9 +86,30 @@ final class ZoneamentoDosLotes
                 $avisar('refazer', $feitos, count($refazer));
             }
             ksort($prontos);
+        }
+        if ($refazer || count($prontos) !== count($guardados) || ! $guarda->get($chave . ':inteira')) {
             $guarda->forever($chave, $prontos);
+            $guarda->forever($chave . ':inteira', true);
         }
 
+        return self::juntar($prontos);
+    }
+
+    /**
+     * O último desenho pronto, sem conferir se algo mudou: sai na hora. Quem usa
+     * confere depois com daCidade(). Null enquanto a cidade nunca foi feita inteira.
+     */
+    public function guardada(bool $comRevisao): ?string
+    {
+        $guarda = Cache::store('file');
+        $chave = 'zoneamento-mapa:' . (int) $comRevisao;
+        $prontos = $guarda->get($chave . ':inteira') ? $guarda->get($chave) : null;
+
+        return $prontos ? self::juntar($prontos) : null;
+    }
+
+    private static function juntar(array $prontos): string
+    {
         return '{"type":"FeatureCollection","zonas":' . json_encode((object) array_merge([], ...array_column($prontos, 'zonas')))
             . ',"ressalvas":' . json_encode(array_values(array_unique(array_merge([], ...array_column($prontos, 'ressalvas')))))
             . ',"features":[' . implode(',', array_filter(array_column($prontos, 'json'))) . ']}';

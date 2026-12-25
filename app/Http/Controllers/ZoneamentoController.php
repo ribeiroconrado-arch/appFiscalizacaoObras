@@ -6,6 +6,7 @@ use App\Models\Lote;
 use App\Services\ZoneamentoDosLotes;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -23,12 +24,28 @@ class ZoneamentoController extends Controller
         return response()->json($this->svc->doLote($lote) + ['pode_editar' => $this->pode($request)]);
     }
 
-    /** GET /api/mapa/zoneamento — a camada do mapa. O bairro em revisão só vai para o curador. */
-    public function mapa(Request $request): JsonResponse|StreamedResponse
+    /**
+     * GET /api/mapa/zoneamento — a camada do mapa. O bairro em revisão só vai para o curador.
+     *
+     * `?guardado=1` devolve na hora o último desenho (204 se não há), com a versão
+     * em X-Versao; `?andamento=1&tenho=<versão>` confere, e só manda o desenho se mudou.
+     */
+    public function mapa(Request $request): JsonResponse|StreamedResponse|Response
     {
         $comRevisao = (bool) $request->user()?->podeCurarCadastro();
+        if ($request->boolean('guardado')) {
+            $json = $this->svc->guardada($comRevisao);
+            if ($json === null) {
+                return response()->noContent();
+            }
+            $r = JsonResponse::fromJsonString($json)->header('X-Versao', sha1($json))
+                ->header('Cache-Control', 'private, no-cache')->setEtag(sha1($json));
+            $r->isNotModified($request);   // igual ao que o navegador tem: 304, sem baixar de novo
+
+            return $r;
+        }
         if ($request->boolean('andamento')) {
-            return $this->mapaComAndamento($comRevisao, str_contains((string) $request->header('Accept-Encoding'), 'gzip'));
+            return $this->mapaComAndamento($comRevisao, (string) $request->query('tenho'), str_contains((string) $request->header('Accept-Encoding'), 'gzip'));
         }
         $json = $this->svc->daCidade($comRevisao);
 
@@ -38,13 +55,13 @@ class ZoneamentoController extends Controller
 
     /**
      * O mesmo desenho, contando o andamento enquanto prepara: uma linha
-     * `{"fase","feitos","total"}` por passo, a linha `{"tamanho"}` e, depois
-     * dela, o desenho. Se falhar no meio, a última linha é `{"erro":true}`: o
+     * `{"fase","feitos","total"}` por passo, a linha `{"tamanho","versao"}` e,
+     * depois dela, o desenho; ou só `{"igual":true}`, se é o que o mapa já tem. Se falhar no meio, a última linha é `{"erro":true}`: o
      * status 200 já foi.
      */
-    private function mapaComAndamento(bool $comRevisao, bool $gzip): StreamedResponse
+    private function mapaComAndamento(bool $comRevisao, string $tenho, bool $gzip): StreamedResponse
     {
-        return response()->stream(function () use ($comRevisao, $gzip) {
+        return response()->stream(function () use ($comRevisao, $tenho, $gzip) {
             set_time_limit(300);   // refazer a cidade inteira passa dos 30 s do padrão
             // Compacta aqui, soltando a cada passo: o middleware só compacta a resposta inteira.
             $z = $gzip ? deflate_init(ZLIB_ENCODING_GZIP, ['level' => 5]) : null;
@@ -57,7 +74,13 @@ class ZoneamentoController extends Controller
             };
             try {
                 $json = $this->svc->daCidade($comRevisao, fn (string $fase, int $feitos, int $total) => $enviar(json_encode(compact('fase', 'feitos', 'total')) . "\n"));
-                $enviar(json_encode(['tamanho' => strlen($json)]) . "\n");
+                $versao = sha1($json);
+                if ($versao === $tenho) {
+                    $enviar("{\"igual\":true}\n", true);
+
+                    return;
+                }
+                $enviar(json_encode(['tamanho' => strlen($json), 'versao' => $versao]) . "\n");
                 $enviar($json, true);
             } catch (\Throwable $e) {
                 report($e);

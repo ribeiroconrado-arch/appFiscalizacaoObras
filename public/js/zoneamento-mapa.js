@@ -19,6 +19,10 @@ const znState = {
   /** @type {?string} zona isolada na legenda; '' = sem zona */ foco: null,
   /** legenda recolhida: a camada continua ligada */ recolhida: false,
   pedido: 0,
+  /** o desenho e a versão dele @type {?Promise<?{d:any, versao:string}>} */ guardado: null,
+  conferidoEm: 0,
+  /** conferindo por trás */ conferindo: false,
+  /** a barra só aparece depois deste instante (performance.now) */ barraDesde: 0,
   /** @type {any} */ espera: null,
 }
 
@@ -34,27 +38,92 @@ registrarCamada({
 /** Onde cada fase termina na barra. Sem nada a refazer, o download começa logo depois da conferência. */
 const PCT_CONFERIDO = 50, PCT_REFEITO = 75, PCT_BAIXADO = 80
 
-async function carregarZoneamentoDoMapa() {
+/** Por quanto tempo uma conferência vale: religar a camada logo depois não pergunta de novo. */
+const ZN_CONFERIDO_VALE = 2 * 60 * 1000
+
+/**
+ * Pinta na hora o último desenho guardado e só depois confere se algo mudou: a
+ * conferência passa por todos os lotes e leva segundos. A barra aparece se
+ * demorar, ou na primeira vez, quando não há nada guardado.
+ * @param {boolean} [mudou] uma zona acabou de ser gravada: confere já
+ */
+async function carregarZoneamentoDoMapa(mudou = false) {
   const mapa = mapaState?.obj
   if (!mapa || !camadaLigada('zoneamento')) return
   const vez = ++znState.pedido
   const desistiu = () => vez !== znState.pedido || !camadaLigada('zoneamento')   // desligada (ou pedida de novo) no meio
+  znState.barraDesde = performance.now() + 400
+  const demorou = setTimeout(() => { if (!desistiu() && !znState.camada) _progressoDoZoneamento('Baixando as zonas…', 0) }, 450)
   try {
-    _progressoDoZoneamento('Conferindo as zonas…', 0)
-    const d = await _baixarZoneamento(desistiu)
-    if (desistiu()) return
-    await _pintarZoneamento(d, mapa, desistiu)
-    if (desistiu()) return
-    _progressoDoZoneamento('Escrevendo as siglas…', 100)
-    // O canvas pinta no quadro seguinte, e a barra ainda precisa de um instante para se ver cheia.
-    await new Promise(r => setTimeout(r, 300))
+    if (!(mudou && znState.camada)) {
+      let g = await _zoneamentoGuardado()
+      if (desistiu()) return
+      if (!g) {
+        clearTimeout(demorou)
+        znState.barraDesde = 0
+        _progressoDoZoneamento('Conferindo as zonas…', 0)
+        g = await _baixarZoneamento(desistiu)
+        if (!g || desistiu()) return
+        znState.guardado = Promise.resolve(g)
+        znState.conferidoEm = Date.now()
+      }
+      await _pintarZoneamento(g, mapa, desistiu)
+      if (desistiu()) return
+      if (!document.getElementById('zn-carga')?.hidden) {
+        _progressoDoZoneamento('Escrevendo as siglas…', 100)
+        // O canvas pinta no quadro seguinte, e a barra ainda precisa de um instante para se ver cheia.
+        await new Promise(r => setTimeout(r, 300))
+      }
+    }
   } catch (e) {
     if (desistiu()) return
     console.error(e)
     toast('Não foi possível carregar o zoneamento.', 'err')
     ligarCamada('zoneamento', false)
+    return
   } finally {
+    clearTimeout(demorou)
     if (vez === znState.pedido) _progressoDoZoneamento()
+  }
+  if (!desistiu() && (mudou || Date.now() - znState.conferidoEm > ZN_CONFERIDO_VALE)) await _conferirZoneamento(mapa, desistiu, mudou)
+}
+
+/**
+ * O último desenho que o servidor guardou, ou o que já está aqui. Null: ainda não há.
+ * @returns {Promise<?{d:any, versao:string}>}
+ */
+function _zoneamentoGuardado() {
+  znState.guardado ??= (async () => {
+    const r = await fetch('/api/mapa/zoneamento?guardado=1', { headers: { Accept: 'application/json' } })
+    if (!r.ok) throw new Error(`zoneamento: ${r.status}`)
+    return r.status === 204 ? null : { d: await r.json(), versao: r.headers.get('X-Versao') || '' }
+  })()
+  const pedido = znState.guardado
+  pedido.then(g => { if (!g && znState.guardado === pedido) znState.guardado = null },
+    () => { if (znState.guardado === pedido) znState.guardado = null })   // falhou: a próxima tenta de novo
+  return pedido
+}
+
+/** Por trás, com o mapa livre: repinta só se o servidor disser que mudou. */
+async function _conferirZoneamento(mapa, desistiu, mudou) {
+  znState.barraDesde = Infinity
+  znState.conferindo = true
+  _legendaDoZoneamento()
+  try {
+    const g = await _baixarZoneamento(desistiu, (await znState.guardado)?.versao)
+    if (desistiu()) return
+    if (g) {
+      znState.guardado = Promise.resolve(g)
+      await _pintarZoneamento(g, mapa, desistiu)
+      if (desistiu()) return
+    }
+    znState.conferidoEm = Date.now()
+  } catch (e) {
+    if (desistiu()) return
+    console.error(e)
+    if (mudou) toast('A zona foi gravada, mas o mapa não atualizou. Desligue e ligue o zoneamento.', 'err')
+  } finally {
+    if (!desistiu()) { znState.conferindo = false; _legendaDoZoneamento() }
   }
 }
 
@@ -62,12 +131,13 @@ async function carregarZoneamentoDoMapa() {
  * Baixa medindo desde o começo: quase toda a espera é o servidor conferindo (e, depois
  * de lançar uma lei, refazendo) as zonas, e ele conta o andamento uma linha por vez.
  * A última linha traz o tamanho; dali em diante vem o desenho.
+ * @param {string} [tenho] a versão que já está no mapa: se for a mesma, devolve null
  */
-async function _baixarZoneamento(desistiu) {
-  const r = await fetch('/api/mapa/zoneamento?andamento=1', { headers: { Accept: 'application/json' } })
+async function _baixarZoneamento(desistiu, tenho = '') {
+  const r = await fetch('/api/mapa/zoneamento?andamento=1&tenho=' + encodeURIComponent(tenho), { headers: { Accept: 'application/json' } })
   if (!r.ok || !r.body) throw new Error(`zoneamento: ${r.status}`)
   const leitor = r.body.getReader(), partes = []
-  let linhas = new Uint8Array(0), total = 0, lido = 0, base = PCT_CONFERIDO
+  let linhas = new Uint8Array(0), total = 0, lido = 0, base = PCT_CONFERIDO, versao = ''
   const receber = pedaco => {
     partes.push(pedaco); lido += pedaco.length
     _progressoDoZoneamento('Baixando as zonas…', base + (PCT_BAIXADO - base) * Math.min(1, lido / total))
@@ -82,7 +152,8 @@ async function _baixarZoneamento(desistiu) {
     for (let fim; !total && (fim = linhas.indexOf(10)) >= 0; linhas = linhas.slice(fim + 1)) {
       const aviso = JSON.parse(new TextDecoder().decode(linhas.subarray(0, fim)))
       if (aviso.erro) throw new Error('zoneamento: o servidor parou no meio')
-      if (aviso.tamanho) { total = aviso.tamanho; continue }
+      if (aviso.igual) { leitor.cancel(); return null }
+      if (aviso.tamanho) { total = aviso.tamanho; versao = aviso.versao; continue }
       const parte = aviso.feitos / aviso.total
       if (aviso.fase === 'refazer') {
         base = PCT_REFEITO
@@ -93,11 +164,11 @@ async function _baixarZoneamento(desistiu) {
     if (total && linhas.length) receber(linhas)
   }
   if (!total || lido !== total) throw new Error(`zoneamento: vieram ${lido} de ${total} bytes`)
-  return JSON.parse(await new Blob(partes).text())
+  return { d: JSON.parse(await new Blob(partes).text()), versao }
 }
 
 /** Desenha aos poucos, para a barra andar e a página não travar; a camada velha só sai com a nova pronta. */
-async function _pintarZoneamento(d, mapa, desistiu) {
+async function _pintarZoneamento({ d }, mapa, desistiu) {
   if (!mapa.getPane('zoneamento')) {
     const p = mapa.createPane('zoneamento')
     p.style.zIndex = 442            // acima dos lotes e das quadras, abaixo do contorno do bairro e dos números
@@ -127,6 +198,7 @@ async function _pintarZoneamento(d, mapa, desistiu) {
 function _progressoDoZoneamento(texto, pct) {
   const caixa = document.getElementById('zn-carga')
   if (!caixa) return
+  if (texto && performance.now() < znState.barraDesde) return
   caixa.hidden = !texto
   if (!texto) return
   const barra = caixa.querySelector('.fundo-prog-barra')
@@ -138,7 +210,8 @@ function _progressoDoZoneamento(texto, pct) {
 
 /** Depois de mudar a zona de um lote na ficha. */
 function recarregarZoneamentoDoMapa() {
-  if (camadaLigada('zoneamento')) carregarZoneamentoDoMapa()
+  znState.conferidoEm = 0
+  if (camadaLigada('zoneamento')) carregarZoneamentoDoMapa(true)
 }
 
 /** Troca de fundo (fundo-cadastral.js): tinta cheia no cadastral, leve no satélite. */
@@ -154,6 +227,7 @@ function _apagarZoneamento() {
   znState.dados = null
   znState.foco = null
   znState.recolhida = false
+  znState.conferindo = false
   const leg = document.getElementById('zn-legenda')
   if (leg) leg.hidden = true
 }
@@ -271,7 +345,7 @@ function _desenharSiglas() {
 
 function _legendaDoZoneamento() {
   const leg = document.getElementById('zn-legenda')
-  if (!leg) return
+  if (!leg || !znState.camada) return
   const vista = mapaState.obj.getBounds()
   const conta = {}
   let varias = 0
@@ -297,6 +371,7 @@ function _legendaDoZoneamento() {
         <i ${z ? `style="background:${corDaZona(z)}"` : 'class="zn-sem"'}></i>
         <span><b>${esc(z || 'Sem zona lançada')}</b><small>${z && znState.dados.zonas[z] ? esc(znState.dados.zonas[z]) + ' · ' : ''}${lotes(conta[z])}</small></span>
       </button>`).join('') || '<small class="zn-nota">Nenhum lote nesta parte do mapa.</small>')
+    + (znState.conferindo ? '<small class="zn-nota" role="status">Conferindo se algo mudou…</small>' : '')
     + (varias ? `<small class="zn-nota">Listrado: ${lotes(varias)} com mais de uma zona.</small>` : '')
     + znState.dados.ressalvas.map(r => `<small class="zn-nota">${esc(r)}</small>`).join('')
   leg.hidden = false
@@ -329,6 +404,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!mapaState?.obj) return
     clearInterval(t)
     mapaState.obj.on('moveend', _aoMoverZoneamento)
-    carregarZoneamentoDoMapa()      // ligada antes de o mapa existir
+    if (camadaLigada('zoneamento')) carregarZoneamentoDoMapa()      // ligada antes de o mapa existir
+    // Deixa baixado para quando ligar; em economia de dados, só baixa se pedir.
+    else if (!/** @type {any} */ (navigator).connection?.saveData) setTimeout(() => { _zoneamentoGuardado().catch(() => { }) }, 3000)
   }, 200)
 })

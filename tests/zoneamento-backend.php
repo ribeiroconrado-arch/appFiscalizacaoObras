@@ -123,6 +123,21 @@ try {
 
     $antes = $svc->daCidade(true);
     confere($antes === $svc->daCidade(true), 'guardada, sai igual');
+    confere($antes === $svc->guardada(true), 'a guardada sai sem conferir, igual à conferida');
+    $pede = function (string $q, array $h = []) use ($curador) {
+        $r = Request::create('/x?' . $q, 'GET', [], [], [], $h); $r->setUserResolver(fn () => $curador);
+        return app(\App\Http\Controllers\ZoneamentoController::class)->mapa($r);
+    };
+    $r = $pede('guardado=1');
+    confere($r->getContent() === $antes && $r->headers->get('X-Versao') === sha1($antes)
+        && $pede('guardado=1', ['HTTP_IF_NONE_MATCH' => $r->headers->get('ETag')])->getStatusCode() === 304, 'guardada com versão, e 304 para quem já tem');
+    $linhas = function (string $q) use ($pede) {
+        $x = ''; ob_start(); ob_start(function ($b) use (&$x) { $x .= $b; return ''; }); $pede($q)->sendContent(); ob_end_flush(); ob_end_clean();
+        return $x;
+    };
+    confere(str_ends_with($linhas('andamento=1&tenho=' . sha1($antes)), "{\"igual\":true}\n") && str_ends_with($linhas('andamento=1&tenho=x'), $antes), 'conferir só manda o desenho se mudou');
+    Illuminate\Support\Facades\Cache::store('file')->forget('zoneamento-mapa:1:inteira');
+    confere($svc->guardada(true) === null && $svc->daCidade(true) === $antes && $svc->guardada(true) === $antes, 'pela metade não sai como guardada');
     $avisos = [];
     confere($antes === $svc->daCidade(true, function (...$a) use (&$avisos) { $avisos[] = $a; }), 'contando o andamento, sai igual');
     $feitos = array_column($avisos, 1);
