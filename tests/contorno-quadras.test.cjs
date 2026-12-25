@@ -241,3 +241,38 @@ test('lote do bairro a centenas de metros é pedaço do contorno; a quilômetros
   const longe = lote('01', 9000, 0)
   assert.deepEqual([...ctx.calcularContorno([...corpo, longe], 25).isolados], [longe.id])
 })
+
+test('lote de outro bairro em cima dos daqui não faz serrote no contorno nem corta lote', () => {
+  // Medidas do local, em metros (Parque Industrial × Riva, 25/12/2026): o lote
+  // de lá cobria quatro dos daqui e usava as mesmas linhas de frente. Os pontos
+  // das duas bordas, intercalados na mesma linha, riscavam um dente a cada 4 m.
+  const anel = pts => ({ type: 'Polygon', coordinates: [[...pts, pts[0]].map(([x, y]) => plano.de([x, y - 700]))] })
+  const aqui = [
+    [[-42.1, 622], [-13.5, 637.3], [-11.9, 640.6], [-28.6, 710.1], [-77.6, 683.4]],
+    [[-73.2, 605.4], [-42.1, 622], [-77.6, 683.4], [-108.7, 666.8]],
+    [[-182.7, 628], [-42.4, 703], [-80.6, 830.5], [-147.9, 843.7], [-259.6, 793.5], [-217.9, 654]],
+    [[16.4, 657.2], [57.4, 679.2], [18.4, 746.5], [-3.5, 739.6], [-2.1, 731.7], [0.2, 708.2], [12.1, 659.1]],
+    [[57.4, 679.2], [79.5, 690.9], [44.1, 752], [22.1, 740.2]],
+    [[110.7, 707.6], [58.5, 798], [-11.7, 787.7], [-3.5, 739.6], [18.4, 746.5], [22.1, 740.2], [44.1, 752], [79.5, 690.9]],
+    [[142, 724.3], [96.2, 803.5], [58.5, 798], [110.7, 707.6]],
+  ].map((p, k) => ({ id: k + 1, quadra: '01', geometry: anel(p) }))
+  const emCima = anel([[-11.8, 787.5], [130.4, 808], [142, 724.3], [57.4, 679.2], [16.4, 657.2], [12.1, 659.1], [0.2, 708.2], [-3.5, 739.6]])
+  const aoLado = anel([[119.8, 869.9], [130.4, 808], [-11.8, 787.5], [-21.7, 845.6]])
+
+  const { geometry } = ctx.calcularContorno(aqui, 25, [emCima, aoLado])
+  assert.equal(geometry.coordinates.length, 1, 'um pedaço só')
+  const r = anelEmMetros(geometry.coordinates[0][0]), n = r.length - 1
+  let pontas = 0
+  for (let i = 0; i < n; i++) {
+    const a = r[(i + n - 1) % n], b = r[i], c = r[(i + 1) % n]
+    const u = [b[0] - a[0], b[1] - a[1]], v = [c[0] - b[0], c[1] - b[1]]
+    const giro = Math.abs(Math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1])) * 180 / Math.PI
+    if (giro > 130 && Math.hypot(...u) > 1 && Math.hypot(...v) > 1) pontas++
+  }
+  assert.ok(pontas <= 2, `${pontas} pontas no contorno`)
+  const leitor = new ctx.jsts.io.GeoJSONReader(), contorno = leitor.read(geometry)
+  for (const l of aqui) {
+    const g = leitor.read(l.geometry)
+    assert.ok(g.difference(contorno).getArea() < 0.02 * g.getArea(), `lote ${l.id} cortado pelo contorno`)
+  }
+})

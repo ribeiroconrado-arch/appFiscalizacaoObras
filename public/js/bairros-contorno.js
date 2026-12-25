@@ -59,6 +59,20 @@ const CONTORNO_ENCOSTO_M = 60
 const CONTORNO_ENCOSTO_PASSO_M = 4
 /** Tolerância da simplificação da linha do meio (m); o contorno final usa a metade. */
 const CONTORNO_ENCOSTO_SIMPLIFICA_M = 1
+/**
+ * Ponto da borda a até isto (m) de um lote do OUTRO bairro está numa linha que
+ * é dos dois (divisa comum ou lote sobreposto). Entre dois pontos assim não
+ * passa linha do meio: os daqui e os de lá se intercalam na mesma linha, e cada
+ * par riscava um dente atravessado — um serrote de até 18 m no contorno
+ * (Parque Industrial × Riva Q97/1, 25/12/2026).
+ */
+const CONTORNO_ENCOSTO_COMUM_M = 1
+/**
+ * Lote do outro bairro com mais que esta parte dele EM CIMA de lotes daqui (um
+ * dos dois desenhos está errado) não diz onde é o meio da rua: as duas bordas
+ * dão para o mesmo lado, e não há meio entre elas.
+ */
+const CONTORNO_ENCOSTO_SOBREPOSTO = 0.1
 
 /**
  * Pedaço com até isso de lotes, longe do corpo do bairro, é lote ISOLADO (ex.:
@@ -953,7 +967,7 @@ function _ligarPedacos(geom, fechar, livre, fabrica, lotes) {
  * lotes do outro), então a linha sai a mesma dos dois lados.
  * Devolve null se algo falhar — o contorno fica como estava.
  */
-function _encostarNosVizinhos(geom, proprios, outros, fabrica, lotes = []) {
+function _encostarNosVizinhos(geom, proprios, outros, fabrica, lotes = [], lotesDeLa = []) {
   const J = window.jsts
   const D = CONTORNO_ENCOSTO_M, passo = CONTORNO_ENCOSTO_PASSO_M
   try {
@@ -977,7 +991,17 @@ function _encostarNosVizinhos(geom, proprios, outros, fabrica, lotes = []) {
     }
     const lOutros = { locate: c => pertoDe(iLa, c, 2 * D) }, lAqui = { locate: c => pertoDe(iAqui, c, 2 * D) }
     const EXT = false
-    const sitios = [], deQuem = new Map()
+    const sitios = [], deQuem = new Map(), naLinhaDosDois = new Set()
+    const iProprios = indice(proprios)
+    const sobreposto = l => {
+      const daqui = iProprios.query(l.getEnvelopeInternal()).toArray().filter(p => p.intersects(l))
+      if (!daqui.length) return false
+      const emCima = _sobreporComSeguranca(l, _unirComSeguranca(fabrica, daqui), 'intersection')
+      return !!emCima && emCima.getArea() > CONTORNO_ENCOSTO_SOBREPOSTO * l.getArea()
+    }
+    const semSobrepostos = lotesDeLa.filter(l => !sobreposto(l))
+    const deLa = semSobrepostos.length === lotesDeLa.length ? outros : _unirComSeguranca(fabrica, semSobrepostos)
+    const iOutros = indice(deLa)
     const amostrar = (g, quem, filtro) => {
       for (let k = 0; k < g.getNumGeometries(); k++) {
         const p = g.getGeometryN(k)
@@ -993,13 +1017,14 @@ function _encostarNosVizinhos(geom, proprios, outros, fabrica, lotes = []) {
               const chave = c.x.toFixed(3) + ',' + c.y.toFixed(3)
               if (deQuem.has(chave)) continue
               deQuem.set(chave, quem); sitios.push(c)
+              if (pertoDe(quem === 'aqui' ? iOutros : iProprios, c, CONTORNO_ENCOSTO_COMUM_M)) naLinhaDosDois.add(chave)
             }
           }
         }
       }
     }
     amostrar(proprios, 'aqui', lOutros)
-    amostrar(outros, 'la', lAqui)
+    amostrar(deLa, 'la', lAqui)
     if (!sitios.length || ![...deQuem.values()].includes('la') || ![...deQuem.values()].includes('aqui')) return geom
 
     // O vão: só o espaço entre os dois (fechamento do conjunto, menos os dois).
@@ -1030,17 +1055,18 @@ function _encostarNosVizinhos(geom, proprios, outros, fabrica, lotes = []) {
     const sitiosDe = { aqui: new J.index.strtree.STRtree(), la: new J.index.strtree.STRtree() }
     for (let k = 0; k < celulas.getNumGeometries(); k++) {
       const c = celulas.getGeometryN(k), s = c.getUserData()
-      const dono = s && deQuem.get(s.x.toFixed(3) + ',' + s.y.toFixed(3))
+      const chave = s && s.x.toFixed(3) + ',' + s.y.toFixed(3), dono = s && deQuem.get(chave)
       if (!dono) continue
+      const comum = naLinhaDosDois.has(chave)
       sitiosDe[dono].insert(new J.geom.Envelope(s), s)
       const cs = c.getExteriorRing().getCoordinates()
       for (let i = 1; i < cs.length; i++) {
         const k2 = ch(cs[i - 1], cs[i]), v = ladoDe.get(k2)
-        if (!v) ladoDe.set(k2, { a: cs[i - 1], b: cs[i], donos: new Set([dono]) })
-        else v.donos.add(dono)
+        if (!v) ladoDe.set(k2, { a: cs[i - 1], b: cs[i], donos: new Set([dono]), comum })
+        else { v.donos.add(dono); v.comum = v.comum && comum }
       }
     }
-    const meio = [...ladoDe.values()].filter(v => v.donos.size === 2)
+    const meio = [...ladoDe.values()].filter(v => v.donos.size === 2 && !v.comum)
       .map(v => fabrica.createLineString([new J.geom.Coordinate(v.a.x, v.a.y), new J.geom.Coordinate(v.b.x, v.b.y)]))
     if (!meio.length) return geom
     // A linha do Voronoi sai em zigue-zague (um vértice a cada passo): emendada
@@ -1178,10 +1204,9 @@ function calcularContorno(lotes, raio, vizinhos = []) {
   const partesDe = g => { const ps = []; for (let i = 0; i < g.getNumGeometries(); i++) ps.push(g.getGeometryN(i)); return ps }
 
   // O que a fusão não pode engolir: os lotes dos outros bairros (com 2 m de folga).
-  const outrosCru = vizinhos.length
-    ? _unirComSeguranca(fabrica, vizinhos.map(v =>
-        leitor.read({ type: 'Polygon', coordinates: v.coordinates.map(anel => anel.map(c => plano.para(c))) })))
-    : null
+  const lotesDeLa = vizinhos.map(v =>
+        leitor.read({ type: 'Polygon', coordinates: v.coordinates.map(anel => anel.map(c => plano.para(c))) }))
+  const outrosCru = lotesDeLa.length ? _unirComSeguranca(fabrica, lotesDeLa) : null
   const outros = outrosCru ? outrosCru.buffer(2) : null
   const livre = g => !outros || !g.intersects(outros)
 
@@ -1218,7 +1243,7 @@ function calcularContorno(lotes, raio, vizinhos = []) {
   fechado = _endireitarReentrancias(fechado, livre, fabrica, emMetros.map(x => x.g))
   // 5: ENCOSTAR — o vão até o vizinho, repartido pela linha do meio. Por
   // último e sem simplificar depois: a linha tem de sair igual nos dois lados.
-  if (outrosCru) fechado = _encostarNosVizinhos(fechado, uniao, outrosCru, fabrica, emMetros.map(x => x.g)) || fechado
+  if (outrosCru) fechado = _encostarNosVizinhos(fechado, uniao, outrosCru, fabrica, emMetros.map(x => x.g), lotesDeLa) || fechado
 
   // Pedaços: o maior é o bairro; pedaço pequeno e longe é lote isolado.
   // Pedaço SEM ÁREA fica de fora: a simplificação de 0,5 m achata lasca
