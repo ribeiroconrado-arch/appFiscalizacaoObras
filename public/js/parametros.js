@@ -1376,8 +1376,7 @@ function renderBairros() {
             : 'Ainda sem desenho convertido'}</span>
           <span class="linha-ato">${b.ato_aprovacao
             ? 'Aprovado por ' + esc(b.ato_aprovacao) + (b.data_aprovacao ? ' de ' + dataBR(b.data_aprovacao) : '')
-            : 'Ato de aprovação não informado'}${(b.atos || []).length > 1
-            ? ` · <span class="ato-mais-n">+${b.atos.length - 1} ${b.atos.length === 2 ? 'ato' : 'atos'}</span>` : ''}</span>
+            : 'Ato de aprovação não informado'}${resumoDosAtos(b.atos || [])}</span>
         </div>
         ${parAcoes('bairros', b.id)}
       </div>`).join('')
@@ -1408,7 +1407,6 @@ function formBairro(b) {
       ${parRot('Apelido no mapa', parInp('apelido', b.apelido, 'maxlength="160" placeholder="opcional — ex.: BURITIS V"'), 'flex:2')}
     </div>
     <div class="ed-grupo">
-      <div class="ed-grupo-tit atos-tit">Atos do bairro <small>em ordem de data</small></div>
       <div id="atos-bairro">${htmlAtosDoBairro()}</div>
     </div>`, 'salvarBairro()')
 }
@@ -1419,6 +1417,19 @@ function formBairro(b) {
 // etapas, regularizações, retificações, alterações e a revogação. A lista é
 // editada aqui, numa cópia (parState.atosBairro), e vai inteira ao servidor
 // no Salvar do bairro. "Aprovado por…" do bairro é a aprovação mais antiga.
+//
+// Em dois blocos (24/12/2026): CRIAÇÃO, sempre à vista, é o que vale para
+// analisar desmembramento (a data de criação decide); RELACIONADOS, recolhido,
+// é só consulta. A divisão sai do tipo, a mesma de DecretosDasQuadras::CRIAM.
+const ATOS_QUE_CRIAM = ['aprovacao', 'ampliacao', 'etapa']
+const atoCria = a => ATOS_QUE_CRIAM.includes(a.tipo)
+
+/** O fim da linha do bairro na lista: "+8 atos de criação · 2 relacionados". */
+function resumoDosAtos(atos) {
+  const criam = atos.filter(atoCria).length, outros = atos.length - criam
+  return (criam > 1 ? ` · <span class="ato-mais-n">+${criam - 1} ${criam === 2 ? 'ato' : 'atos'} de criação</span>` : '')
+    + (outros ? ` · ${outros} ${outros === 1 ? 'relacionado' : 'relacionados'}` : '')
+}
 
 /** A cor de cada tipo, no vocabulário das tags (tema-f.css, "CADA COR DIZ UMA COISA SÓ"). */
 const CLASSE_DO_ATO = { aprovacao: 'bd-vig', revogacao: 'bd-fim' }
@@ -1430,7 +1441,7 @@ function htmlAtosDoBairro() {
   if (!st) return ''
   st.lista.sort((a, b) => (a.data || '9999').localeCompare(b.data || '9999'))
   const rotulo = t => parState.tiposAtoBairro.find(x => x.valor === t)?.rotulo || t
-  const linhas = st.lista.map((a, i) => `
+  const linha = (a, i) => `
     <div class="ato-linha${st.ed === i ? ' editando-ato' : ''}">
       <span class="badge ${CLASSE_DO_ATO[a.tipo] || 'bd-in'}">${esc(rotulo(a.tipo))}</span>
       <div class="ato-principal"><b>${esc(a.ato)}</b>${a.observacao ? `<small>${esc(a.observacao)}</small>` : ''}</div>
@@ -1439,22 +1450,40 @@ function htmlAtosDoBairro() {
         <button type="button" class="ico-circ" aria-label="Editar ato" title="Editar" onclick="editarAtoDoBairro(${i})">${ICO_EDITAR}</button>
         <button type="button" class="cartao-x" aria-label="Tirar ato" title="Tirar" onclick="tirarAtoDoBairro(${i})">&times;</button>
       </div>
-    </div>`).join('')
+    </div>`
+  // O índice é o da lista inteira: editar e tirar valem nos dois blocos.
+  const linhas = cria => st.lista.map((a, i) => atoCria(a) === cria ? linha(a, i) : '').join('')
+  const relacionados = st.lista.filter(a => !atoCria(a)).length
 
-  const soma = st.lista.reduce((t, a) => t + (a.tipo === 'revogacao' ? 0 : Number(a.area_m2) || 0), 0)
+  // Só a criação soma: retificação e alteração repetem a área de quem mudam.
+  const soma = st.lista.reduce((t, a) => t + (atoCria(a) ? Number(a.area_m2) || 0 : 0), 0)
   let conferencia = ''
   if (soma > 0 || st.contorno) {
     const bate = st.contorno && soma > 0 && Math.abs(soma - st.contorno) / st.contorno < 0.01
-    conferencia = `<div class="ato-soma"><span>Soma das áreas dos atos</span><b>${soma > 0 ? fmtBR(soma) + ' m²' : '—'}</b></div>
+    conferencia = `<div class="ato-soma"><span>Soma das áreas de criação</span><b>${soma > 0 ? fmtBR(soma) + ' m²' : '—'}</b></div>
       <div class="ato-soma"><span>Contorno do bairro no mapa</span><span>${st.contorno ? fmtBR(st.contorno) + ' m²' : 'sem contorno'}${
         st.contorno && soma > 0 ? (bate ? ' <span class="ato-ok">≈ ✓</span>'
           : ` <span class="ato-dif">· diferença de ${fmtBR(Math.abs(st.contorno - soma))} m²</span>`) : ''}</span></div>`
   }
 
-  return `<div class="atos-lista">${linhas || '<div class="ato-vazio">Nenhum ato informado.</div>'}</div>
-    ${st.ed !== null ? formAtoDoBairro(st.ed === 'novo' ? { tipo: st.lista.length ? 'ampliacao' : 'aprovacao' } : st.lista[st.ed])
-      : '<button type="button" class="btn sec sm ato-mais" onclick="novoAtoDoBairro()">+ Ato</button>'}
-    ${conferencia}`
+  // O formulário abre no bloco do ato que está sendo editado ou acrescentado.
+  const novo = st.ed === 'novo'
+  const edCria = st.ed === null ? null : novo ? !st.novoRelacionado : atoCria(st.lista[st.ed])
+  const formOuBotao = (cria, rotuloBotao) => edCria === cria
+    ? formAtoDoBairro(novo ? { tipo: !cria ? 'alteracao' : st.lista.some(atoCria) ? 'ampliacao' : 'aprovacao' } : st.lista[st.ed])
+    : st.ed === null ? `<button type="button" class="btn sec sm ato-mais" onclick="novoAtoDoBairro(${!cria})">${rotuloBotao}</button>` : ''
+
+  return `<div class="ed-grupo-tit atos-tit">Criação <small>vale para analisar desmembramento</small></div>
+    <div class="atos-lista">${linhas(true) || '<div class="ato-vazio">Nenhum ato de criação informado.</div>'}</div>
+    ${formOuBotao(true, '+ Ato de criação')}
+    ${conferencia}
+    <details class="atos-rel"${st.relAberto || edCria === false ? ' open' : ''} ontoggle="if (parState.atosBairro) parState.atosBairro.relAberto = this.open">
+      <summary>Relacionados (${relacionados}) <small>só para consulta</small></summary>
+      <div class="atos-rel-corpo">
+        ${relacionados ? `<div class="atos-lista">${linhas(false)}</div>` : '<div class="ato-vazio">Nenhum ato relacionado.</div>'}
+        ${formOuBotao(false, '+ Ato relacionado')}
+      </div>
+    </details>`
 }
 
 /** O formulário pequeno de um ato: duas colunas largas e a observação embaixo. */
@@ -1484,7 +1513,11 @@ function pintarAtosDoBairro() {
   el?.querySelector('[name="ato_f_ato"]')?.focus()
 }
 
-function novoAtoDoBairro() { parState.atosBairro.ed = 'novo'; pintarAtosDoBairro() }
+/** @param {boolean} relacionado em que bloco o botão foi apertado */
+function novoAtoDoBairro(relacionado = false) {
+  Object.assign(parState.atosBairro, { ed: 'novo', novoRelacionado: relacionado })
+  pintarAtosDoBairro()
+}
 function editarAtoDoBairro(i) { parState.atosBairro.ed = i; pintarAtosDoBairro() }
 function cancelarAtoDoBairro() { parState.atosBairro.ed = null; pintarAtosDoBairro() }
 function tirarAtoDoBairro(i) {
@@ -1505,6 +1538,8 @@ function confirmarAtoDoBairro() {
   if (st.ed === 'novo') st.lista.push(novo)
   else st.lista[st.ed] = { ...st.lista[st.ed], ...novo }
   st.ed = null
+  // O tipo escolhido decide o bloco: se foi para Relacionados, ele fica aberto.
+  if (!atoCria(novo)) st.relAberto = true
   pintarAtosDoBairro()
 }
 

@@ -421,6 +421,7 @@ fieldset[disabled] .art-cc-linha .cartao-x{display:none}
 /* ATOS DO BAIRRO (Parâmetros › Bairros, 18/11/2026): lista de leitura, uma
    linha por ato, e um formulário pequeno de duas colunas para acrescentar ou
    editar — e não campos espremidos lado a lado. */
+#atos-bairro{display:flex;flex-direction:column;gap:8px}
 .atos-tit{display:flex;justify-content:space-between;align-items:baseline}
 .atos-tit small{font-size:11px;font-weight:400;text-transform:none;letter-spacing:0;color:var(--tx3)}
 .atos-lista{border:1px solid var(--f-bord);border-radius:8px;background:var(--sur);overflow:hidden}
@@ -436,6 +437,11 @@ fieldset[disabled] .art-cc-linha .cartao-x{display:none}
 .ato-data{text-align:right;white-space:nowrap}
 .ato-acoes{display:flex;align-items:center;gap:2px}
 .ato-vazio{padding:10px;color:var(--tx3);font-size:12.5px}
+/* Relacionados: recolhido, em <details>, que abre mesmo com a ficha travada. */
+.atos-rel{border-top:1px solid var(--f-bord);padding-top:8px}
+.atos-rel>summary{cursor:pointer;font-size:12.5px;font-weight:600;color:var(--tx2);padding:4px 0}
+.atos-rel>summary small{font-size:11px;font-weight:400;color:var(--tx3);margin-left:4px}
+.atos-rel-corpo{display:flex;flex-direction:column;gap:8px;padding-top:6px}
 .ato-mais{align-self:flex-start}
 .ato-form{border:1.5px solid var(--f-bord-foco);border-radius:8px;background:var(--sur);padding:10px 12px;
   display:flex;flex-direction:column;gap:8px}
