@@ -17,6 +17,7 @@ const znState = {
   /** @type {L.GeoJSON|null} */ camada: null,
   /** @type {L.LayerGroup|null} */ siglas: null,
   /** @type {?string} zona isolada na legenda; '' = sem zona */ foco: null,
+  /** legenda recolhida: a camada continua ligada */ recolhida: false,
   pedido: 0,
   /** @type {any} */ espera: null,
 }
@@ -30,21 +31,23 @@ registrarCamada({
   },
 })
 
+/** Onde cada fase termina na barra. Sem nada a refazer, o download começa logo depois da conferência. */
+const PCT_CONFERIDO = 50, PCT_REFEITO = 75, PCT_BAIXADO = 80
+
 async function carregarZoneamentoDoMapa() {
   const mapa = mapaState?.obj
   if (!mapa || !camadaLigada('zoneamento')) return
   const vez = ++znState.pedido
   const desistiu = () => vez !== znState.pedido || !camadaLigada('zoneamento')   // desligada (ou pedida de novo) no meio
   try {
-    // Costuma vir pronto; só depois de lançar uma lei o servidor refaz a cidade (uns 15 s).
-    _progressoDoZoneamento('Preparando as zonas…', null)
+    _progressoDoZoneamento('Conferindo as zonas…', 0)
     const d = await _baixarZoneamento(desistiu)
     if (desistiu()) return
     await _pintarZoneamento(d, mapa, desistiu)
     if (desistiu()) return
     _progressoDoZoneamento('Escrevendo as siglas…', 100)
-    // O canvas pinta no quadro seguinte: só depois dele o mapa está completo.
-    await new Promise(r => setTimeout(r, 60))
+    // O canvas pinta no quadro seguinte, e a barra ainda precisa de um instante para se ver cheia.
+    await new Promise(r => setTimeout(r, 300))
   } catch (e) {
     if (desistiu()) return
     console.error(e)
@@ -55,20 +58,41 @@ async function carregarZoneamentoDoMapa() {
   }
 }
 
-/** Baixa medindo: o servidor diz o tamanho em X-Tamanho (Content-Length é o do gzip). */
+/**
+ * Baixa medindo desde o começo: quase toda a espera é o servidor conferindo (e, depois
+ * de lançar uma lei, refazendo) as zonas, e ele conta o andamento uma linha por vez.
+ * A última linha traz o tamanho; dali em diante vem o desenho.
+ */
 async function _baixarZoneamento(desistiu) {
-  const r = await fetch('/api/mapa/zoneamento', { headers: { Accept: 'application/json' } })
-  if (!r.ok) throw new Error(`zoneamento: ${r.status}`)
-  const total = Number(r.headers.get('X-Tamanho'))
-  if (!total || !r.body) return r.json()
+  const r = await fetch('/api/mapa/zoneamento?andamento=1', { headers: { Accept: 'application/json' } })
+  if (!r.ok || !r.body) throw new Error(`zoneamento: ${r.status}`)
   const leitor = r.body.getReader(), partes = []
-  for (let lido = 0; ;) {
+  let linhas = new Uint8Array(0), total = 0, lido = 0, base = PCT_CONFERIDO
+  const receber = pedaco => {
+    partes.push(pedaco); lido += pedaco.length
+    _progressoDoZoneamento('Baixando as zonas…', base + (PCT_BAIXADO - base) * Math.min(1, lido / total))
+  }
+  for (;;) {
     const { done, value } = await leitor.read()
     if (done) break
     if (desistiu()) { leitor.cancel(); return null }
-    partes.push(value); lido += value.length
-    _progressoDoZoneamento('Baixando as zonas…', Math.min(50, 50 * lido / total))
+    if (total) { receber(value); continue }
+    const junto = new Uint8Array(linhas.length + value.length)
+    junto.set(linhas); junto.set(value, linhas.length); linhas = junto
+    for (let fim; !total && (fim = linhas.indexOf(10)) >= 0; linhas = linhas.slice(fim + 1)) {
+      const aviso = JSON.parse(new TextDecoder().decode(linhas.subarray(0, fim)))
+      if (aviso.erro) throw new Error('zoneamento: o servidor parou no meio')
+      if (aviso.tamanho) { total = aviso.tamanho; continue }
+      const parte = aviso.feitos / aviso.total
+      if (aviso.fase === 'refazer') {
+        base = PCT_REFEITO
+        _progressoDoZoneamento(`Refazendo o desenho: ${aviso.feitos} de ${aviso.total} ${aviso.total === 1 ? 'bairro' : 'bairros'}…`,
+          PCT_CONFERIDO + (PCT_REFEITO - PCT_CONFERIDO) * parte)
+      } else _progressoDoZoneamento('Conferindo as zonas…', PCT_CONFERIDO * parte)
+    }
+    if (total && linhas.length) receber(linhas)
   }
+  if (!total || lido !== total) throw new Error(`zoneamento: vieram ${lido} de ${total} bytes`)
   return JSON.parse(await new Blob(partes).text())
 }
 
@@ -83,7 +107,7 @@ async function _pintarZoneamento(d, mapa, desistiu) {
   for (let i = 0, t = performance.now(); i < d.features.length; i++) {
     camada.addData(d.features[i])
     if (performance.now() - t < 40) continue
-    _progressoDoZoneamento('Pintando o mapa…', 50 + 45 * i / d.features.length)
+    _progressoDoZoneamento('Pintando o mapa…', PCT_BAIXADO + (95 - PCT_BAIXADO) * i / d.features.length)
     await new Promise(r => setTimeout(r))
     if (desistiu()) return
     t = performance.now()
@@ -99,20 +123,17 @@ async function _pintarZoneamento(d, mapa, desistiu) {
   _desenharSiglas()
 }
 
-/** A barra sobre o mapa. `pct` nulo: esperando o servidor, sem como medir. Sem `texto`, libera o mapa. */
+/** A barra sobre o mapa. Sem `texto`, libera o mapa. */
 function _progressoDoZoneamento(texto, pct) {
   const caixa = document.getElementById('zn-carga')
   if (!caixa) return
   caixa.hidden = !texto
   if (!texto) return
-  const medindo = pct !== null
   const barra = caixa.querySelector('.fundo-prog-barra')
   document.getElementById('zn-carga-texto').textContent = texto
-  document.getElementById('zn-carga-pct').textContent = medindo ? `${Math.round(pct)}%` : ''
-  barra.style.width = medindo ? `${pct}%` : '100%'
-  barra.classList.toggle('esperando', !medindo)
-  const prog = document.getElementById('zn-carga-prog')
-  if (medindo) prog.setAttribute('aria-valuenow', String(Math.round(pct))); else prog.removeAttribute('aria-valuenow')
+  document.getElementById('zn-carga-pct').textContent = `${Math.round(pct)}%`
+  barra.style.width = `${pct}%`
+  document.getElementById('zn-carga-prog').setAttribute('aria-valuenow', String(Math.round(pct)))
 }
 
 /** Depois de mudar a zona de um lote na ficha. */
@@ -132,6 +153,7 @@ function _apagarZoneamento() {
   znState.siglas?.remove(); znState.siglas = null
   znState.dados = null
   znState.foco = null
+  znState.recolhida = false
   const leg = document.getElementById('zn-legenda')
   if (leg) leg.hidden = true
 }
@@ -263,8 +285,13 @@ function _legendaDoZoneamento() {
   if (znState.foco !== null) conta[znState.foco] ??= 0
   const lotes = n => `${fmtBR(n, 0)} lote${n === 1 ? '' : 's'}`
   const ordem = Object.keys(conta).sort((a, b) => (a === '') - (b === '') || a.localeCompare(b, 'pt-BR', { numeric: true }))
-  leg.innerHTML = `<div class="et-topo zn-topo"><b>Zoneamento à vista</b>
-      <button type="button" aria-label="Desligar o zoneamento" title="Desligar o zoneamento" onclick="ligarCamada('zoneamento', false)">&#10005;</button></div>`
+  // Recolhida, só o título: ela não desliga a camada, quem desliga é o painel Camadas.
+  const rec = znState.recolhida
+  leg.classList.toggle('recolhida', rec)
+  const topo = `<button type="button" class="et-topo zn-topo" aria-expanded="${!rec}" title="${rec ? 'Abrir' : 'Minimizar'} a legenda" onclick="recolherLegendaDoZoneamento()">
+      <b>${rec && znState.foco !== null ? `Zoneamento: só ${esc(znState.foco || 'sem zona')}` : 'Zoneamento à vista'}</b>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${rec ? 'm6 15 6-6 6 6' : 'm6 9 6 6 6-6'}"/></svg></button>`
+  leg.innerHTML = rec ? topo : topo
     + (ordem.map(z => `<button type="button" class="et-item${znState.foco === z ? ' sel' : ''}${znState.foco !== null && znState.foco !== z ? ' apagado' : ''}"
         data-zona="${esc(z)}" aria-pressed="${znState.foco === z}" onclick="isolarZona(this.dataset.zona)">
         <i ${z ? `style="background:${corDaZona(z)}"` : 'class="zn-sem"'}></i>
@@ -273,6 +300,13 @@ function _legendaDoZoneamento() {
     + (varias ? `<small class="zn-nota">Listrado: ${lotes(varias)} com mais de uma zona.</small>` : '')
     + znState.dados.ressalvas.map(r => `<small class="zn-nota">${esc(r)}</small>`).join('')
   leg.hidden = false
+}
+
+function recolherLegendaDoZoneamento() {
+  znState.recolhida = !znState.recolhida
+  _legendaDoZoneamento()
+  /** @type {?HTMLElement} */ const topo = document.querySelector('#zn-legenda .zn-topo')
+  topo?.focus({ preventScroll: true })   // o botão foi redesenhado
 }
 
 /** Clique na legenda: só aquela zona no mapa; de novo, todas. */

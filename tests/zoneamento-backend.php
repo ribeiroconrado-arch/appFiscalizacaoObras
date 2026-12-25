@@ -123,6 +123,11 @@ try {
 
     $antes = $svc->daCidade(true);
     confere($antes === $svc->daCidade(true), 'guardada, sai igual');
+    $avisos = [];
+    confere($antes === $svc->daCidade(true, function (...$a) use (&$avisos) { $avisos[] = $a; }), 'contando o andamento, sai igual');
+    $feitos = array_column($avisos, 1);
+    confere(count($avisos) > 3 && $feitos === array_values(array_unique($feitos)) && $feitos[0] === 0 && end($feitos) === end($avisos)[2]
+        && array_unique(array_column($avisos, 0)) === ['conferir'], 'o andamento vai de zero ao total, sem refazer o que não mudou');
     DB::table('lote_zoneamentos')->insert(['lote_id' => $a->id, 'zona' => 'ZI2', 'fundamento' => 'teste', 'created_at' => now(), 'updated_at' => now()]);
     confere(str_contains($svc->daCidade(true), 'ZI2') && ! str_contains($antes, '"ZI2","ZC2"'), 'mudou a zona de um lote, o mapa muda na hora');
     DB::table('lote_zoneamentos')->where('lote_id', $a->id)->delete();

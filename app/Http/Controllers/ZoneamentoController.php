@@ -7,6 +7,7 @@ use App\Services\ZoneamentoDosLotes;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /** O bloco Zoneamento da ficha do imóvel. Ver App\Services\ZoneamentoDosLotes. */
 class ZoneamentoController extends Controller
@@ -23,12 +24,52 @@ class ZoneamentoController extends Controller
     }
 
     /** GET /api/mapa/zoneamento — a camada do mapa. O bairro em revisão só vai para o curador. */
-    public function mapa(Request $request): JsonResponse
+    public function mapa(Request $request): JsonResponse|StreamedResponse
     {
-        $json = $this->svc->daCidade((bool) $request->user()?->podeCurarCadastro());
+        $comRevisao = (bool) $request->user()?->podeCurarCadastro();
+        if ($request->boolean('andamento')) {
+            return $this->mapaComAndamento($comRevisao, str_contains((string) $request->header('Accept-Encoding'), 'gzip'));
+        }
+        $json = $this->svc->daCidade($comRevisao);
 
         // O tamanho antes do gzip: é o que a barra de progresso do mapa conta.
         return JsonResponse::fromJsonString($json)->header('X-Tamanho', (string) strlen($json));
+    }
+
+    /**
+     * O mesmo desenho, contando o andamento enquanto prepara: uma linha
+     * `{"fase","feitos","total"}` por passo, a linha `{"tamanho"}` e, depois
+     * dela, o desenho. Se falhar no meio, a última linha é `{"erro":true}`: o
+     * status 200 já foi.
+     */
+    private function mapaComAndamento(bool $comRevisao, bool $gzip): StreamedResponse
+    {
+        return response()->stream(function () use ($comRevisao, $gzip) {
+            set_time_limit(300);   // refazer a cidade inteira passa dos 30 s do padrão
+            // Compacta aqui, soltando a cada passo: o middleware só compacta a resposta inteira.
+            $z = $gzip ? deflate_init(ZLIB_ENCODING_GZIP, ['level' => 5]) : null;
+            $enviar = function (string $texto, bool $fim = false) use ($z) {
+                echo $z ? deflate_add($z, $texto, $fim ? ZLIB_FINISH : ZLIB_SYNC_FLUSH) : $texto;
+                if (ob_get_level() > 0) {
+                    ob_flush();
+                }
+                flush();
+            };
+            try {
+                $json = $this->svc->daCidade($comRevisao, fn (string $fase, int $feitos, int $total) => $enviar(json_encode(compact('fase', 'feitos', 'total')) . "\n"));
+                $enviar(json_encode(['tamanho' => strlen($json)]) . "\n");
+                $enviar($json, true);
+            } catch (\Throwable $e) {
+                report($e);
+                $enviar("{\"erro\":true}\n", true);
+            }
+        }, 200, array_filter([
+            'Content-Type'      => 'application/x-ndjson',
+            'Content-Encoding'  => $gzip ? 'gzip' : null,
+            'Vary'              => 'Accept-Encoding',
+            'Cache-Control'     => 'no-store',
+            'X-Accel-Buffering' => 'no',   // o Nginx seguraria os avisos até o fim
+        ]));
     }
 
     public function salvar(Request $request, Lote $lote): JsonResponse

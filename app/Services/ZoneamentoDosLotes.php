@@ -59,17 +59,30 @@ final class ZoneamentoDosLotes
      * Os lotes vizinhos de mesma zona saem fundidos (FundirLotes): desenhar os
      * quase 50 mil, um a um, pesava 7 MB e travava o celular. O resultado fica
      * guardado por bairro, e só o bairro que mudou é refeito.
+     *
+     * Conferir o que mudou leva segundos e refazer a cidade passa de um minuto:
+     * `$avisar(fase, feitos, total)` conta o andamento para a barra do mapa.
+     *
+     * @param  null|callable(string,int,int):void  $avisar
      */
-    public function daCidade(bool $comRevisao): string
+    public function daCidade(bool $comRevisao, ?callable $avisar = null): string
     {
+        $avisar ??= static fn () => null;
         $guarda = Cache::store('file');
         $chave = 'zoneamento-mapa:' . (int) $comRevisao;
-        $digitais = $this->digitaisDosBairros();
+        $digitais = $this->digitaisDosBairros($avisar);
         $prontos = array_intersect_key($guarda->get($chave, []), $digitais);
         $refazer = array_filter($digitais, fn ($d, $b) => ($prontos[$b]['digital'] ?? null) !== $d, ARRAY_FILTER_USE_BOTH);
         if ($refazer) {
+            $feitos = 0;
+            $avisar('refazer', 0, count($refazer));
             foreach ($this->desenharBairros(array_keys($refazer), $comRevisao) as $b => $feito) {
                 $prontos[$b] = $feito + ['digital' => $digitais[$b]];
+                // Guarda no caminho: quem cancela no meio não joga fora o que já foi desenhado.
+                if (++$feitos % 10 === 0) {
+                    $guarda->forever($chave, $prontos);
+                }
+                $avisar('refazer', $feitos, count($refazer));
             }
             ksort($prontos);
             $guarda->forever($chave, $prontos);
@@ -84,10 +97,17 @@ final class ZoneamentoDosLotes
      * O que decide o desenho de cada bairro, resumido num texto. Sai do conteúdo,
      * e não de `updated_at`, que correção feita direto no banco não muda.
      *
+     * @param  callable(string,int,int):void  $avisar
      * @return array<string,string> bairro => digital
      */
-    private function digitaisDosBairros(): array
+    private function digitaisDosBairros(callable $avisar): array
     {
+        // Os lotes vão em fatias de id, que é a parte demorada; as outras consultas contam como uma fatia cada.
+        $fatia = 5000;
+        $ultimo = (int) DB::table('lotes')->max('id');
+        $passos = intdiv($ultimo, $fatia) + 1 + 3;
+        $passo = 0;
+        $avisar('conferir', 0, $passos);
         $soma = fn (string $tabela, string $campos) => json_encode(DB::table($tabela)->selectRaw("COUNT(*) n, SUM(CRC32(CONCAT_WS('|', {$campos}))) s")->first());
         $geral = sha1(implode('|', [
             filemtime(__FILE__), filemtime((new \ReflectionClass(FundirLotes::class))->getFileName()),
@@ -96,15 +116,27 @@ final class ZoneamentoDosLotes
         ]));
         $porBairro = fn ($q, string $campos) => $q->groupBy('l.bairro')->selectRaw("l.bairro, COUNT(*) n, SUM(CRC32(CONCAT_WS('|', {$campos}))) s")
             ->get()->mapWithKeys(fn ($x) => [(string) $x->bairro => "{$x->n}-{$x->s}"]);
-        $lotes = $porBairro(DB::table('lotes as l'), "l.id, l.bairro, IFNULL(l.quadra, ''), IFNULL(l.numero_lote, ''), IFNULL(l.desmembramento, ''), l.situacao, l.em_revisao, IFNULL(l.terreno_id, 0),
-            IFNULL(l.inscricao_imobiliaria, ''), IFNULL(l.inscricao_montada, ''), IFNULL(CRC32(ST_AsWKB(l.geom)), '')");
+        $avisar('conferir', ++$passo, $passos);
+        $somas = [];
+        for ($de = 0; $de <= $ultimo; $de += $fatia) {
+            $parte = $porBairro(DB::table('lotes as l')->whereBetween('l.id', [$de, $de + $fatia - 1]), "l.id, l.bairro, IFNULL(l.quadra, ''), IFNULL(l.numero_lote, ''), IFNULL(l.desmembramento, ''), l.situacao, l.em_revisao, IFNULL(l.terreno_id, 0),
+                IFNULL(l.inscricao_imobiliaria, ''), IFNULL(l.inscricao_montada, ''), IFNULL(CRC32(ST_AsWKB(l.geom)), '')");
+            foreach ($parte as $b => $d) {
+                [$n, $s] = explode('-', $d);
+                $somas[$b] = [($somas[$b][0] ?? 0) + (int) $n, ($somas[$b][1] ?? 0) + (int) $s];
+            }
+            $avisar('conferir', ++$passo, $passos);
+        }
+        $lotes = collect($somas)->map(fn ($x) => "{$x[0]}-{$x[1]}");
         $manuais = $porBairro(DB::table('lote_zoneamentos as z')->join('lotes as l', 'l.id', '=', 'z.lote_id'), 'z.id, z.lote_id, z.zona, z.fundamento');
+        $avisar('conferir', ++$passo, $passos);
         // O lote de origem pode ser de outro bairro, e a zona dele vale para o que nasceu.
         $atos = $porBairro(DB::table('lote_ato_lotes as z')->join('lotes as l', 'l.id', '=', 'z.lote_id')
             ->leftJoin('lote_ato_lotes as o', fn ($j) => $j->on('o.ato_id', '=', 'z.ato_id')->whereIn('o.papel', ['anterior', 'terreno']))
             ->leftJoin('lotes as v', 'v.id', '=', 'o.lote_id')->leftJoin('lote_zoneamentos as m', 'm.lote_id', '=', 'v.id'),
             "z.id, z.ato_id, z.papel, IFNULL(v.id, 0), IFNULL(v.bairro, ''), IFNULL(v.quadra, ''), IFNULL(v.numero_lote, ''), IFNULL(v.desmembramento, ''),
             IFNULL(v.inscricao_imobiliaria, ''), IFNULL(v.inscricao_montada, ''), IFNULL(m.zona, ''), IFNULL(m.fundamento, '')");
+        $avisar('conferir', $passos, $passos);
 
         return $lotes->map(fn ($d, $b) => sha1("{$geral}|{$d}|" . ($manuais[$b] ?? '') . '|' . ($atos[$b] ?? '')))->all();
     }
