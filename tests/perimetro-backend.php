@@ -7,7 +7,8 @@
 // Cobre o PERÍMETRO URBANO (App\Services\PerimetrosUrbanos): o arquivo do
 // conversor é conferido e recusado quando não serve; vira rascunho comparado
 // com o vigente; a publicação encerra a versão anterior na véspera; o rascunho
-// se descarta; e o "ver tudo" do mapa passa a usar o vigente.
+// se descarta; e o "ver tudo" do mapa passa a usar o vigente. A ZONA URBANA
+// DESLOCADA (Vila União) tem versões próprias e não tira o foco da cidade.
 
 require __DIR__.'/../vendor/autoload.php';
 $app = require __DIR__.'/../bootstrap/app.php';
@@ -89,6 +90,47 @@ try {
     $ret = PerimetrosUrbanos::retanguloParaOMapa();
     confere(abs($ret[2] - $meio) < 1e-6 && abs($ret[0] - $pequeno[0]) < 1e-6, '"ver tudo" passa a ser o retângulo do vigente');
 
+    echo "Zona urbana deslocada\n";
+    // Em volta de um lote da metade leste, fora do perímetro principal de agora (o "pequeno").
+    $lote = DB::table('lotes')->where('situacao', 'ativo')->whereIn('id', array_column($c1['passam_fora']['lista'], 'id'))
+        ->selectRaw('id, ST_AsGeoJSON(geom) g')->first();
+    [$x, $y] = json_decode($lote->g, true)['coordinates'][0][0];
+    $caixa = [$x - 0.001, $y - 0.001, $x + 0.001, $y + 0.001];   // ~4,8 ha
+    $props = ['tipo' => 'perimetro', 'zona' => '  Vila   União '];
+    recusa(fn () => $svc->lerArquivo(arquivo($caixa)), 'uma cidade', 'sem a zona, 4,8 ha não é uma cidade');
+    recusa(fn () => $svc->lerArquivo(arquivo([$x - 0.0001, $y - 0.0001, $x + 0.0001, $y + 0.0001], $props)), 'zona urbana deslocada', 'zona pequena demais é recusada');
+    recusa(fn () => $svc->lerArquivo(arquivo($caixa, $props, extras: [['type' => 'Feature', 'properties' => ['tipo' => 'perimetro', 'zona' => 'Massapé'],
+        'geometry' => ['type' => 'Polygon', 'coordinates' => [[[$x, $y], [$x + 0.001, $y], [$x + 0.001, $y + 0.001], [$x, $y]]]]]])),
+        'zonas urbanas diferentes', 'duas zonas no mesmo arquivo são recusadas');
+    confere($svc->lerArquivo(arquivo($caixa, $props))['zona'] === 'Vila União' && $svc->lerArquivo(arquivo($grande))['zona'] === null,
+        'o nome da zona vem do arquivo, limpo; sem ele, é a principal');
+    $z1 = $svc->carregar(arquivo($caixa, $props), 'vila.geojson', ['lei_numero' => '1.000/2007', 'lei_data' => '2007-07-19', 'vigente_desde' => '2007-07-19'], $u);
+    $cz = $z1->comparacao;
+    confere($cz['zona'] === 'Vila União' && $cz['vigente'] === null && $cz['lotes_dentro'] > 0 && $cz['passam_fora'] === [],
+        "compara com a mesma zona: {$cz['lotes_dentro']} lote(s) dentro, e a cidade não aparece como fora");
+    confere($z1->rotulo() === 'Vila União · Lei nº 1.000/2007 de 19/07/2007', 'o rótulo diz a zona e a lei');
+    $svc->publicar($z1, $u);
+    confere($svc->vigente()->id === $p1->id && $svc->vigente('Vila União')->id === $z1->id && $p1->fresh()->situacao === 'vigente',
+        'publicar a zona (com vigência anterior à da cidade) não encerra o perímetro principal');
+    confere(PerimetrosUrbanos::retanguloParaOMapa() === $ret, 'o "ver tudo" continua na zona principal');
+    $cs = $svc->comparar($svc->geometria($p1));
+    confere($cs['lotes_fora'] === $c1['lotes_fora'] - $cz['lotes_dentro'], 'os lotes da zona não contam como fora da cidade');
+    $z2 = $svc->carregar(arquivo([$x - 0.0012, $y - 0.001, $x + 0.001, $y + 0.001], $props), 'vila2.geojson', ['lei_numero' => '1/2026', 'vigente_desde' => '2026-12-01'], $u);
+    confere($z2->comparacao['vigente_id'] === $z1->id && $z2->comparacao['area_entra_m2'] > 0, 'a versão nova da zona se compara com a da zona');
+    $svc->publicar($z2, $u);
+    confere($z1->fresh()->situacao === 'anterior' && $svc->vigente('Vila União')->id === $z2->id && $svc->vigente()->id === $p1->id,
+        'e só encerra a anterior da mesma zona');
+    $camada = app(App\Http\Controllers\PerimetroUrbanoController::class)->vigente()->getData(true);
+    confere($camada['zona'] === null && isset($camada['geometry']) && count($camada['zonas']) === 1 && $camada['zonas'][0]['zona'] === 'Vila União'
+        && isset($camada['zonas'][0]['geometry']), 'a camada do mapa traz o principal e a zona');
+
+    echo "Abertura do mapa\n";
+    $repo = app(App\Repositories\LoteRepository::class);
+    Cache::forget('mapa:extensao');
+    $ext = $repo->extensao();
+    confere($ext['leste'] <= $meio && $ext['oeste'] >= $pequeno[0], 'enquadra só os lotes da zona principal, e não os de longe');
+    DB::table('perimetros_urbanos')->whereNotNull('zona')->delete();
+
     echo "Segunda versão (ampliação)\n";
     $p2 = $svc->carregar(arquivo($grande), 'grande.geojson', ['lei_numero' => '200/2026'], $u);
     $c2 = $p2->comparacao;
@@ -103,6 +145,8 @@ try {
     $svc->publicar($p2->fresh(), $u);
     $p1 = $p1->fresh();
     confere($p1->situacao === 'anterior' && $p1->vigente_ate->format('Y-m-d') === '2026-10-31', 'o anterior fica no histórico, encerrado na véspera');
+    $ext = $repo->extensao();
+    confere(abs($ext['leste'] - $e->l) < 1e-6 && abs($ext['norte'] - $e->n) < 1e-6, 'a abertura do mapa acompanha o perímetro publicado, sem esperar o cache');
     confere(PerimetroUrbano::where('situacao', 'vigente')->count() === 1 && $svc->vigente()->id === $p2->id, 'um vigente só');
     recusa(fn () => $svc->atualizarLei($p1, ['lei_numero' => 'x']), 'Só o rascunho', 'versão publicada não muda a lei');
     recusa(fn () => $svc->descartar($p2->fresh()), 'não se descarta', 'publicado não se descarta');
@@ -168,4 +212,5 @@ try {
 } finally {
     DB::rollBack();
     Cache::forget('perimetro-urbano:retangulo');
+    Cache::forget('mapa:extensao');
 }

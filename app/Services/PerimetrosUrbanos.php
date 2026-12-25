@@ -23,6 +23,13 @@ use RuntimeException;
  *              vira ANTERIOR, com a vigência encerrada na véspera
  *   descartar  o rascunho sai sem deixar rastro além da trilha
  *
+ * ── Zona principal e zonas deslocadas ──
+ *
+ * A coluna `zona` nula é a zona urbana PRINCIPAL (a cidade). Preenchida, é uma
+ * zona urbana deslocada, longe da cidade e com lei própria (a Vila União, art.
+ * 69 da Lei 1.000/2007). Cada zona tem o seu vigente. O foco do mapa — onde ele
+ * abre, o "ver tudo", o nome da cidade, o fundo — é sempre o da principal.
+ *
  * Nenhuma versão publicada é apagada nem redesenhada: a lei muda a linha, e o
  * que foi lavrado sob a linha antiga continua explicável por ela.
  *
@@ -42,6 +49,10 @@ class PerimetrosUrbanos
     private const AREA_MIN_M2 = 1_000_000;
     private const AREA_MAX_M2 = 2_000_000_000;
 
+    /** Uma zona deslocada: de 1 ha (um punhado de quadras) a 10 km². */
+    private const ZONA_AREA_MIN_M2 = 10_000;
+    private const ZONA_AREA_MAX_M2 = 10_000_000;
+
     /** Folga, em graus (~30 km), em volta do retângulo da cidade (config/gis.php). */
     private const FOLGA_DA_REGIAO = 0.3;
 
@@ -52,7 +63,7 @@ class PerimetrosUrbanos
      * Lê e confere o arquivo. Não grava nada.
      *
      * @return array{geometry: array, area_m2: float, area_m2_arquivo: ?float, partes: int,
-     *               furos: int, vertices: int, fonte: ?string, camada: ?string, caixa: array}
+     *               furos: int, vertices: int, fonte: ?string, camada: ?string, zona: ?string, caixa: array}
      */
     public function lerArquivo(string $caminho): array
     {
@@ -71,6 +82,12 @@ class PerimetrosUrbanos
             throw new RuntimeException('O arquivo mistura o perímetro com outras feições (lotes, urbanismo). '
                 . 'Exporte o perímetro sozinho no conversor e envie de novo.');
         }
+
+        $zonas = array_values(array_unique(array_map(fn ($f) => self::nomeDaZona($f['properties']['zona'] ?? null), $doPerimetro)));
+        if (count($zonas) > 1) {
+            throw new RuntimeException('O arquivo mistura zonas urbanas diferentes. Envie um arquivo para cada zona.');
+        }
+        $zona = $zonas[0];
 
         // Todas as partes num MultiPolygon só.
         $poligonos = [];
@@ -114,7 +131,7 @@ class PerimetrosUrbanos
         $geometry = ['type' => 'MultiPolygon', 'coordinates' => $poligonos];
         $area = $this->validarGeometria($geometry, $caixa,
             'confira se o DWG estava georreferenciado (ou se faltou o deslocamento dx/dy no conversor)',
-            'confira se a camada escolhida no conversor é mesmo o perímetro', 'Corrija no DWG e converta de novo');
+            'confira se a camada escolhida no conversor é mesmo o perímetro', 'Corrija no DWG e converta de novo', $zona);
 
         $p = $doPerimetro[0]['properties'] ?? [];
 
@@ -127,17 +144,27 @@ class PerimetrosUrbanos
             'vertices'        => $vertices,
             'fonte'           => isset($p['fonte']) ? mb_substr((string) $p['fonte'], 0, 200) : null,
             'camada'          => isset($p['camada']) ? mb_substr((string) $p['camada'], 0, 200) : null,
+            'zona'            => $zona,
             'caixa'           => $caixa,
         ];
     }
 
+    /** O nome da zona deslocada, limpo; vazio = zona principal (nula). */
+    public static function nomeDaZona(mixed $nome): ?string
+    {
+        $nome = is_string($nome) ? trim((string) preg_replace('/\s+/u', ' ', $nome)) : '';
+
+        return $nome === '' ? null : mb_substr($nome, 0, 80);
+    }
+
     /**
      * O que vale para qualquer origem (arquivo ou memorial): cai no município,
-     * tem tamanho de cidade e não se cruza. Devolve a área (m², UTM).
+     * tem tamanho de cidade (ou de zona deslocada) e não se cruza. Devolve a
+     * área (m², UTM).
      *
      * @param  array{0:float,1:float,2:float,3:float}  $caixa  oeste, sul, leste, norte
      */
-    private function validarGeometria(array $geometry, array $caixa, string $seLonge, string $seArea, string $seCruza): float
+    private function validarGeometria(array $geometry, array $caixa, string $seLonge, string $seArea, string $seCruza, ?string $zona = null): float
     {
         $cidade = config('gis.perimetro_urbano');
         if (is_array($cidade) && count($cidade) === 4) {
@@ -147,9 +174,10 @@ class PerimetrosUrbanos
             }
         }
         $area = self::area($geometry);
-        if ($area < self::AREA_MIN_M2 || $area > self::AREA_MAX_M2) {
-            throw new RuntimeException(sprintf('A área do perímetro (%s ha) está fora do esperado para uma cidade: %s.',
-                number_format($area / 10000, 2, ',', '.'), $seArea));
+        [$min, $max] = $zona === null ? [self::AREA_MIN_M2, self::AREA_MAX_M2] : [self::ZONA_AREA_MIN_M2, self::ZONA_AREA_MAX_M2];
+        if ($area < $min || $area > $max) {
+            throw new RuntimeException(sprintf('A área do perímetro (%s ha) está fora do esperado para %s: %s.',
+                number_format($area / 10000, 2, ',', '.'), $zona === null ? 'uma cidade' : 'uma zona urbana deslocada', $seArea));
         }
         if (! DB::scalar('SELECT ST_IsValid(ST_GeomFromGeoJSON(?, 1, 4326))', [json_encode($geometry)])) {
             throw new RuntimeException("O polígono do perímetro se cruza (autointerseção) ou tem partes sobrepostas. {$seCruza}.");
@@ -213,9 +241,16 @@ class PerimetrosUrbanos
 
     // ── versões ───────────────────────────────────────────────────
 
-    public function vigente(): ?PerimetroUrbano
+    /** O vigente da zona; sem zona, o da principal. */
+    public function vigente(?string $zona = null): ?PerimetroUrbano
     {
-        return PerimetroUrbano::where('situacao', 'vigente')->first();
+        return PerimetroUrbano::daZona($zona)->where('situacao', 'vigente')->first();
+    }
+
+    /** @return \Illuminate\Support\Collection<int, PerimetroUrbano>  o vigente de cada zona deslocada */
+    public function zonasVigentes(): \Illuminate\Support\Collection
+    {
+        return PerimetroUrbano::whereNotNull('zona')->where('situacao', 'vigente')->orderBy('zona')->get();
     }
 
     /** A geometria gravada, como GeoJSON (array). */
@@ -237,6 +272,7 @@ class PerimetrosUrbanos
 
         return $this->gravarRascunho($l['geometry'], $l['area_m2'], $lei, $u, [
             'origem'       => 'geojson',
+            'zona'         => $l['zona'],
             'arquivo_nome' => mb_substr($nomeArquivo, 0, 200),
             'fonte'        => $l['fonte'],
             'camada'       => $l['camada'],
@@ -249,9 +285,10 @@ class PerimetrosUrbanos
      * Lê (se veio o texto) e confere o memorial, e gera o polígono. Não grava.
      *
      * @param  list<array>|null  $vertices  a tabela editada na tela; nula = ler do texto
+     * @param  ?string  $zona  a zona deslocada; nula = a principal
      * @return array{vertices: list<array>, conferencia: array, geometry: ?array, area_declarada_m2: ?float, perimetro_declarado_m: ?float}
      */
-    public function lerMemorial(?string $texto, ?array $vertices, ?float $areaDeclarada, ?float $perimetroDeclarado): array
+    public function lerMemorial(?string $texto, ?array $vertices, ?float $areaDeclarada, ?float $perimetroDeclarado, ?string $zona = null): array
     {
         $memorial = app(MemorialDoPerimetro::class);
         if ($vertices === null) {
@@ -278,7 +315,7 @@ class PerimetrosUrbanos
             try {
                 $this->validarGeometria($geometry, [min($xs), min($ys), max($xs), max($ys)],
                     'confira as coordenadas (N e E trocados? outra zona UTM?)',
-                    'confira se faltam vértices', 'Confira a ordem dos vértices');
+                    'confira se faltam vértices', 'Confira a ordem dos vértices', $zona);
             } catch (RuntimeException $ex) {
                 $c['itens'][] = ['nivel' => 'erro', 'texto' => $ex->getMessage()];
                 $c['bloqueia'] = true;
@@ -291,9 +328,9 @@ class PerimetrosUrbanos
     }
 
     /** O memorial vira RASCUNHO. A área gravada é a calculada em UTM, a da lei. */
-    public function carregarMemorial(?string $texto, ?array $vertices, ?float $areaDecl, ?float $perimDecl, array $lei, User $u): PerimetroUrbano
+    public function carregarMemorial(?string $texto, ?array $vertices, ?float $areaDecl, ?float $perimDecl, array $lei, User $u, ?string $zona = null): PerimetroUrbano
     {
-        $m = $this->lerMemorial($texto, $vertices, $areaDecl, $perimDecl);
+        $m = $this->lerMemorial($texto, $vertices, $areaDecl, $perimDecl, $zona);
         if (! $m['geometry']) {
             throw new RuntimeException('O memorial tem erro que impede de gerar o perímetro: '
                 . collect($m['conferencia']['itens'])->where('nivel', 'erro')->pluck('texto')->implode(' '));
@@ -301,6 +338,7 @@ class PerimetrosUrbanos
 
         return $this->gravarRascunho($m['geometry'], $m['conferencia']['area_m2'], $lei, $u, [
             'origem'               => 'memorial',
+            'zona'                 => $zona,
             'arquivo_nome'         => 'Memorial descritivo' . (($lei['lei_numero'] ?? null) ? ' · Lei nº ' . $lei['lei_numero'] : ''),
             'fonte'                => 'memorial',
             'vertices'             => json_encode($m['vertices'], JSON_UNESCAPED_UNICODE),
@@ -315,7 +353,7 @@ class PerimetrosUrbanos
         if ($p->situacao !== 'rascunho') {
             throw new RuntimeException('Só o rascunho tem os vértices alterados. Para mudar o perímetro publicado, crie uma versão nova a partir dele.');
         }
-        $m = $this->lerMemorial($texto, $vertices, $areaDecl, $perimDecl);
+        $m = $this->lerMemorial($texto, $vertices, $areaDecl, $perimDecl, $p->zona);
         if (! $m['geometry']) {
             throw new RuntimeException('O memorial tem erro que impede de gerar o perímetro: '
                 . collect($m['conferencia']['itens'])->where('nivel', 'erro')->pluck('texto')->implode(' '));
@@ -327,7 +365,7 @@ class PerimetrosUrbanos
             'vertices'             => json_encode($m['vertices'], JSON_UNESCAPED_UNICODE),
             'memorial_texto'       => $texto ?? $p->memorial_texto,
             'conferencia_memorial' => json_encode(self::conferenciaParaGuardar($m), JSON_UNESCAPED_UNICODE),
-            'comparacao'           => json_encode($this->comparar($m['geometry']), JSON_UNESCAPED_UNICODE),
+            'comparacao'           => json_encode($this->comparar($m['geometry'], $p->zona), JSON_UNESCAPED_UNICODE),
             'updated_at'           => now(),
         ]);
         $p->registrarAuditoria('refez pelo memorial', ['area_m2' => $p->area_m2], ['area_m2' => $m['conferencia']['area_m2'],
@@ -353,11 +391,11 @@ class PerimetrosUrbanos
     }
 
     /**
-     * @param  array<string,mixed>  $extras  origem, arquivo_nome, fonte, camada, vertices…
+     * @param  array<string,mixed>  $extras  origem, zona, arquivo_nome, fonte, camada, vertices…
      */
     private function gravarRascunho(array $geometry, float $area, array $lei, User $u, array $extras): PerimetroUrbano
     {
-        $comparacao = $this->comparar($geometry);
+        $comparacao = $this->comparar($geometry, $extras['zona'] ?? null);
 
         $id = DB::table('perimetros_urbanos')->insertGetId([
             'situacao'      => 'rascunho',
@@ -374,7 +412,7 @@ class PerimetrosUrbanos
         ] + $extras);
 
         $p = PerimetroUrbano::findOrFail($id);
-        $p->registrarAuditoria('carregou', null, $p->only(['situacao', 'origem', 'lei_numero', 'vigente_desde', 'area_m2', 'arquivo_nome', 'fonte']));
+        $p->registrarAuditoria('carregou', null, $p->only(['situacao', 'zona', 'origem', 'lei_numero', 'vigente_desde', 'area_m2', 'arquivo_nome', 'fonte']));
 
         return $p;
     }
@@ -396,10 +434,10 @@ class PerimetrosUrbanos
      */
     public function comparacaoAtual(PerimetroUrbano $p): array
     {
-        $vig = $this->vigente();
+        $vig = $this->vigente($p->zona);
         $c = $p->comparacao ?? [];
         if ($p->situacao === 'rascunho' && ($c['vigente_id'] ?? null) !== $vig?->id) {
-            $c = $this->comparar($this->geometria($p));
+            $c = $this->comparar($this->geometria($p), $p->zona);
             DB::table('perimetros_urbanos')->where('id', $p->id)
                 ->update(['comparacao' => json_encode($c, JSON_UNESCAPED_UNICODE)]);
         }
@@ -408,28 +446,37 @@ class PerimetrosUrbanos
     }
 
     /**
-     * O que muda com o perímetro novo, contra o vigente (ou contra nada, na
-     * primeira versão).
+     * O que muda com o perímetro novo, contra o vigente DA MESMA ZONA (ou contra
+     * nada, na primeira versão).
+     *
+     * Na zona principal interessa quem fica de fora; o lote de uma zona
+     * deslocada vigente não conta, porque é urbano por ela. Na zona deslocada
+     * quase toda a cidade está fora: interessa quem fica dentro.
      *
      * @return array<string,mixed>
      */
-    public function comparar(array $novo): array
+    public function comparar(array $novo, ?string $zona = null): array
     {
-        $vig = $this->vigente();
+        $vig = $this->vigente($zona);
         $geoVig = $vig ? $this->geometria($vig) : null;
         $idxNovo = self::indice($novo);
         $idxVig = $geoVig ? self::indice($geoVig) : null;
 
-        [$foraNovo, $foraVig] = $this->lotesFora($idxNovo, $idxVig);
+        $idxZonas = $zona === null
+            ? $this->zonasVigentes()->map(fn ($z) => self::indice($this->geometria($z)))->all() : [];
+
+        [$foraNovo, $foraVig, $total] = $this->lotesFora($idxNovo, $idxVig, $idxZonas);
         $r = [
+            'zona'          => $zona,
             'vigente_id'    => $vig?->id,
             'vigente'       => $vig ? ['id' => $vig->id, 'rotulo' => $vig->rotulo(), 'area_m2' => $vig->area_m2] : null,
             'area_entra_m2' => null,
             'area_sai_m2'   => null,
             'lotes_fora'    => count($foraNovo),
+            'lotes_dentro'  => $total - count($foraNovo),
             'passam_fora'   => [],
             'passam_dentro' => [],
-            'bairros'       => $this->bairrosNaLinha($idxNovo),
+            'bairros'       => $this->bairrosNaLinha($idxNovo, $idxZonas),
             'feita_em'      => now()->format('d/m/Y H:i'),
         ];
 
@@ -439,7 +486,7 @@ class PerimetrosUrbanos
             $r['area_sai_m2'] = round(self::area($sai), 2);
             $r['passam_fora'] = $this->descreverLotes(array_diff_key($foraNovo, $foraVig));
             $r['passam_dentro'] = $this->descreverLotes(array_diff_key($foraVig, $foraNovo));
-        } else {
+        } elseif ($zona === null) {
             // Primeira versão: o que interessa é quem fica de fora.
             $r['passam_fora'] = $this->descreverLotes($foraNovo);
         }
@@ -472,20 +519,28 @@ class PerimetrosUrbanos
      * levaram 6 s no plano e 21 s em 4326, medido em produção em 27/10/2026);
      * com o índice por faixa (`indice`) cada vértice olha meia dúzia de arestas.
      *
-     * @return array{0: array<int,true>, 1: array<int,true>}  [fora do novo, fora do vigente]
+     * @param  list<array>  $idxZonas  zonas deslocadas vigentes: o lote delas não está fora
+     * @return array{0: array<int,true>, 1: array<int,true>, 2: int}  [fora do novo, fora do vigente, lotes lidos]
      */
-    private function lotesFora(array $idxNovo, ?array $idxVig): array
+    private function lotesFora(array $idxNovo, ?array $idxVig, array $idxZonas = []): array
     {
         $foraNovo = $foraVig = [];
+        $total = 0;
         $lotes = DB::table('lotes')->where('situacao', 'ativo')->whereNotNull('geom')
             ->selectRaw('id, ST_AsGeoJSON(geom) g')->orderBy('id')->cursor();
         foreach ($lotes as $l) {
             $anel = json_decode($l->g, true)['coordinates'][0] ?? [];
-            if (! self::algumDentro($idxNovo, $anel)) { $foraNovo[$l->id] = true; }
-            if ($idxVig && ! self::algumDentro($idxVig, $anel)) { $foraVig[$l->id] = true; }
+            $total++;
+            $foraDoNovo = ! self::algumDentro($idxNovo, $anel);
+            $foraDoVig = $idxVig && ! self::algumDentro($idxVig, $anel);
+            if (($foraDoNovo || $foraDoVig) && self::emAlgumaZona($idxZonas, $anel)) {
+                continue;
+            }
+            if ($foraDoNovo) { $foraNovo[$l->id] = true; }
+            if ($foraDoVig) { $foraVig[$l->id] = true; }
         }
 
-        return [$foraNovo, $foraVig];
+        return [$foraNovo, $foraVig, $total];
     }
 
     // ── ponto no polígono, com índice ─────────────────────────────
@@ -553,6 +608,21 @@ class PerimetrosUrbanos
         return false;
     }
 
+    /**
+     * @param  list<array>  $idxZonas
+     * @param  list<array{0:float,1:float}>  $anel
+     */
+    private static function emAlgumaZona(array $idxZonas, array $anel): bool
+    {
+        foreach ($idxZonas as $idx) {
+            if (self::algumDentro($idx, $anel)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /** @param  array<int,true>  $ids */
     private function descreverLotes(array $ids): array
     {
@@ -568,25 +638,31 @@ class PerimetrosUrbanos
 
     /**
      * Bairros (pelo contorno gravado) que a linha corta — vértices dos dois
-     * lados — e os que ficam inteiros fora.
+     * lados —, os que ficam inteiros dentro e os que ficam inteiros fora (sem
+     * os que estão numa zona deslocada vigente).
      */
-    private function bairrosNaLinha(array $idx): array
+    private function bairrosNaLinha(array $idx, array $idxZonas = []): array
     {
-        $cortados = $fora = [];
+        $cortados = $dentroDela = $fora = [];
         foreach (DB::table('bairros')->whereNotNull('geom')->orderBy('nome')->selectRaw('nome, ST_AsGeoJSON(geom) g')->cursor() as $b) {
             $g = json_decode($b->g, true);
             $pontos = ($g['type'] ?? null) === 'MultiPolygon'
                 ? array_merge(...array_merge(...$g['coordinates'])) : array_merge(...($g['coordinates'] ?? [[]]));
             $dentro = 0;
             foreach ($pontos as $c) { $dentro += self::dentro($idx, (float) $c[0], (float) $c[1]) ? 1 : 0; }
-            if ($dentro === 0) { $fora[] = $b->nome; }
-            elseif ($dentro < count($pontos)) { $cortados[] = $b->nome; }
+            if ($dentro === 0) {
+                if (! self::emAlgumaZona($idxZonas, $pontos)) { $fora[] = $b->nome; }
+            } elseif ($dentro < count($pontos)) {
+                $cortados[] = $b->nome;
+            } else {
+                $dentroDela[] = $b->nome;
+            }
         }
 
-        return ['cortados' => $cortados, 'fora' => $fora];
+        return ['cortados' => $cortados, 'dentro' => $dentroDela, 'fora' => $fora];
     }
 
-    /** Só o administrador. O vigente de antes vira anterior, encerrado na véspera. */
+    /** Só o administrador. O vigente de antes, da MESMA zona, vira anterior, encerrado na véspera. */
     public function publicar(PerimetroUrbano $p, User $u): void
     {
         DB::transaction(function () use ($p, $u) {
@@ -597,7 +673,7 @@ class PerimetrosUrbanos
             if (! $p->lei_numero || ! $p->vigente_desde) {
                 throw new RuntimeException('Informe o número da lei e a data de início da vigência antes de publicar.');
             }
-            $vig = PerimetroUrbano::where('situacao', 'vigente')->lockForUpdate()->first();
+            $vig = PerimetroUrbano::daZona($p->zona)->where('situacao', 'vigente')->lockForUpdate()->first();
             if ($vig && $vig->vigente_desde && $p->vigente_desde->lte($vig->vigente_desde)) {
                 throw new RuntimeException('A vigência do novo perímetro precisa começar depois da do atual ('
                     . $vig->vigente_desde->format('d/m/Y') . ').');
@@ -608,6 +684,7 @@ class PerimetrosUrbanos
             $p->update(['situacao' => 'vigente', 'publicado_por' => $u->id, 'publicado_em' => now()]);
         });
         Cache::forget('perimetro-urbano:retangulo');
+        Cache::forget('mapa:extensao');   // a abertura do mapa segue o perímetro principal
     }
 
     /** O rascunho sai. Publicado não se apaga. */
@@ -622,7 +699,8 @@ class PerimetrosUrbanos
 
     /**
      * A área que o MAPA mostra sem véu: o município (malha do IBGE) somado ao
-     * perímetro urbano vigente. A malha do IBGE é generalizada e, no sul da
+     * perímetro urbano vigente (o principal: as zonas deslocadas ficam no meio
+     * do município, já à vista). A malha do IBGE é generalizada e, no sul da
      * cidade, passa por dentro dos bairros — a imagem sumia debaixo da máscara
      * onde a lei diz que é cidade (28/10/2026). A união é feita no plano
      * (SRID 0): com lados de dezenas de metros, a diferença para a geodésica
@@ -649,7 +727,8 @@ class PerimetrosUrbanos
 
     /**
      * O retângulo [oeste, sul, leste, norte] que o mapa usa para "ver tudo": o
-     * do perímetro vigente; sem perímetro publicado, o do .env (config/gis.php).
+     * do perímetro PRINCIPAL vigente (zona deslocada não entra: a 37 km, ela
+     * tiraria a cidade do foco); sem perímetro publicado, o do .env (config/gis.php).
      */
     public static function retanguloParaOMapa(): array
     {
@@ -660,7 +739,7 @@ class PerimetrosUrbanos
                     return $reserva;
                 }
                 // Pelo GeoJSON (lon, lat): o 4326 do MySQL guarda lat/lon por dentro.
-                $gj = DB::table('perimetros_urbanos')->where('situacao', 'vigente')
+                $gj = DB::table('perimetros_urbanos')->where('situacao', 'vigente')->whereNull('zona')
                     ->selectRaw('ST_AsGeoJSON(geom) g')->value('g');
                 $pontos = $gj ? array_merge(...array_merge(...(json_decode($gj, true)['coordinates'] ?? []))) : [];
                 if (! $pontos) {

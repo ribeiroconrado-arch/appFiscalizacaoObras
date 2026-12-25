@@ -42,6 +42,7 @@ class PerimetroUrbanoController extends Controller
 
         $lista = PerimetroUrbano::with('usuario:id,name')
             ->orderByRaw("FIELD(situacao, 'rascunho', 'vigente', 'anterior')")
+            ->orderByRaw('zona IS NOT NULL')->orderBy('zona')   // a zona principal antes das deslocadas
             ->orderByDesc('vigente_desde')->orderByDesc('id')
             ->get()->map(fn ($p) => $this->resumo($p));
 
@@ -56,7 +57,7 @@ class PerimetroUrbanoController extends Controller
 
         try {
             $l = $this->perimetros->lerArquivo($arq->getRealPath());
-            $c = $this->perimetros->comparar($l['geometry']);
+            $c = $this->perimetros->comparar($l['geometry'], $l['zona']);
         } catch (RuntimeException $ex) {
             return $this->recusa($ex);
         }
@@ -91,8 +92,8 @@ class PerimetroUrbanoController extends Controller
         $d = $this->dadosDoMemorial($r);
 
         try {
-            $m = $this->perimetros->lerMemorial($d['texto'], $d['vertices'], $d['area'], $d['perimetro']);
-            $comparacao = $m['geometry'] ? $this->perimetros->comparar($m['geometry']) : null;
+            $m = $this->perimetros->lerMemorial($d['texto'], $d['vertices'], $d['area'], $d['perimetro'], $d['zona']);
+            $comparacao = $m['geometry'] ? $this->perimetros->comparar($m['geometry'], $d['zona']) : null;
         } catch (RuntimeException $ex) {
             return $this->recusa($ex);
         }
@@ -108,7 +109,7 @@ class PerimetroUrbanoController extends Controller
         $d = $this->dadosDoMemorial($r);
 
         try {
-            $p = $this->perimetros->carregarMemorial($d['texto'], $d['vertices'], $d['area'], $d['perimetro'], $this->dadosDaLei($r), $r->user());
+            $p = $this->perimetros->carregarMemorial($d['texto'], $d['vertices'], $d['area'], $d['perimetro'], $this->dadosDaLei($r), $r->user(), $d['zona']);
         } catch (RuntimeException $ex) {
             return $this->recusa($ex);
         }
@@ -124,6 +125,7 @@ class PerimetroUrbanoController extends Controller
         return response()->json([
             'id'          => $perimetro->id,
             'rotulo'      => $perimetro->rotulo(),
+            'zona'        => $perimetro->zona,
             'situacao'    => $perimetro->situacao,
             'vertices'    => $perimetro->vertices,
             'texto'       => $perimetro->memorial_texto,
@@ -149,7 +151,7 @@ class PerimetroUrbanoController extends Controller
         return response()->json(['message' => 'Rascunho refeito com os vértices corrigidos.']);
     }
 
-    /** @return array{texto:?string, vertices:?array, area:?float, perimetro:?float} */
+    /** @return array{texto:?string, vertices:?array, area:?float, perimetro:?float, zona:?string} */
     private function dadosDoMemorial(Request $r): array
     {
         $d = $r->validate([
@@ -163,6 +165,7 @@ class PerimetroUrbanoController extends Controller
             'vertices.*.trecho'      => ['nullable', 'in:seca,corrego,serra,estrada'],
             'area_declarada_m2'      => ['nullable', 'numeric', 'min:0'],
             'perimetro_declarado_m'  => ['nullable', 'numeric', 'min:0'],
+            'zona'                   => ['nullable', 'string', 'max:80'],
         ]);
 
         return [
@@ -170,6 +173,7 @@ class PerimetroUrbanoController extends Controller
             'vertices'  => $d['vertices'] ?? null,
             'area'      => isset($d['area_declarada_m2']) ? (float) $d['area_declarada_m2'] : null,
             'perimetro' => isset($d['perimetro_declarado_m']) ? (float) $d['perimetro_declarado_m'] : null,
+            'zona'      => PerimetrosUrbanos::nomeDaZona($d['zona'] ?? null),
         ];
     }
 
@@ -212,7 +216,7 @@ class PerimetroUrbanoController extends Controller
         if ($e = $this->exigirCurador($r)) { return $e; }
 
         $novo = $this->perimetros->geometria($perimetro);
-        $vig = $this->perimetros->vigente();
+        $vig = $this->perimetros->vigente($perimetro->zona);
         $comparado = $vig && $vig->id !== $perimetro->id && $perimetro->situacao === 'rascunho' ? $vig : null;
         [$entra, $sai] = $comparado
             ? $this->perimetros->diferencas(json_encode($novo), json_encode($this->perimetros->geometria($comparado)))
@@ -259,17 +263,24 @@ class PerimetroUrbanoController extends Controller
         return response()->json(['message' => 'Rascunho do perímetro descartado.']);
     }
 
-    /** GET /api/mapa/perimetro — o vigente, para a camada do mapa (todos os usuários). */
+    /** GET /api/mapa/perimetro — o vigente e os das zonas deslocadas, para a camada do mapa (todos os usuários). */
     public function vigente(): JsonResponse
     {
         $p = $this->perimetros->vigente();
 
-        return response()->json($p ? [
+        return response()->json(($p ? $this->paraACamada($p) : ['geometry' => null])
+            + ['zonas' => $this->perimetros->zonasVigentes()->map(fn ($z) => $this->paraACamada($z))->all()]);
+    }
+
+    private function paraACamada(PerimetroUrbano $p): array
+    {
+        return [
+            'zona'          => $p->zona,
             'rotulo'        => $p->rotulo(),
             'vigente_desde' => $p->vigente_desde?->format('d/m/Y'),
             'area_m2'       => $p->area_m2,
             'geometry'      => $this->perimetros->geometria($p),
-        ] : ['geometry' => null]);
+        ];
     }
 
     /** GET /api/mapa/area-visivel — município (IBGE) + perímetro vigente: o que a máscara do mapa deixa à vista. */
@@ -309,6 +320,7 @@ class PerimetroUrbanoController extends Controller
     {
         return [
             'id'            => $p->id,
+            'zona'          => $p->zona,
             'situacao'      => $p->situacao,
             'situacao_rotulo' => PerimetroUrbano::SITUACOES[$p->situacao] ?? $p->situacao,
             'origem'        => $p->origem,

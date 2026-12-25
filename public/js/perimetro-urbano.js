@@ -3,6 +3,8 @@
  *
  *   camada        o perímetro VIGENTE, tracejado roxo, sem preenchimento e sem
  *                 clique (não atrapalha o lote embaixo). Todos os usuários.
+ *                 Junto vão as ZONAS URBANAS DESLOCADAS (Vila União), cada uma
+ *                 com a sua lei; o foco do mapa continua no perímetro principal.
  *   Importações   (curador) o .geojson do conversor com `"tipo": "perimetro"`
  *                 é reconhecido ao ser solto e segue este fluxo, não o de
  *                 loteamento: conferência + lei → rascunho → publicação
@@ -43,7 +45,7 @@ function _perPane(mapa) {
   return 'perimetro'
 }
 
-/** Desenha (ou redesenha) o perímetro vigente. */
+/** Desenha (ou redesenha) o perímetro vigente e os das zonas deslocadas. */
 async function carregarPerimetroDoMapa() {
   const mapa = mapaState?.obj
   if (!mapa || !camadaLigada('perimetro')) return
@@ -52,16 +54,20 @@ async function carregarPerimetroDoMapa() {
     const d = await r.json()
     perState.camada?.remove()
     perState.camada = null
-    if (!d.geometry || !camadaLigada('perimetro')) return
-    perState.camada = L.geoJSON(d.geometry, {
+    const vigentes = [d, ...(d.zonas || [])].filter(p => p.geometry)
+    if (!vigentes.length || !camadaLigada('perimetro')) return
+    perState.camada = L.featureGroup(vigentes.map(p => L.geoJSON(p.geometry, {
       pane: _perPane(mapa), interactive: false,
       style: { color: PER_COR, weight: 2.5, opacity: 0.9, dashArray: '10 6', fill: false },
-    }).addTo(mapa)
-    perState.dica = `<b>Perímetro urbano</b> · ${esc(d.rotulo || '')}`
-      + `<small>vigente desde ${esc(d.vigente_desde || '—')} · ${_perHa(d.area_m2)}</small>`
-    // Os anéis, para medir a distância do mouse à linha (_perPertoDaLinha).
-    perState.aneis = (d.geometry.type === 'MultiPolygon' ? d.geometry.coordinates.flat() : d.geometry.coordinates)
-      .map(anel => anel.map(([lon, lat]) => L.latLng(lat, lon)))
+    }))).addTo(mapa)
+    // Os anéis, para medir a distância do mouse à linha (_perPertoDaLinha), cada
+    // um com a dica do seu perímetro.
+    perState.aneis = vigentes.flatMap(p => {
+      const dica = `<b>${p.zona ? 'Zona urbana deslocada' : 'Perímetro urbano'}</b> · ${esc(p.rotulo || '')}`
+        + `<small>vigente desde ${esc(p.vigente_desde || '—')} · ${_perHa(p.area_m2)}</small>`
+      return (p.geometry.type === 'MultiPolygon' ? p.geometry.coordinates.flat() : p.geometry.coordinates)
+        .map(anel => ({ dica, pontos: anel.map(([lon, lat]) => L.latLng(lat, lon)) }))
+    })
   } catch { /* sem perímetro: o mapa segue sem a camada */ }
 }
 
@@ -75,20 +81,20 @@ async function carregarPerimetroDoMapa() {
 
 const PER_DICA_PX = 8
 
-/** O ponto de tela (container) mais perto da linha, se estiver a menos de PER_DICA_PX. */
+/** O ponto de tela mais perto da linha e a dica dela, se estiver a menos de PER_DICA_PX: { ponto, dica }. */
 function _perPertoDaLinha(mapa, p) {
   if (!perState.aneis || !perState.camada || !mapa.hasLayer(perState.camada)) return null
   let melhor = null, dMin = PER_DICA_PX
-  for (const anel of perState.aneis) {
-    let a = mapa.latLngToContainerPoint(anel[0])
-    for (let i = 1; i < anel.length; i++) {
-      const b = mapa.latLngToContainerPoint(anel[i])
+  for (const { pontos, dica } of perState.aneis) {
+    let a = mapa.latLngToContainerPoint(pontos[0])
+    for (let i = 1; i < pontos.length; i++) {
+      const b = mapa.latLngToContainerPoint(pontos[i])
       // Lado inteiro fora da folga em volta do ponto: pula sem a conta.
       if (!(Math.max(a.x, b.x) < p.x - dMin || Math.min(a.x, b.x) > p.x + dMin
          || Math.max(a.y, b.y) < p.y - dMin || Math.min(a.y, b.y) > p.y + dMin)) {
         const q = L.LineUtil.closestPointOnSegment(p, a, b)
         const d = q.distanceTo(p)
-        if (d < dMin) { dMin = d; melhor = q }
+        if (d < dMin) { dMin = d; melhor = { ponto: q, dica } }
       }
       a = b
     }
@@ -96,9 +102,9 @@ function _perPertoDaLinha(mapa, p) {
   return melhor
 }
 
-function _perMostrarDica(mapa, ponto) {
+function _perMostrarDica(mapa, { ponto, dica }) {
   perState.tooltip ||= L.tooltip({ className: 'per-dica', direction: 'top', offset: [0, -10], opacity: 1 })
-  perState.tooltip.setLatLng(mapa.containerPointToLatLng(ponto)).setContent(perState.dica)
+  perState.tooltip.setLatLng(mapa.containerPointToLatLng(ponto)).setContent(dica)
   if (!mapa.hasLayer(perState.tooltip)) mapa.openTooltip(perState.tooltip)
 }
 
@@ -153,13 +159,14 @@ async function pintarAbaPerimetro() {
   try {
     const d = await _impPedir('/api/perimetros')
     const lista = d.perimetros || []
-    const vig = lista.find(p => p.situacao === 'vigente')
+    const vig = lista.find(p => p.situacao === 'vigente' && !p.zona)
+    const zonas = lista.filter(p => p.situacao === 'vigente' && p.zona)
     const vigencia = p => p.situacao === 'rascunho' ? 'ainda não vale'
       : `${_perData(p.vigente_desde)} ${p.vigente_ate ? 'a ' + _perData(p.vigente_ate) : 'até hoje'}`
     const linhas = lista.map(p => `
       <tr onclick="abrirPerimetro(${p.id})">
         <td><span class="badge ${PER_BADGE[p.situacao] || 'bd-in'}">${esc(p.situacao_rotulo)}</span></td>
-        <td><b class="jt-forte">${esc(p.rotulo)}</b><div class="imp-sub">${p.origem === 'memorial' ? 'Memorial descritivo' : 'Arquivo GeoJSON'}</div></td>
+        <td><b class="jt-forte">${esc(p.rotulo)}</b><div class="imp-sub">${p.zona ? 'Zona urbana deslocada · ' : ''}${p.origem === 'memorial' ? 'Memorial descritivo' : 'Arquivo GeoJSON'}</div></td>
         <td>${vigencia(p)}</td>
         <td class="num">${_perHa(p.area_m2)}</td>
         <td>${esc(p.enviado_por || '—')}<div class="imp-sub">${esc(p.enviado_em || '')}</div></td>
@@ -170,7 +177,8 @@ async function pintarAbaPerimetro() {
         <div class="jt-topo">
           ${_impAbas()}
           <div class="jt-linha per-entradas">
-            <span class="imp-sub">${vig ? `Vigente: <b>${esc(vig.rotulo)}</b> · ${_perHa(vig.area_m2)}` : 'Nenhum perímetro publicado.'}</span>
+            <span class="imp-sub">${vig ? `Vigente: <b>${esc(vig.rotulo)}</b> · ${_perHa(vig.area_m2)}` : 'Nenhum perímetro publicado.'}${zonas.length
+              ? ` · Zonas deslocadas: <b>${zonas.map(z => esc(z.zona)).join(', ')}</b>` : ''}</span>
             <span class="btn-row">
               ${vig ? `<button class="btn sm" onclick="abrirEditorMemorial({ base: ${vig.id} })" title="Os vértices da vigente já preenchidos: altere só o que a lei nova mudou">Nova versão a partir da vigente</button>` : ''}
               <button class="btn sm" onclick="novaImportacao()" title="Arquivo .geojson gerado no conversor">Importar GeoJSON</button>
@@ -257,6 +265,7 @@ async function abrirPerimetroNovo(arq) {
     const c = await _impPedir('/api/perimetros/conferir', { method: 'POST', body: fd })
     const difConversor = c.area_m2_arquivo && Math.abs(c.area_m2_arquivo - c.area_m2) > c.area_m2 * 0.001
     alvo.innerHTML = `
+      ${_perNotaDaZona(c.zona)}
       <div class="per-kpis">
         <div class="imp-kpi"><small>Área</small><b>${_perHa(c.area_m2)}</b></div>
         <div class="imp-kpi"><small>Partes</small><b>${c.partes}</b></div>
@@ -276,6 +285,11 @@ async function abrirPerimetroNovo(arq) {
     alvo.innerHTML = `<div class="cad-nota cad-erro">${esc(e.message)}</div>`
   }
 }
+
+/** O que é a zona deslocada, para quem carrega e para quem publica. Vazio no perímetro principal. */
+const _perNotaDaZona = zona => zona
+  ? `<div class="cad-nota imp-nota">Zona urbana deslocada: <b>${esc(zona)}</b>. Tem perímetro e lei próprios: o da zona principal não muda, e o mapa continua abrindo na cidade.</div>`
+  : ''
 
 async function carregarPerimetro() {
   const fd = new FormData()
@@ -316,12 +330,13 @@ async function abrirPerimetro(id) {
           </div>
         </div>
         <div class="jt-rolagem jt-folga">
+          ${_perNotaDaZona(p.zona)}
           <dl class="per-dados">
             <dt>Vigência</dt><dd>${p.situacao === 'rascunho' ? 'ainda não vale'
               : `${_perData(p.vigente_desde)} ${p.vigente_ate ? 'a ' + _perData(p.vigente_ate) : 'até hoje'}`}</dd>
             ${p.origem === 'memorial'
               ? `<dt>Origem</dt><dd>Memorial descritivo · ${Number(p.vertices_total || 0)} vértices (UTM 21S, SIRGAS 2000)</dd>`
-              : `<dt>Arquivo</dt><dd>${esc(p.arquivo)}${p.fonte && p.fonte !== p.arquivo ? ` · DWG ${esc(p.fonte)}` : ''}${p.camada ? ` · camada ${esc(p.camada)}` : ''}</dd>`}
+              : `<dt>Arquivo</dt><dd>${esc(p.arquivo)}${p.fonte && p.fonte !== p.arquivo ? ` · ${/\.(dwg|dxf)$/i.test(p.fonte) ? 'DWG ' : ''}${esc(p.fonte)}` : ''}${p.camada ? ` · camada ${esc(p.camada)}` : ''}</dd>`}
             <dt>Carregado</dt><dd>${esc(p.enviado_por || '—')} · ${esc(p.enviado_em || '—')}</dd>
             ${p.publicado_em ? `<dt>Publicado</dt><dd>${esc(p.publicado_em)}</dd>` : ''}
             ${!rascunho && p.observacao ? `<dt>Observação</dt><dd>${esc(p.observacao)}</dd>` : ''}
@@ -377,20 +392,25 @@ function _perListaDeLotes(titulo, l, classe) {
 function _perHtmlComparacao(c) {
   if (!c) return '<div class="vazio-msg">Sem comparação.</div>'
   const b = c.bairros || { cortados: [], fora: [] }
+  const lotes = c.zona
+    ? { rotulo: 'Lotes dentro da zona', n: c.lotes_dentro } : { rotulo: 'Lotes fora do novo', n: c.lotes_fora }
   return `
     ${c.vigente
       ? `<p class="imp-sub">Comparado com o vigente: ${esc(c.vigente.rotulo)} (${_perHa(c.vigente.area_m2)}) · ${esc(c.feita_em)}</p>
          <div class="per-kpis">
            <div class="imp-kpi" style="--kpi-cor:#1D9E75"><small><i></i>Entra</small><b>+ ${_perHa(c.area_entra_m2)}</b></div>
            <div class="imp-kpi" style="--kpi-cor:#E24B4A"><small><i></i>Sai</small><b>− ${_perHa(c.area_sai_m2)}</b></div>
-           <div class="imp-kpi"><small>Lotes fora do novo</small><b>${Number(c.lotes_fora).toLocaleString('pt-BR')}</b></div>
+           <div class="imp-kpi"><small>${lotes.rotulo}</small><b>${Number(lotes.n).toLocaleString('pt-BR')}</b></div>
          </div>`
+      : c.zona
+      ? `<p class="imp-sub">Primeira versão desta zona. Lotes do mapa dentro dela: <b>${Number(c.lotes_dentro).toLocaleString('pt-BR')}</b>.</p>`
       : `<p class="imp-sub">Primeira versão: não há perímetro vigente para comparar. Abaixo, os lotes do mapa que ficam fora dele.</p>`}
     ${_perListaDeLotes(c.vigente ? 'lote(s) passam a ficar FORA do perímetro' : 'lote(s) fora do perímetro', c.passam_fora, 'sai')}
     ${_perListaDeLotes('lote(s) passam a ficar DENTRO do perímetro', c.passam_dentro, 'entra')}
-    ${!c.passam_fora?.total && !c.passam_dentro?.total ? '<div class="cad-nota imp-nota">Nenhum lote muda de lado.</div>' : ''}
+    ${(c.vigente || !c.zona) && !c.passam_fora?.total && !c.passam_dentro?.total ? '<div class="cad-nota imp-nota">Nenhum lote muda de lado.</div>' : ''}
     ${b.cortados.length ? `<div class="per-bairros"><b>Bairros cortados pela linha:</b> ${b.cortados.map(esc).join(', ')}</div>` : ''}
-    ${b.fora.length ? `<div class="per-bairros"><b>Bairros inteiros fora:</b> ${b.fora.map(esc).join(', ')}</div>` : ''}`
+    ${c.zona && b.dentro?.length ? `<div class="per-bairros"><b>Bairros inteiros dentro:</b> ${b.dentro.map(esc).join(', ')}</div>` : ''}
+    ${b.fora.length && !c.zona ? `<div class="per-bairros"><b>Bairros inteiros fora:</b> ${b.fora.map(esc).join(', ')}</div>` : ''}`
 }
 
 // ── PUBLICAR / DESCARTAR ──────────────────────────────────────
@@ -522,13 +542,14 @@ const _perFmt = (n, casas = 3) => n == null ? '' : Number(n).toLocaleString('pt-
  */
 async function abrirEditorMemorial(op = {}) {
   impState.aba = 'perimetro'
-  const m = perState.memorial = { vertices: [], texto: '', area: null, perimetro: null, conferido: null, alvo: op.rascunho || null, base: null }
+  const m = perState.memorial = { vertices: [], texto: '', area: null, perimetro: null, conferido: null, alvo: op.rascunho || null, base: null, zona: null }
   let aviso = ''
   try {
     const id = op.base || op.rascunho
     if (id) {
       const d = await _impPedir(`/api/perimetros/${id}/memorial`)
       m.vertices = d.vertices || []
+      m.zona = d.zona || null   // a versão nova é da mesma zona da base
       m.texto = op.rascunho ? (d.texto || '') : ''
       m.area = d.conferencia?.area_declarada_m2 ?? null
       m.perimetro = d.conferencia?.perimetro_declarado_m ?? null
@@ -557,6 +578,7 @@ async function abrirEditorMemorial(op = {}) {
           <div class="btn-row"><button class="btn sm primary" onclick="lerTextoDoMemorial()">Ler o texto</button>
             <span class="imp-sub">Substitui a tabela abaixo pelos vértices do texto.</span></div>
         </details>
+        ${_perNotaDaZona(m.zona)}
         ${aviso ? `<div class="cad-nota imp-nota">${aviso}</div>` : ''}
         <div class="per-declarados">
           <div class="field"><label for="per-mem-area">Área declarada na lei (ha)</label>
@@ -673,7 +695,7 @@ async function conferirMemorial(op = {}) {
   try {
     const d = await _impPedir('/api/perimetros/memorial/conferir', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...corpo, ..._perDeclarados() }),
+      body: JSON.stringify({ ...corpo, ..._perDeclarados(), zona: m.zona }),
     })
     m.vertices = d.vertices || []
     m.conferido = d
@@ -703,7 +725,7 @@ async function gravarMemorial() {
   if (!m.conferido) { toast('Confira antes de gravar.', 'err'); return }
   const b = document.getElementById('per-mem-gravar')
   b.disabled = true
-  const corpo = { vertices: m.vertices, texto: m.texto || null, ..._perDeclarados(), ...(m.alvo ? {} : _perLeiDoFormulario()) }
+  const corpo = { vertices: m.vertices, texto: m.texto || null, zona: m.zona, ..._perDeclarados(), ...(m.alvo ? {} : _perLeiDoFormulario()) }
   for (const k of Object.keys(corpo)) if (corpo[k] === '') corpo[k] = null
   try {
     const d = await _impPedir(m.alvo ? `/api/perimetros/${m.alvo}/memorial` : '/api/perimetros/memorial', {

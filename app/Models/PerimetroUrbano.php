@@ -3,11 +3,13 @@
 namespace App\Models;
 
 use App\Models\Concerns\RegistraAuditoria;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * Uma versão do perímetro urbano — rascunho, vigente ou anterior.
+ * Uma versão do perímetro urbano — rascunho, vigente ou anterior. `zona` nula é
+ * a zona urbana principal; preenchida, uma zona urbana deslocada (Vila União).
  * Ver App\Services\PerimetrosUrbanos.
  *
  * A geometria (`geom`) não passa pelo Eloquent: é escrita e lida por SQL
@@ -52,8 +54,22 @@ class PerimetroUrbano extends Model
         return $this->belongsTo(User::class, 'publicado_por');
     }
 
-    /** "Lei nº 1.234/2026", ou o nome do arquivo se a lei não foi informada. */
+    /** As versões de uma zona; nula = as da principal. */
+    public function scopeDaZona(Builder $q, ?string $zona): void
+    {
+        $zona === null ? $q->whereNull('zona') : $q->where('zona', $zona);
+    }
+
+    /**
+     * "Lei nº 1.234/2026", ou o nome do arquivo se a lei não foi informada. A
+     * zona deslocada vem antes: "Vila União · Lei nº 1.000/2007".
+     */
     public function rotulo(): string
+    {
+        return ($this->zona ? $this->zona . ' · ' : '') . $this->rotuloDaLei();
+    }
+
+    private function rotuloDaLei(): string
     {
         return $this->lei_numero
             ? 'Lei nº ' . $this->lei_numero . ($this->lei_data ? ' de ' . $this->lei_data->format('d/m/Y') : '')

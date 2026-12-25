@@ -2,6 +2,7 @@
 
 namespace App\Repositories;
 
+use App\Services\PerimetrosUrbanos;
 use App\Support\GeometriaPlana;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -235,6 +236,10 @@ class LoteRepository
      * Retângulo que contém toda a base — para o mapa abrir enquadrando o que
      * existe, em vez de uma coordenada fixa no código.
      *
+     * Só os lotes da zona urbana PRINCIPAL: os de uma zona deslocada (a Vila
+     * União, a 37 km) esticariam o retângulo e a cidade abriria minúscula. O
+     * recorte é o retângulo do perímetro vigente, o mesmo do "ver tudo".
+     *
      * Usa o PRIMEIRO VÉRTICE do anel externo de cada lote, e não o envelope da
      * geometria, porque `ST_Envelope` não é implementado para SRS geográfico
      * no MySQL. Para enquadrar o mapa a aproximação é irrelevante: erra por
@@ -251,23 +256,29 @@ class LoteRepository
         // entra um bairro novo: guardada por 10 minutos. A de um bairro (usada
         // pelo contorno) é pequena e vem sempre fresca.
         if ($bairro === null) {
-            return Cache::remember('mapa:extensao', 600, fn () => $this->calcularExtensao(null));
+            return Cache::remember('mapa:extensao', 600,
+                fn () => $this->calcularExtensao(null, PerimetrosUrbanos::retanguloParaOMapa()) ?? $this->calcularExtensao(null));
         }
 
         return $this->calcularExtensao($bairro);
     }
 
-    /** @return array{sul:float,oeste:float,norte:float,leste:float}|null */
-    private function calcularExtensao(?string $bairro): ?array
+    /**
+     * @param  array{0:float,1:float,2:float,3:float}|null  $recorte  oeste, sul, leste, norte
+     * @return array{sul:float,oeste:float,norte:float,leste:float}|null
+     */
+    private function calcularExtensao(?string $bairro, ?array $recorte = null): ?array
     {
         $sql = 'SELECT MIN(ST_X(p)) AS sul, MAX(ST_X(p)) AS norte,
                        MIN(ST_Y(p)) AS oeste, MAX(ST_Y(p)) AS leste
                   FROM (SELECT ST_PointN(ST_ExteriorRing(geom), 1) AS p
                           FROM lotes
                          WHERE ' . self::SO_ATIVOS
-                            . ($bairro ? ' AND bairro = ?' : '') . ') t';
+                            . ($bairro ? ' AND bairro = ?' : '') . ') t'
+             . ($recorte ? ' WHERE ST_Y(p) BETWEEN ? AND ? AND ST_X(p) BETWEEN ? AND ?' : '');
 
-        $r = DB::selectOne($sql, $bairro ? [$bairro] : []);
+        $r = DB::selectOne($sql, array_merge($bairro ? [$bairro] : [],
+            $recorte ? [$recorte[0], $recorte[2], $recorte[1], $recorte[3]] : []));
 
         return $r && $r->sul !== null
             ? ['sul' => (float) $r->sul, 'norte' => (float) $r->norte,
