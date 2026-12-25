@@ -39,7 +39,7 @@ final class InscricaoQueAcompanha
     public function nova(object $lote, ?string $quadra, ?string $numero): ?string
     {
         $q = InscricaoImobiliaria::numeroDaQuadra($quadra);
-        $n = preg_replace('/\D/', '', (string) $numero);
+        $n = preg_replace('/\D/', '', InscricaoImobiliaria::numeroDoTerreno($numero, $lote->desmembramento ?? 0));
         $atual = InscricaoImobiliaria::normalizar($this->bairros->inscricaoDe($lote));
 
         if ($atual !== null && $q !== null && $q !== '' && $n !== '' && strlen((string) (int) $q) <= 3 && strlen((string) (int) $n) <= 4) {

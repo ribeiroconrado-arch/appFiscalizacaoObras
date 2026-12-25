@@ -9,7 +9,7 @@ ctx.window = ctx; ctx.self = ctx
 vm.createContext(ctx)
 vm.runInContext(fs.readFileSync('public/vendor/jsts-2.12.1/jsts.min.js', 'utf8'), ctx)
 vm.runInContext(fs.readFileSync('public/js/prancheta-geo.js', 'utf8') + '\n;globalThis.PranchetaGeo = PranchetaGeo', ctx)
-vm.runInContext(fs.readFileSync('public/js/bairros-contorno.js', 'utf8') + '\n;globalThis.calcularQuadras = calcularQuadras; globalThis.calcularQuadrasERuas = calcularQuadrasERuas', ctx)
+vm.runInContext(fs.readFileSync('public/js/bairros-contorno.js', 'utf8') + '\n;globalThis.calcularQuadras = calcularQuadras; globalThis.calcularContorno = calcularContorno; globalThis.calcularQuadrasERuas = calcularQuadrasERuas', ctx)
 
 const ORIGEM = [-54.3, -15.55]
 const plano = ctx.PranchetaGeo.plano(ORIGEM)
@@ -230,4 +230,14 @@ test('ruas: no cruzamento a rua segue reta, sem o pedaço em diagonal puxado pel
   const ls = [...chanfrada('01', 0, 64, 5, 60, 64), ...chanfrada('02', 74, 64, 5, 74, 64), ...quadra('03', 0, 0, 11)]
   const tortos = ruas(ls).filter(r => r.len > 0.5 && Math.abs(r.ang) > 5 && Math.abs(Math.abs(r.ang) - 90) > 5)
   assert.deepEqual(tortos, [], 'trechos em diagonal: ' + JSON.stringify(tortos))
+})
+
+test('lote do bairro a centenas de metros é pedaço do contorno; a quilômetros é isolado', () => {
+  const corpo = quadra('01', 0, 0, 5)
+  const perto = [lote('01', 900, 0, 60, 60), lote('01', 960, 0, 60, 60)]
+  const r = ctx.calcularContorno([...corpo, ...perto], 25)
+  assert.equal(r.isolados.length, 0)
+  assert.equal(r.geometry.coordinates.length, 2)
+  const longe = lote('01', 9000, 0)
+  assert.deepEqual([...ctx.calcularContorno([...corpo, longe], 25).isolados], [longe.id])
 })

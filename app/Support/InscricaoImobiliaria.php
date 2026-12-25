@@ -96,12 +96,33 @@ final class InscricaoImobiliaria
         $numero = $setor
             . $parte($bairro, 'bairro')
             . $parte($quadra, 'quadra')
-            . $parte($lote, 'lote')
+            . $parte(self::numeroDoTerreno($lote, $variacao), 'lote')
             . $parte($variacao ?? 0, 'variacao');
 
         // Um número maior que a casa dele não é uma inscrição comprida: é um
         // dado que não cabe no formato, e dizer isso é melhor que truncar.
         return strlen($numero) === 15 ? $numero : null;
+    }
+
+    /**
+     * O número do lote que vai na inscrição, sem o final da unidade.
+     *
+     * A unidade de fração ideal se chama "9A-002": o lote é o 9, e o 002 já é
+     * a variação. Tirar só a pontuação fazia dela o lote 9002, e a inscrição
+     * gravada caía em outro imóvel. O final só sai quando repete a variação:
+     * "110-006" com variação 0 é número de lote mesmo, e fica como está.
+     *
+     * @param  int|string|null  $numero
+     * @param  int|string|null  $variacao
+     */
+    public static function numeroDoTerreno($numero, $variacao): string
+    {
+        $n = trim((string) $numero);
+        if ((int) $variacao > 0 && preg_match('/^(.*\d.*)-(\d{3})$/', $n, $m) && (int) $m[2] === (int) $variacao) {
+            return $m[1];
+        }
+
+        return $n;
     }
 
     /**

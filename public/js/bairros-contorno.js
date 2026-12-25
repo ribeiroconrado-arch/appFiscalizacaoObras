@@ -60,9 +60,15 @@ const CONTORNO_ENCOSTO_PASSO_M = 4
 /** Tolerância da simplificação da linha do meio (m); o contorno final usa a metade. */
 const CONTORNO_ENCOSTO_SIMPLIFICA_M = 1
 
-/** Pedaço com até isso de lotes, longe do corpo do bairro, é lote ISOLADO (ex.: coordenada corrompida). */
+/**
+ * Pedaço com até isso de lotes, longe do corpo do bairro, é lote ISOLADO (ex.:
+ * coordenada corrompida). LONGE é quilômetro, não quadra (25/12/2026): lote do
+ * mesmo loteamento separado por outro bairro — Chácaras Nova Esperança, 9C e 9D
+ * a 850 m do resto — é pedaço do contorno. Com 200 m eles ficavam de fora, e o
+ * servidor recusava o contorno inteiro por falta de cobertura.
+ */
 const CONTORNO_ISOLADO_LOTES = 2
-const CONTORNO_ISOLADO_M = 200
+const CONTORNO_ISOLADO_M = 2000
 
 /**
  * ENDIREITAR as barrigas rasas da borda (_endireitarReentrancias): onde a
