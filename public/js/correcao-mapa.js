@@ -141,7 +141,7 @@ function _corrFrase(it) {
   if (it.tipo === 'etapa') return `O arquivo da etapa trazia o lote ${esc(it.lote ?? '—')} na quadra ${esc(it.quadra ?? '—')}, mas ${esc(it.detalhe)}: ele entrou sem número. Informe o número certo, ajuste o desenho ou exclua.`
   if (it.tipo === 'area_diferente') {
     if (it.fracao || it.fracoes) return esc(_confProblema(it))
-    const cad = Number(it.area_cadastro) || 0, dif = Number(it.diferenca) || 0
+    const cad = Number(it.area_propria ?? it.area_cadastro) || 0, dif = Number(it.diferenca) || 0
     const rel = cad ? Math.abs(dif) / cad : 0
     const dica = rel > 0.3 && dif > 0 ? 'O desenho está bem maior que o cadastro: pode haver um lote vizinho junto. Desmembre.'
       : rel > 0.3 && dif < 0 ? 'O desenho está bem menor que o cadastro: pode faltar uma parte. Unifique com o vizinho ou edite os cantos.'
@@ -159,7 +159,7 @@ function _corrSugestoes(it) {
   switch (it.tipo) {
     case 'area_diferente': {
       if (it.fracao || it.fracoes) return ['ficha', ...cadastro]
-      const cad = Number(it.area_cadastro) || 0, dif = Number(it.diferenca) || 0
+      const cad = Number(it.area_propria ?? it.area_cadastro) || 0, dif = Number(it.diferenca) || 0
       const rel = cad ? Math.abs(dif) / cad : 0
       return rel > 0.3 && dif > 0 ? ['desmembramento', 'editar', 'unificacao', ...cadastro]
         : rel > 0.3 && dif < 0 ? ['unificacao', 'editar', 'desmembramento', ...cadastro]
@@ -410,7 +410,7 @@ function corrigirCom(acao) {
       PranchetaCad.abrir('edicao', [Number(it.lote_id)], null, null, {
         quadra: it.quadra, numero_lote: it.lote,
         // Área diferente: a prancheta mostra quanto falta ou sobra para a do cadastro.
-        areaAlvo: it.tipo === 'area_diferente' ? Number(it.area_cadastro) : undefined,
+        areaAlvo: it.tipo === 'area_diferente' ? Number(it.area_propria ?? it.area_cadastro) : undefined,
       }).catch(e => { correcaoState.emFerramenta = false; _corrPintar(); toast(e.message, 'err') })
       return
     case 'desenho':
@@ -631,7 +631,7 @@ function _corrPintarLista() {
     if (it) {
       const t = _corrTipo(it.tipo), sug = _corrSugestoes(it)
       const m2 = v => v == null || !Number.isFinite(Number(v)) ? '—' : `${fmtNum(Number(v))} m²`
-      const areas = it.tipo === 'area_diferente' && !it.soma_fracoes ? `<div class="corr-medidas"><div><span>${it.fracao ? 'Fração ideal' : 'No desenho'}</span><b>${m2(it.area_desenho)}</b></div><div><span>No cadastro</span><b>${m2(it.area_cadastro)}</b></div><div><span>Diferença</span><b>${it.diferenca > 0 ? '+' : ''}${m2(it.diferenca)}</b></div></div>` : ''
+      const areas = it.tipo === 'area_diferente' && !it.soma_fracoes ? `<div class="corr-medidas${it.area_propria != null ? ' quatro' : ''}"><div><span>${it.fracao ? 'Fração ideal' : 'No desenho'}</span><b>${m2(it.area_desenho)}</b></div><div><span>No cadastro</span><b>${m2(it.area_cadastro)}</b></div>${it.area_propria != null ? `<div><span>Própria do lote</span><b>${m2(it.area_propria)}</b></div>` : ''}<div><span>Diferença</span><b>${it.diferenca > 0 ? '+' : ''}${m2(it.diferenca)}</b></div></div>` : ''
       detalhe.innerHTML = `<div class="corr-item-topo"><b>Q ${esc(it.quadra ?? '—')} · Lote ${esc(it.lote ?? '—')}</b></div>
       <div class="corr-tipo">${esc(t.rotulo)}${it.inscricao ? ` · <span class="mono">${esc(it.inscricao)}</span>` : ''}</div>
       ${areas}<p class="corr-frase">${areas ? _corrFrase(it).replace(`${_confAreas(it)}. `, '') : _corrFrase(it)}</p>

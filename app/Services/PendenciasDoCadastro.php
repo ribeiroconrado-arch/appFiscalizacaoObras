@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Cadastro\AreaComum;
 use App\Cadastro\ErrosDoCadastro;
 use App\Http\Controllers\ConferenciaBairroController;
 use App\Support\InscricaoImobiliaria;
@@ -74,7 +75,18 @@ class PendenciasDoCadastro
                 'logradouro' => $c->logradouro, 'numero' => $c->numero_predial,
             ];
         }
-        $achados = ErrosDoCadastro::doBairro(array_values($imoveis), $conf['areas'] ?? [], $conf['sem_lote'] ?? [], $conf !== null);
+        // Condomínio: suspeita-se da área PRÓPRIA do lote, que é a que cabe nas
+        // medidas; a lançada traz junto a parte comum (App\Cadastro\AreaComum).
+        $proporcao = $conf['proporcao'] ?? null;
+        $proprias = $imoveis;
+        if ($proporcao !== null) {
+            foreach ($proprias as $i => $x) {
+                if ((float) $x['area'] > 0 && ! AreaComum::inteira($x['isencao'])) {
+                    $proprias[$i]['area'] = round((float) $x['area'] * $proporcao, 2);
+                }
+            }
+        }
+        $achados = ErrosDoCadastro::doBairro(array_values($proprias), $conf['areas'] ?? [], $conf['sem_lote'] ?? [], $conf !== null);
 
         $familias = [];
         foreach ($imoveis as $i => $x) {
@@ -87,7 +99,7 @@ class PendenciasDoCadastro
         };
         $nome = collect($imoveis)->pluck('nome_bairro')->filter()->first();
 
-        DB::transaction(function () use ($prefixo, $achados, $imoveis, $assinatura, $nome, $conf) {
+        DB::transaction(function () use ($prefixo, $achados, $imoveis, $proprias, $assinatura, $nome, $conf) {
             $guardadas = DB::table('cadastro_pendencias')->where('inscricao', 'like', $prefixo . '%')
                 ->lockForUpdate()->get()->keyBy('inscricao');
             $novas = [];
@@ -95,6 +107,10 @@ class PendenciasDoCadastro
             foreach ($achados as $insc => $a) {
                 $insc = (string) $insc;
                 $x = $imoveis[$insc] ?? null;
+                if ($x && (float) $x['area'] !== (float) $proprias[$insc]['area']) {
+                    $a['motivo'] .= '. Áreas já sem a parte comum do condomínio; com ela, o cadastro traz '
+                        . number_format((float) $x['area'], 2, ',', '.') . ' m²';
+                }
                 $campos = [
                     'nome_bairro' => $x['nome_bairro'] ?? $nome,
                     'tipo' => $a['tipo'], 'prioridade' => $a['prioridade'],
@@ -149,7 +165,8 @@ class PendenciasDoCadastro
                 continue;
             }
             $p = self::prefixo((string) $linha->codigo_bairro);
-            $r[$p] ??= ['areas' => [], 'sem_lote' => []];
+            $r[$p] ??= ['areas' => [], 'sem_lote' => [], 'proporcao' => null];
+            $r[$p]['proporcao'] ??= $res['area_comum']['proporcao'] ?? null;
             foreach ($res['area_diferente'] ?? [] as $l) {
                 $insc = InscricaoImobiliaria::normalizar($l['inscricao'] ?? null);
                 if ($insc && empty($l['fracao']) && empty($l['soma_fracoes'])) {

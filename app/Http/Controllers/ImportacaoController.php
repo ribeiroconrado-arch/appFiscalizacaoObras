@@ -377,7 +377,9 @@ class ImportacaoController extends Controller
                                 !empty($l['fracao']) ? 'fração' : 'desenho',
                                 number_format((float) ($l['area_desenho'] ?? 0), 2, ',', '.'),
                                 number_format((float) ($l['area_cadastro'] ?? 0), 2, ',', '.'),
-                                number_format((float) ($l['diferenca'] ?? 0), 2, ',', '.')) . (isset($l['fracoes']) ? ' · ' . $l['fracoes'] : '')
+                                number_format((float) ($l['diferenca'] ?? 0), 2, ',', '.'))
+                                . (isset($l['area_propria']) ? ' · área própria pelo cadastro ' . number_format((float) $l['area_propria'], 2, ',', '.') . ' m²' : '')
+                                . (isset($l['fracoes']) ? ' · ' . $l['fracoes'] : '')
                             : ($l['isencao'] ?? $l['endereco'] ?? $l['fracoes'] ?? ''),
                         $motivos[InscricaoImobiliaria::normalizar($l['inscricao'] ?? null) ?? ''] ?? '',
                     ], ';');

@@ -187,7 +187,8 @@ class PendenciasDoCadastroController extends Controller
         $m2 = fn ($v) => $v === null ? 'sem área' : number_format((float) $v, 2, ',', '.') . ' m²';
 
         return match ($tipo) {
-            'area_diferente'  => $l['fracoes'] ?? 'No mapa ' . $m2($l['area_desenho'] ?? null) . ', no cadastro ' . $m2($l['area_cadastro'] ?? null),
+            'area_diferente'  => $l['fracoes'] ?? 'No mapa ' . $m2($l['area_desenho'] ?? null) . ', no cadastro ' . $m2($l['area_cadastro'] ?? null)
+                . (isset($l['area_propria']) ? ' (' . $m2($l['area_propria']) . ' próprios do lote)' : ''),
             'inativos'        => 'O lote existe no mapa e a inscrição está inativa no cadastro',
             'nao_encontrados' => 'O lote existe no mapa e o cadastro não tem a inscrição',
             'sem_lote'        => 'Inscrição ativa de ' . $m2($l['area_m2'] ?? null) . ' que não corresponde a lote nenhum',

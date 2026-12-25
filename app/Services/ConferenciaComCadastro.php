@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Cadastro\AreaComum;
 use App\Cadastro\BairrosDoDesenho;
 use App\Cadastro\FonteDoCadastro;
 use App\Cadastro\PlanilhaDoCadastro;
@@ -33,6 +34,8 @@ use RuntimeException;
  * inclusive zero (11/10/2026). A variação usada fica guardada no resultado.
  * Exceção (26/10/2026): até 0,02 m² em lote de medidas quebradas é
  * arredondamento e se resolve sozinho (ver areaDiferente).
+ * Condomínio em que a área do cadastro inclui a parte comum (24/12/2026): a
+ * comparação é com a área PRÓPRIA do lote (ver App\Cadastro\AreaComum).
  *
  * A diferença NÃO impede a importação nem a publicação: entra na lista de
  * divergências, para ser corrigida ou justificada. E é só AQUI que ela
@@ -65,6 +68,12 @@ class ConferenciaComCadastro
      * @var array{valor:float, unidade:'m2'|'pct'}|null
      */
     private ?array $tolerancia = null;
+
+    /**
+     * Condomínio: que parte da área do cadastro é a própria do lote. Nula = a
+     * área do cadastro é a do lote, como em todo loteamento comum.
+     */
+    private ?float $proporcao = null;
 
     /** Diferença de área que, em lote de medidas quebradas, é arredondamento. */
     private const ARREDONDAMENTO_M2 = 0.02;
@@ -143,6 +152,7 @@ class ConferenciaComCadastro
         // A variação aceitável: a pedida agora, ou a da conferência que está sendo revista.
         $this->tolerancia ??= $anterior['tolerancia_area'] ?? null;
         $this->arredondamentos = 0;
+        $this->proporcao = isset($anterior['area_comum']['proporcao']) ? (float) $anterior['area_comum']['proporcao'] : null;
         $bairros = new BairrosDoDesenho();
         $nomes = $anterior['nomes_do_desenho'] ?? [$bairro];
         $campos = ['id', 'bairro', 'quadra', 'numero_lote', 'desmembramento', 'inscricao_imobiliaria', 'inscricao_montada', 'importacao_id', 'area_gis_m2', 'terreno_id', 'fracao_ideal_m2', 'area_matricula_m2'];
@@ -179,7 +189,7 @@ class ConferenciaComCadastro
         foreach ($anterior['area_diferente'] ?? [] as $item) {
             $atual = $porId[(int) ($item['lote_id'] ?? 0)] ?? null;
             if (! $atual) { $resolvidas++; continue; }
-            $d = $this->areaDiferente($atual[1], $atual[0], $item['area_cadastro'] ?? null, $terrenos);
+            $d = $this->areaDiferente($atual[1], $atual[0], $item['area_cadastro'] ?? null, $terrenos, ! empty($item['area_inteira']));
             if ($d === null) { $resolvidas++; } else { $areaDiferente[] = $d; }
         }
 
@@ -191,7 +201,7 @@ class ConferenciaComCadastro
             $antes = InscricaoImobiliaria::normalizar($item['inscricao'] ?? null);
             if ($insc !== null && isset($semLote[$insc])) {                 // achou o par no cadastro
                 // Casou agora: a área do cadastro veio na pendência "sem lote".
-                if ($d = $this->areaDiferente($l, $insc, $semLote[$insc]['area_m2'] ?? null, $terrenos)) { $areaDiferente[] = $d; }
+                if ($d = $this->areaDiferente($l, $insc, $semLote[$insc]['area_m2'] ?? null, $terrenos, ! empty($semLote[$insc]['area_inteira']))) { $areaDiferente[] = $d; }
                 unset($semLote[$insc]);
                 $resolvidas++;
                 $casaramAgora++;
@@ -231,7 +241,7 @@ class ConferenciaComCadastro
         // "Cadastro sem lote" que ganhou lote por outro caminho (desenhado).
         foreach ($semLote as $insc => $item) {
             if (isset($comInscricao[$insc])) {
-                if ($d = $this->areaDiferente($comInscricao[$insc], $insc, $item['area_m2'] ?? null, $terrenos)) { $areaDiferente[] = $d; }
+                if ($d = $this->areaDiferente($comInscricao[$insc], $insc, $item['area_m2'] ?? null, $terrenos, ! empty($item['area_inteira']))) { $areaDiferente[] = $d; }
                 unset($semLote[$insc]); $resolvidas++; $casaramAgora++;
             }
         }
@@ -375,7 +385,8 @@ class ConferenciaComCadastro
                 if ($tipo === 'area_diferente' && isset($l['area_cadastro'])) {
                     $rotulo = ! empty($l['fracao']) ? 'Fração' : 'Desenho';
                     $detalhe = $l['fracoes'] ?? $rotulo . ' ' . $fmt($l['area_desenho'] ?? 0)
-                        . ' m² · cadastro ' . $fmt($l['area_cadastro']) . ' m²';
+                        . ' m² · cadastro ' . $fmt($l['area_cadastro']) . ' m²'
+                        . (isset($l['area_propria']) ? ' (' . $fmt($l['area_propria']) . ' m² próprios)' : '');
                 }
                 $alertas[$id] = [
                     'tipo'         => $tipo,
@@ -481,6 +492,11 @@ class ConferenciaComCadastro
         // não vale mais. Sem isto ele aparecia como "sem lote" (22/10/2026).
         $inativosNoMapa = $this->inscricoesInativas($nomes, $bairros, $campos);
 
+        // Condomínio cuja área do cadastro inclui a parte comum? Os próprios
+        // lotes que casam dizem, e a proporção vale para a comparação abaixo.
+        $areaComum = $this->areaComum($imoveis, $doArquivo, $terrenos);
+        $this->proporcao = $areaComum['proporcao'] ?? null;
+
         $naoEncontrados = [];
         $inativos = [];
         $semLote = [];
@@ -536,7 +552,7 @@ class ConferenciaComCadastro
                     // A inscrição bate: agora a METRAGEM, que tem de ser a mesma.
                     if ($c['area_terreno_m2'] === null) {
                         $semAreaNoCadastro++;
-                    } elseif ($d = $this->areaDiferente($doArquivo[$insc], $insc, $c['area_terreno_m2'], $terrenos)) {
+                    } elseif ($d = $this->areaDiferente($doArquivo[$insc], $insc, $c['area_terreno_m2'], $terrenos, AreaComum::inteira($c['isencao'] ?? null))) {
                         $areaDiferente[] = $d;
                     }
                 }
@@ -547,7 +563,7 @@ class ConferenciaComCadastro
                     'lote'      => $c['lote'],
                     'area_m2'   => $c['area_terreno_m2'],
                     'endereco'  => $c['endereco'],
-                ];
+                ] + ($areaComum && AreaComum::inteira($c['isencao'] ?? null) ? ['area_inteira' => true] : []);
             }
         }
 
@@ -592,6 +608,8 @@ class ConferenciaComCadastro
             'cobertura'         => $cobertura,
             // A variação de área aceita nesta conferência (zero = exata).
             'tolerancia_area'   => $this->tolerancia ?? ['valor' => 0.0, 'unidade' => 'm2'],
+            // Condomínio: a parte da área do cadastro que é própria do lote (nulo = toda).
+            'area_comum'        => $areaComum,
             // Imóveis que casaram mas o cadastro não traz a área do terreno:
             // não deu para comparar — e zero diferenças, sem este número,
             // pareceria que todas as áreas batem.
@@ -700,9 +718,12 @@ class ConferenciaComCadastro
      * "Bater" é a diferença, ao centésimo de m², caber na variação aceitável
      * desta conferência — que por padrão é zero (ver o cabeçalho da classe).
      *
+     * Em condomínio ($this->proporcao), compara-se com a área PRÓPRIA, que é uma
+     * parte da do cadastro; `$inteira` é a exceção: área pública não entra no rateio.
+     *
      * @return array<string,mixed>|null
      */
-    private function areaDiferente(object $l, ?string $inscricao, mixed $areaCadastro, array $terrenos): ?array
+    private function areaDiferente(object $l, ?string $inscricao, mixed $areaCadastro, array $terrenos, bool $inteira = false): ?array
     {
         if ($areaCadastro === null || $areaCadastro === '' || ! is_numeric($areaCadastro)) {
             return null;
@@ -719,7 +740,8 @@ class ConferenciaComCadastro
             $terreno = $l->area_matricula_m2 > 0 ? $l->area_matricula_m2 : $l->area_gis_m2;
             $saldo = FracaoIdealDeLote::conferirSoma($unidades + (float) $l->fracao_ideal_m2, (float) $terreno);
         }
-        $diverge = $this->divergeDaInscricao($l, $desenho, $cadastro, $fracao);
+        $propria = $this->proporcao !== null && ! $inteira && ! $fracao ? round($cadastro * $this->proporcao, 2) : null;
+        $diverge = $this->divergeDaInscricao($l, $desenho, $propria ?? $cadastro, $fracao, $propria !== null);
         if (! $diverge && ! $saldo) {
             return null;
         }
@@ -728,8 +750,13 @@ class ConferenciaComCadastro
         $item = $this->lote($l, $inscricao) + [
             'area_desenho'  => $desenho,
             'area_cadastro' => $cadastro,
-            'diferenca'     => $desenho !== null ? round($desenho - $cadastro, 2) : null,
+            'diferenca'     => $desenho !== null ? round($desenho - ($propria ?? $cadastro), 2) : null,
         ];
+        if ($propria !== null) {
+            $item['area_propria'] = $propria;
+        } elseif ($this->proporcao !== null && $inteira) {
+            $item['area_inteira'] = true;
+        }
         if ($fracao) {
             $item['fracao'] = true;
         }
@@ -744,7 +771,30 @@ class ConferenciaComCadastro
         return $item;
     }
 
-    private function divergeDaInscricao(object $l, ?float $desenho, float $cadastro, bool $fracao): bool
+    /**
+     * A proporção do condomínio, pelos lotes que casam e estão ativos no
+     * cadastro. Fração ideal e área pública não entram na conta.
+     *
+     * @param  list<array<string,mixed>>  $imoveis
+     * @param  array<string,object>  $lotes  inscrição => lote
+     * @return array{proporcao:float, lotes:int}|null
+     */
+    private function areaComum(array $imoveis, array $lotes, array $terrenos): ?array
+    {
+        $pares = [];
+        foreach ($imoveis as $c) {
+            $l = $lotes[$c['inscricao']] ?? null;
+            if (! $l || isset($pares[$c['inscricao']]) || AreaComum::inteira($c['isencao'] ?? null) || ! empty($l->terreno_id) || isset($terrenos[(int) $l->id])
+                    || \App\Cadastro\RetratoBci::isencaoAtiva($c['isencao']) === false) {
+                continue;
+            }
+            $pares[$c['inscricao']] = [(float) $l->area_gis_m2, (float) $c['area_terreno_m2']];
+        }
+
+        return AreaComum::descobrir(array_values($pares));
+    }
+
+    private function divergeDaInscricao(object $l, ?float $desenho, float $cadastro, bool $fracao, bool $propria = false): bool
     {
         if ($desenho === $cadastro) {
             return false;
@@ -762,8 +812,8 @@ class ConferenciaComCadastro
         // sistema (AreaOficial). Lote de medidas inteiras (12 × 20) não tem o
         // que arredondar: 240,02 ali é desenho torto, e continua apontado.
         if ($desenho !== null && ! $fracao
-                && abs($desenho - $cadastro) <= self::ARREDONDAMENTO_M2 + 0.000001
-                && $this->medidasQuebradas((int) $l->id)) {
+                && abs($desenho - $cadastro) <= ($propria ? AreaComum::FOLGA_M2 : self::ARREDONDAMENTO_M2) + 0.000001
+                && ($propria || $this->medidasQuebradas((int) $l->id))) {   // a área própria já é uma conta arredondada
             $this->arredondamentos++;
 
             return false;

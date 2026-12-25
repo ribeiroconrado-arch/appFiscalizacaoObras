@@ -1160,7 +1160,8 @@ function _htmlConferenciaCadastro(i, c) {
         andamento ? corrigir('sem_lote', l) : ''), 'sem_lote')}
     ${c.area_diferente === undefined ? '<div class="cad-nota cad-aviso">Esta conferência é de antes da comparação de áreas. Confira de novo para apontar os lotes com metragem diferente da do cadastro.</div>' : ''}
     ${c.sem_area_no_cadastro ? `<div class="cad-nota cad-aviso">${c.sem_area_no_cadastro} imóvel(is) casaram pela inscrição, mas o cadastro não traz a área do terreno deles: a metragem não pôde ser comparada.</div>` : ''}
-    ${c.area_arredondamento ? `<div class="cad-nota imp-nota">${Number(c.area_arredondamento).toLocaleString('pt-BR')} lote(s) com diferença de arredondamento (até 0,02 m², medidas quebradas) resolvido(s) sozinho(s): vale a área do cadastro.</div>` : ''}
+    ${typeof htmlAreaComum === 'function' ? htmlAreaComum(c.area_comum) : ''}
+    ${c.area_arredondamento ? `<div class="cad-nota imp-nota">${Number(c.area_arredondamento).toLocaleString('pt-BR')} lote(s) com diferença de arredondamento (${c.area_comum ? 'até 0,05 m², pela conta da área própria' : 'até 0,02 m², medidas quebradas'}) resolvido(s) sozinho(s): vale a área do cadastro.</div>` : ''}
     ${grupo('Diferenças de área ou de frações ideais', 'bd-er',
       [...(c.area_diferente || [])].sort((a, b) => Math.abs(b.diferenca ?? 0) - Math.abs(a.diferenca ?? 0)),
       l => linha(l, typeof _confAreas === 'function' ? _confAreas(l) : '', acaoDe('area_diferente')(l)), 'area_diferente')}

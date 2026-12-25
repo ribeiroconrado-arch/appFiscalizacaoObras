@@ -74,7 +74,14 @@ function _confAreas(l) {
   if (l.area_cadastro == null) return ''
   const m2 = v => v == null ? '—' : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' m²'
   const dif = l.diferenca == null ? '' : ' · ' + (l.diferenca > 0 ? '+' : '−') + m2(Math.abs(l.diferenca)).replace(' m²', '') + ' m²'
-  return `${l.fracao ? 'fração' : 'desenho'} <b>${m2(l.area_desenho)}</b> · cadastro <b>${m2(l.area_cadastro)}</b>${dif}`
+  return `${l.fracao ? 'fração' : 'desenho'} <b>${m2(l.area_desenho)}</b> · cadastro <b>${m2(l.area_cadastro)}</b>${l.area_propria != null ? ` (${m2(l.area_propria)} próprios)` : ''}${dif}`
+}
+
+/** Condomínio: o aviso de que a área do cadastro inclui a parte comum (App\Cadastro\AreaComum). */
+function htmlAreaComum(c) {
+  if (!c) return ''
+  const pct = (Number(c.proporcao) * 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return `<div class="cad-nota imp-nota">Condomínio: a área do cadastro inclui a parte de cada lote nas áreas comuns. A área própria é ${pct}% dela, confirmada por ${Number(c.lotes).toLocaleString('pt-BR')} lotes, e é com ela que o desenho é comparado.</div>`
 }
 const CONF_COR_CASOU = '#1D9E75'
 
@@ -337,7 +344,8 @@ function pintarJanelaConferencia() {
       ${r.area_diferente === undefined ? '<div class="cad-nota cad-aviso">Esta conferência é de antes da comparação de áreas. Confira de novo para apontar os lotes com metragem diferente da do cadastro.</div>' : ''}
       ${r.sem_area_no_cadastro ? `<div class="cad-nota cad-aviso">${r.sem_area_no_cadastro} imóvel(is) casaram pela inscrição, mas o cadastro não traz a área do terreno deles: a metragem não pôde ser comparada.</div>` : ''}
       ${confState.itens.length === 0 ? '<div class="cad-nota imp-nota">Nenhuma pendência aberta neste bairro.</div>' : ''}
-      ${r.area_arredondamento ? `<div class="cad-nota imp-nota">${Number(r.area_arredondamento).toLocaleString('pt-BR')} lote(s) com diferença de arredondamento (até 0,02 m², medidas quebradas) resolvido(s) sozinho(s): vale a área do cadastro.</div>` : ''}
+      ${htmlAreaComum(r.area_comum)}
+      ${r.area_arredondamento ? `<div class="cad-nota imp-nota">${Number(r.area_arredondamento).toLocaleString('pt-BR')} lote(s) com diferença de arredondamento (${r.area_comum ? 'até 0,05 m², pela conta da área própria' : 'até 0,02 m², medidas quebradas'}) resolvido(s) sozinho(s): vale a área do cadastro.</div>` : ''}
       ${r.tolerancia_area?.valor ? `<div class="cad-nota imp-nota">Diferença de área de até ${Number(r.tolerancia_area.valor).toLocaleString('pt-BR')} ${r.tolerancia_area.unidade === 'pct' ? '%' : 'm²'} não foi contada como divergência.</div>` : ''}
       ${confState.filtro ? `<div class="conf-filtro-aviso">Mostrando só <b>${esc(CONF_TIPOS[confState.filtro].rotulo)}</b>. <a href="#" onclick="event.preventDefault(); _confFiltrar(null)">Mostrar todas</a></div>` : ''}
       ${Object.keys(CONF_TIPOS).filter(t => !confState.filtro || t === confState.filtro).map(grupo).join('')}
