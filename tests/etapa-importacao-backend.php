@@ -94,6 +94,13 @@ try {
     $c2 = $svc->conferirArquivo($arq2, 'leste.geojson', $etapa);
     confere($c2['pode_gravar'] && $c2['soma_em']['id'] === $imp->id && $c2['soma_em']['lotes'] === 4, 'com o rascunho aberto, a etapa é aceita e diz onde vai somar');
     confere($c2['etapa']['contagem']['existe'] === 1 && $c2['etapa']['contagem']['novo'] === 2, 'o que já está no rascunho não entra de novo');
+    confere($svc->conferirArquivo($arq2, 'leste.geojson')['etapa_sugerida'] === null, 'arquivo de nome desconhecido não sugere etapa');
+    $mesmo = json_decode(file_get_contents($arq2), true);
+    foreach ($mesmo['features'] as &$ft) { $ft['properties']['bairro'] = $bairro; }
+    unset($ft);
+    file_put_contents($arq2 . '.m', json_encode($mesmo));
+    confere($svc->conferirArquivo($arq2 . '.m', 'mesmo.geojson')['etapa_sugerida'] === $bairro, 'arquivo com o nome de um bairro do mapa é sugerido como etapa dele');
+    @unlink($arq2 . '.m');
     $dec = $svc->conferirArquivo($arq2, 'leste.geojson', ['ato_id' => null] + $etapa);
     confere(! $dec['pode_gravar'] && $dec['soma_em'] === null, 'com decreto diferente do da importação aberta, não soma');
     $imp->update(['conferido_em' => now()->addMinute(), 'conferencia_cadastro' => ['lotes_conferidos' => 4,

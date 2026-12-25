@@ -382,6 +382,10 @@ class ImportacaoDeBairro
                 '_numero'         => $comparacao['numero'] ?? [],
                 '_sobre'          => $comparacao['sobre'] ?? [],
             ] : null),
+            // O bairro do arquivo já tem lotes: é etapa dele. Vai junto da
+            // leitura para a tela não depender da lista de bairros (25/12/2026).
+            'etapa_sugerida' => ! $etapa && $bairro && DB::table('lotes')->where('bairro', $bairro)
+                ->where('situacao', 'ativo')->exists() ? $bairro : null,
             // A importação aberta do bairro em que os lotes desta etapa entram.
             'soma_em'        => $somaEm,
             'impedimentos'   => $impedimentos,
@@ -490,7 +494,7 @@ class ImportacaoDeBairro
                 'user_id'      => $autor->id,
                 'status'       => 'rascunho',
                 'total_lotes'  => count($linhas),
-                'conferencia'  => collect($conf)->except(['hash', 'impedimentos', 'pode_gravar', 'vinculo', 'soma_em'])->all(),
+                'conferencia'  => collect($conf)->except(['hash', 'impedimentos', 'pode_gravar', 'vinculo', 'soma_em', 'etapa_sugerida'])->all(),
             ]);
 
             // Os conflitos da etapa: um a um, sem número, anotados.

@@ -414,8 +414,12 @@ async function _lerArquivoDaImportacao() {
 
 let _bairrosEtapa = null
 function _bairrosQueRecebemEtapa() {
-  _bairrosEtapa ??= _impPedir('/api/importacoes/bairros-com-lotes').catch(() => { _bairrosEtapa = null; return [] })
-  return _bairrosEtapa
+  if (!_bairrosEtapa) {
+    const pedido = _bairrosEtapa = _impPedir('/api/importacoes/bairros-com-lotes')
+      .catch(e => { console.warn('Lista de bairros da etapa:', e); if (_bairrosEtapa === pedido) _bairrosEtapa = null; return [] })
+  }
+  // A leitura do arquivo não fica presa a esta lista: sem resposta em 8 s, segue sem ela.
+  return Promise.race([_bairrosEtapa, new Promise(r => setTimeout(() => r([]), 8000))])
 }
 
 const _normEtapa = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase()
@@ -423,6 +427,7 @@ const _normEtapa = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '')
 
 /** O bairro do mapa de que o arquivo parece ser uma etapa: o mesmo nome com lotes, ou o nome sem o "II"/"ETAPA 2". */
 function _etapaSugerida(c, bairros) {
+  if (c.etapa_sugerida) return { nome: c.etapa_sugerida }
   if (!c.bairro || !bairros?.length) return null
   const mesmo = bairros.find(b => b.nome === c.bairro)
   if (mesmo) return mesmo
@@ -462,6 +467,7 @@ function _htmlEscolhaDaEtapa(c, bairros) {
         <label>${rev ? 'Revisão de' : 'Etapa de'}
           <select onchange="mudarEtapaDaImportacao('de', this.value)">
             <option value="">— escolha o bairro —</option>
+            ${et.de && !b ? `<option value="${esc(et.de)}" selected>${esc(et.de)}</option>` : ''}
             ${(bairros || []).map(x => `<option value="${esc(x.nome)}" ${x.nome === et.de ? 'selected' : ''}>${esc(x.nome)} (${x.lotes.toLocaleString('pt-BR')} lotes)</option>`).join('')}
           </select></label>
         <label>${rev ? 'Ato da revisão' : 'Decreto da etapa'}
