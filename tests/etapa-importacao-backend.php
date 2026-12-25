@@ -86,6 +86,39 @@ try {
     confere(count($p['etapa']) === 2 && collect($p['etapa'])->pluck('tipo')->sort()->values()->all() === ['numero', 'sobre'], 'e aparecem nas pendências da etapa');
     confere(($imp->conferencia['etapa']['ato_id'] ?? null) === $amp->id, 'a importação guarda o decreto');
 
+    echo "Outro arquivo do mesmo bairro soma na importação aberta\n";
+    $arq2 = $arquivo . '.2.geojson';
+    $f2 = [$f('9989', '1', $mover($longe, 0.01, 0)), $f('9989', '2', $mover($longe, 0.01 + $larg($longe) * 1.2, 0)),
+        $f('9990', '1', $longe)];                        // os dois primeiros novos; o último já está no rascunho
+    file_put_contents($arq2, json_encode(['type' => 'FeatureCollection', 'features' => $f2]));
+    $c2 = $svc->conferirArquivo($arq2, 'leste.geojson', $etapa);
+    confere($c2['pode_gravar'] && $c2['soma_em']['id'] === $imp->id && $c2['soma_em']['lotes'] === 4, 'com o rascunho aberto, a etapa é aceita e diz onde vai somar');
+    confere($c2['etapa']['contagem']['existe'] === 1 && $c2['etapa']['contagem']['novo'] === 2, 'o que já está no rascunho não entra de novo');
+    $dec = $svc->conferirArquivo($arq2, 'leste.geojson', ['ato_id' => null] + $etapa);
+    confere(! $dec['pode_gravar'] && $dec['soma_em'] === null, 'com decreto diferente do da importação aberta, não soma');
+    $imp->update(['conferido_em' => now()->addMinute(), 'conferencia_cadastro' => ['lotes_conferidos' => 4,
+        'codigo_bairro' => (new App\Cadastro\BairrosDoDesenho())->codigos()[App\Cadastro\BairrosDoDesenho::chave($bairro)] ?? null]]);
+    confere(! $svc->mudouDepoisDaConferencia($imp->fresh()), 'a conferência do rascunho está em dia');
+    $s2 = $svc->gravar($arq2, 'leste.geojson', $curador, null, $etapa)->fresh();
+    confere($s2->id === $imp->id && $s2->status === 'rascunho' && $s2->total_lotes === 6, 'a mesma importação passa de 4 para 6 lotes, ainda rascunho');
+    confere(ImportacaoLote::where('bairro', $bairro)->whereIn('status', ['rascunho', 'revisao'])->count() === 1, 'continua uma só aberta no bairro');
+    confere($svc->mudouDepoisDaConferencia($s2), 'e a conferência com o cadastro fica vencida');
+    confere(count($svc->pendenciasDoDesenho($s2)['etapa']) === 2 && $s2->conferencia['etapa']['ato_id'] === $amp->id, 'as pendências e o decreto do primeiro arquivo continuam');
+    confere($s2->conferencia['arquivos_somados'][0]['lotes'] === 2 && str_contains($s2->arquivo_nome, 'leste.geojson'), 'o arquivo somado fica registrado');
+    confere(! $svc->conferirArquivo($arq2, 'leste.geojson', $etapa)['pode_gravar'], 'o mesmo arquivo não soma duas vezes');
+    $s2->update(['status' => 'revisao']);
+    file_put_contents($arq2, json_encode(['type' => 'FeatureCollection', 'features' => [$f('9988', '1', $mover($longe, 0.02, 0))]]));
+    $s3 = $svc->gravar($arq2, 'norte.geojson', $curador, null, $etapa)->fresh();
+    confere($s3->id === $imp->id && $s3->status === 'revisao' && $s3->total_lotes === 7, 'também soma na importação salva, que continua salva');
+    confere(DB::table('auditoria')->where('tabela', 'importacoes_lotes')->where('registro_id', $imp->id)->where('acao', 'somou etapa')->exists(), 'com registro na trilha');
+    $torto = $mover($longe, 0.03, 0); [$torto[1], $torto[2]] = [$torto[2], $torto[1]];
+    file_put_contents($arq2, json_encode(['type' => 'FeatureCollection', 'features' => [$f('9987', '1', $torto)]]));
+    $recusou = false;
+    try { $svc->gravar($arq2, 'torto.geojson', $curador, null, $etapa); } catch (RuntimeException) { $recusou = true; }
+    confere($recusou && DB::table('lotes')->where('importacao_id', $imp->id)->count() === 7, 'contorno inválido não entra na que já foi salva, e nada é gravado');
+    $s3->update(['status' => 'rascunho']);
+    @unlink($arq2);
+
     echo "Ao publicar\n";
     // Um conflito resolvido: o sobreposto é excluído; o de mesmo número, ignorado aqui.
     $q = app(EtapaDoBairro::class)->marcarQuadras($imp->fresh(), $amp->id);

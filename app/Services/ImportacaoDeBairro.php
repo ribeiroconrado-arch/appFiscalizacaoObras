@@ -290,7 +290,8 @@ class ImportacaoDeBairro
         }
 
         $hash = hash_file('sha256', $caminho);
-        $mesmoArquivo = ImportacaoLote::where('arquivo_hash', $hash)
+        $mesmoArquivo = ImportacaoLote::where(fn ($q) => $q->where('arquivo_hash', $hash)
+                ->orWhereJsonContains('conferencia->arquivos_somados', [['hash' => $hash]]))
             ->whereIn('status', ['rascunho', 'revisao', 'publicada'])->first();
         if ($mesmoArquivo) {
             $impedimentos[] = $mesmoArquivo->emRascunho()
@@ -299,14 +300,27 @@ class ImportacaoDeBairro
                 : "Este mesmo arquivo já foi importado (importação nº {$mesmoArquivo->id}).";
         }
 
+        // ETAPA com o bairro já em importação (25/12/2026): os lotes SOMAM na
+        // importação aberta, em rascunho ou salva, em vez de esperar que ela
+        // seja publicada. Continua havendo uma só aberta por bairro — é nela
+        // que entra o lote desenhado à mão (emRevisaoNoBairro).
+        $somaEm = null;
         if ($bairro) {
             $aberta = ImportacaoLote::where('bairro', $bairro)->whereIn('status', ['rascunho', 'revisao'])->first();
             if ($aberta && ! $mesmoArquivo) {
-                $impedimentos[] = $aberta->emRascunho()
-                    ? "O bairro {$bairro} já tem um rascunho de importação carregado por {$aberta->usuario?->name}. "
-                      . 'Salve ou descarte aquele antes de carregar outro.'
-                    : "O bairro {$bairro} já tem a importação nº {$aberta->id} salva e não publicada. "
-                      . 'Publique ou exclua aquela antes de enviar outra.';
+                $motivo = $etapa && ! $revisao
+                    ? $this->porQueNaoSoma($aberta, $atoDaEtapa['id'] ?? null, auth()->user())
+                    : ($aberta->emRascunho()
+                        ? "O bairro {$bairro} já tem um rascunho de importação carregado por {$aberta->usuario?->name}. "
+                        : "O bairro {$bairro} já tem a importação nº {$aberta->id} salva e não publicada. ")
+                      . ($revisao ? 'Publique ou descarte aquela antes de enviar a revisão.'
+                          : 'Para somar os lotes deste arquivo aos de lá, escolha "Uma etapa ou ampliação de um bairro que já existe".');
+                if ($motivo) {
+                    $impedimentos[] = $motivo;
+                } else {
+                    $somaEm = ['id' => $aberta->id, 'status' => $aberta->status, 'arquivo' => $aberta->arquivo_nome,
+                        'lotes' => DB::table('lotes')->where('importacao_id', $aberta->id)->where('situacao', 'ativo')->count()];
+                }
             }
         }
 
@@ -368,14 +382,40 @@ class ImportacaoDeBairro
                 '_numero'         => $comparacao['numero'] ?? [],
                 '_sobre'          => $comparacao['sobre'] ?? [],
             ] : null),
+            // A importação aberta do bairro em que os lotes desta etapa entram.
+            'soma_em'        => $somaEm,
             'impedimentos'   => $impedimentos,
             'pode_gravar'    => $impedimentos === [],
         ];
     }
 
+    /** Por que uma etapa não pode somar na importação aberta do bairro (null = pode). */
+    private function porQueNaoSoma(ImportacaoLote $aberta, ?int $atoId, ?User $autor): ?string
+    {
+        if ($autor && ! $aberta->visivelPara($autor)) {
+            return "O bairro {$aberta->bairro} já tem um rascunho de importação carregado por {$aberta->usuario?->name}, "
+                . 'que ainda não foi salvo. Depois de salvo, esta etapa pode somar nele.';
+        }
+        $etapa = $aberta->conferencia['etapa'] ?? null;
+        if (($etapa['modo'] ?? null) === 'revisao') {
+            return "O bairro {$aberta->bairro} tem uma revisão aberta, e etapa não se soma a revisão. Publique ou descarte a revisão antes.";
+        }
+        // Na publicação, as quadras da importação recebem UM decreto só.
+        if ((int) ($etapa['ato_id'] ?? 0) !== (int) $atoId) {
+            return 'O decreto escolhido é diferente do da importação aberta deste bairro'
+                . (! empty($etapa['ato']['ato']) ? " ({$etapa['ato']['ato']})" : ' (sem decreto)')
+                . '. Escolha o mesmo, ou publique aquela antes de enviar esta etapa.';
+        }
+
+        return null;
+    }
+
     /**
      * Carrega os lotes como RASCUNHO: existem na base, mas só quem carregou os
      * vê, e a importação ainda não vale — ver salvar() e descartar().
+     *
+     * Etapa de bairro com importação aberta: os lotes somam nela, e a situação
+     * dela não muda (`soma_em`, em conferirArquivo).
      */
     public function gravar(string $caminho, string $nome, User $autor, ?int $cadastroBairroId = null, ?array $etapa = null): ImportacaoLote
     {
@@ -439,14 +479,18 @@ class ImportacaoDeBairro
         }
 
         return DB::transaction(function () use ($conf, $linhas, $autor, $cadastroBairroId) {
-            $imp = ImportacaoLote::create([
+            $soma = $conf['soma_em'] ? ImportacaoLote::lockForUpdate()->find($conf['soma_em']['id']) : null;
+            if ($conf['soma_em'] && (! $soma?->emAndamento() || ! $soma->visivelPara($autor))) {
+                throw new RuntimeException('A importação aberta deste bairro mudou de situação agora há pouco. Leia o arquivo de novo.');
+            }
+            $imp = $soma ?? ImportacaoLote::create([
                 'bairro'       => $conf['bairro'],
                 'arquivo_nome' => $conf['arquivo'],
                 'arquivo_hash' => $conf['hash'],
                 'user_id'      => $autor->id,
                 'status'       => 'rascunho',
                 'total_lotes'  => count($linhas),
-                'conferencia'  => collect($conf)->except(['hash', 'impedimentos', 'pode_gravar', 'vinculo'])->all(),
+                'conferencia'  => collect($conf)->except(['hash', 'impedimentos', 'pode_gravar', 'vinculo', 'soma_em'])->all(),
             ]);
 
             // Os conflitos da etapa: um a um, sem número, anotados.
@@ -534,11 +578,15 @@ class ImportacaoDeBairro
             // Editar lote ou exclui e redesenha. Quem garante que não passa
             // adiante é salvar(), que recusa rascunho com geometria inválida.
 
-            $imp->update(['conferencia' => ($imp->conferencia ?? []) + [
-                'repetidos_lotes'    => $repetidosLotes,
-                'conflitos_etapa'    => $conflitosEtapa,
-                'geometria_invalida' => (int) $d->geometria_invalida,
-            ]]);
+            if ($soma) {
+                $this->somarNaAberta($imp, $conf, $autor, $repetidosLotes, $conflitosEtapa, (int) $d->geometria_invalida);
+            } else {
+                $imp->update(['conferencia' => ($imp->conferencia ?? []) + [
+                    'repetidos_lotes'    => $repetidosLotes,
+                    'conflitos_etapa'    => $conflitosEtapa,
+                    'geometria_invalida' => (int) $d->geometria_invalida,
+                ]]);
+            }
 
             // Escolhido na leitura do arquivo. Se a ligação for recusada, o
             // carregamento inteiro volta — melhor do que um rascunho que não
@@ -551,6 +599,43 @@ class ImportacaoDeBairro
             // em salvar().
             return $imp;
         });
+    }
+
+    /**
+     * O registro da importação aberta depois que uma etapa somou nela: o total,
+     * as pendências das duas e o arquivo que entrou. A conferência com o
+     * cadastro fica vencida sozinha (mudouDepoisDaConferencia).
+     */
+    private function somarNaAberta(ImportacaoLote $imp, array $conf, User $autor, array $repetidos, array $conflitos, int $invalidas): void
+    {
+        // Só salvar() barra contorno inválido, e a importação salva já passou por ele.
+        if ($imp->emRevisao() && $invalidas > 0) {
+            throw new RuntimeException("{$invalidas} lote(s) têm contorno inválido, e a importação nº {$imp->id} já está salva. "
+                . 'Corrija o desenho e envie de novo. Nada foi gravado.');
+        }
+        $antes = (int) $imp->total_lotes;
+        $total = DB::table('lotes')->where('importacao_id', $imp->id)->where('situacao', 'ativo')->count();
+        $entraram = $conf['etapa']['contagem'];
+        $entraram = $entraram['novo'] + $entraram['numero'] + $entraram['sobre'];
+        $c = $imp->conferencia ?? [];
+        $c['repetidos_lotes']    = array_merge($c['repetidos_lotes'] ?? [], $repetidos);
+        $c['conflitos_etapa']    = array_merge($c['conflitos_etapa'] ?? [], $conflitos);
+        $c['geometria_invalida'] = $invalidas;
+        $c['arquivos_somados']   = array_merge($c['arquivos_somados'] ?? [], [[
+            'arquivo' => $conf['arquivo'], 'hash' => $conf['hash'], 'lotes' => $entraram,
+            'ja_existiam' => (int) $conf['etapa']['contagem']['existe'],
+            'por' => $autor->name, 'em' => now()->format('d/m/Y H:i'),
+        ]]);
+        $imp->update([
+            'conferencia'  => $c,
+            'total_lotes'  => $total,
+            'arquivo_nome' => mb_substr($imp->arquivo_nome . ' + ' . $conf['arquivo'], 0, 200),
+        ]);
+        // Rascunho não tem trilha; a importação salva já tem.
+        if ($imp->emRevisao()) {
+            $this->auditar('somou etapa', $imp, ['lotes' => $antes],
+                ['lotes' => $total, 'arquivo' => $conf['arquivo'], 'entraram' => $entraram]);
+        }
     }
 
     /**

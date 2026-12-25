@@ -207,6 +207,19 @@ class ImportacaoController extends Controller
             $p['repetidos'] ? count($p['repetidos']) . ' com número repetido (entraram sem número)' : null,
             $p['etapa'] ? count($p['etapa']) . ' em conflito com o mapa (entraram sem número)' : null,
         ]);
+        // A etapa somou na importação que o bairro já tinha aberta.
+        if (! $imp->wasRecentlyCreated) {
+            $s = collect($imp->conferencia['arquivos_somados'])->last();
+
+            return response()->json([
+                'message' => "{$s['lotes']} lotes somados "
+                    . ($imp->emRascunho() ? "ao rascunho de {$imp->bairro}" : "à importação nº {$imp->id} de {$imp->bairro}")
+                    . ", que agora tem {$imp->total_lotes}. "
+                    . ($pendencias ? 'Pendências do desenho: ' . implode(' e ', $pendencias) . ' — veja na ficha. ' : '')
+                    . 'Confira com o cadastro antes de ' . ($imp->emRascunho() ? 'salvar.' : 'publicar.'),
+                'id'      => $imp->id,
+            ]);
+        }
         $fora = (int) ($imp->conferencia['etapa']['contagem']['existe'] ?? 0);
         $mudancas = count($imp->conferencia['revisao_operacoes'] ?? []);
 

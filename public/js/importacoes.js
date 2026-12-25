@@ -250,6 +250,7 @@ function atualizarContadorImportacoes(n, pendentes = n) {
 
 function novaImportacao() {
   impState.arquivo = null
+  _bairrosEtapa = null   // o bairro carregado há pouco já pode receber etapa
   _impCorpo(`
     <div class="jt">
       <div class="jt-topo">
@@ -402,6 +403,7 @@ async function _lerArquivoDaImportacao() {
     b.disabled = !c.pode_gravar
     const n = c.etapa?.contagem
     b.textContent = c.etapa?.modo === 'revisao' ? 'Carregar a revisão como rascunho'
+      : c.soma_em && n ? `Somar ${(n.novo + n.numero + n.sobre).toLocaleString('pt-BR')} lotes ${c.soma_em.status === 'rascunho' ? 'ao rascunho' : 'à importação nº ' + c.soma_em.id}`
       : n && et.soNovos ? `Carregar ${(n.novo + n.numero + n.sobre).toLocaleString('pt-BR')} lotes da etapa como rascunho` : 'Carregar como rascunho'
   } catch (e) {
     alvo.innerHTML = `<div class="cad-nota cad-erro">${esc(e.message)}</div>`
@@ -676,6 +678,12 @@ function focarGrupoDaEtapa(t) {
 
 /** Na ficha: de que bairro esta importação é etapa, o decreto e, publicada, as quadras marcadas. */
 function _htmlEtapaNaFicha(i) {
+  const somados = i.conferencia?.arquivos_somados || []
+  return _htmlDaEtapa(i) + (somados.length ? `<div class="cad-nota imp-nota imp-etapa-ficha"><b>Arquivos somados a esta importação</b>${somados.map(s =>
+    `<br>${esc(s.arquivo)} · ${Number(s.lotes).toLocaleString('pt-BR')} lotes${s.ja_existiam ? ` (${Number(s.ja_existiam).toLocaleString('pt-BR')} que já existiam ficaram de fora)` : ''} · ${esc(s.por)}, ${esc(s.em)}`).join('')}</div>` : '')
+}
+
+function _htmlDaEtapa(i) {
   const e = i.conferencia?.etapa
   if (!e) return ''
   if (e.modo === 'revisao') return _htmlRevisaoNaFicha(i, e)
@@ -747,6 +755,9 @@ function _htmlConferenciaArquivo(c) {
       : revisao
         ? `<div class="cad-nota imp-nota">No rascunho entram só os lotes <b>novos</b> e os <b>duvidosos</b>. As mudanças nos lotes que
              já estão no mapa ficam guardadas e só valem quando a importação for <b>publicada</b>.</div>`
+        : c.soma_em ? `<div class="cad-nota imp-nota">O bairro já tem ${c.soma_em.status === 'rascunho' ? 'um <b>rascunho</b>' : `a importação <b>nº ${c.soma_em.id}</b>, salva e não publicada`}
+             com ${Number(c.soma_em.lotes).toLocaleString('pt-BR')} lote(s) (${esc(c.soma_em.arquivo)}). Estes lotes <b>entram nessa mesma importação</b>:
+             a conferência, a publicação e o descarte passam a valer para tudo junto.</div>`
         : `<div class="cad-nota imp-nota">Os lotes entram como <b>rascunho</b>: só você enxerga, e a importação
            ainda não vale. Faça a pré-curadoria e a conferência; se estiver bom, <b>salve</b>. Se não, descarte.</div>`}`
 }
@@ -826,6 +837,7 @@ async function vincularBairroDaImportacao() {
 async function gravarImportacao() {
   if (!impState.arquivo) return
   const btn = document.getElementById('imp-gravar')
+  const rotulo = btn.textContent
   btn.disabled = true
   btn.textContent = 'Carregando…'
   const fd = new FormData()
@@ -841,7 +853,7 @@ async function gravarImportacao() {
   } catch (e) {
     toast(e.message, 'err')
     btn.disabled = false
-    btn.textContent = 'Carregar como rascunho'
+    btn.textContent = rotulo
   }
 }
 
