@@ -276,3 +276,10 @@ test('lote de outro bairro em cima dos daqui não faz serrote no contorno nem co
     assert.ok(g.difference(contorno).getArea() < 0.02 * g.getArea(), `lote ${l.id} cortado pelo contorno`)
   }
 })
+
+test('bairro espalhado, sem corpo principal: cada pedaço é contorno, mesmo a quilômetros', () => {
+  const doisADois = [lote('01', 0, 0, 60, 60), lote('01', 60, 0, 60, 60), lote('01', 3800, 0, 60, 60), lote('01', 3860, 0, 60, 60)]
+  const r = ctx.calcularContorno(doisADois, 25)
+  assert.equal(r.isolados.length, 0)
+  assert.equal(r.geometry.coordinates.length, 2)
+})

@@ -83,6 +83,12 @@ const CONTORNO_ENCOSTO_SOBREPOSTO = 0.1
  */
 const CONTORNO_ISOLADO_LOTES = 2
 const CONTORNO_ISOLADO_M = 2000
+/**
+ * Só há lote isolado onde há CORPO: o maior pedaço com pelo menos esta parte
+ * dos lotes. Bairro espalhado por natureza (Chácaras - Perímetro Urbano, 2 + 2
+ * lotes a 3,8 km, 25/12/2026) não tem corpo, e cada pedaço dele é contorno.
+ */
+const CONTORNO_CORPO_MINIMO = 0.8
 
 /**
  * ENDIREITAR as barrigas rasas da borda (_endireitarReentrancias): onde a
@@ -1257,9 +1263,10 @@ function calcularContorno(lotes, raio, vizinhos = []) {
   }
   pedacos.sort((a, b) => b.getArea() - a.getArea())
   const corpo = pedacos[0], ficam = [corpo], isolados = []
+  const temCorpo = emMetros.filter(x => corpo.intersects(x.g)).length >= CONTORNO_CORPO_MINIMO * emMetros.length
   for (const p of pedacos.slice(1)) {
     const dentro = emMetros.filter(x => p.intersects(x.g))
-    if (dentro.length <= CONTORNO_ISOLADO_LOTES && p.distance(corpo) > CONTORNO_ISOLADO_M) {
+    if (temCorpo && dentro.length <= CONTORNO_ISOLADO_LOTES && p.distance(corpo) > CONTORNO_ISOLADO_M) {
       isolados.push(...dentro.map(x => x.id))
     } else {
       ficam.push(p)
