@@ -22,7 +22,8 @@ test('a navegação aguarda o rascunho e permanece na prancheta quando a saída 
 function porteiro(estado){
   const grupos={'grupo-busca':{aberto:estado.busca},'grupo-cores':{aberto:false},'grupo-cadastro':{aberto:false}}
   const ctx={estado,chamadas:[],
-    document:{getElementById:id=>id==='cad-mesa'?{hidden:!estado.mesa}:id==='pesq-barra'?{hidden:!estado.busca}:grupos[id]?{classList:{contains:()=>grupos[id].aberto}}:null},
+    // O arquivo só registra o vigia das janelas no carregamento da página; aqui a página não carrega.
+    document:{addEventListener(){},getElementById:id=>id==='cad-mesa'?{hidden:!estado.mesa}:id==='pesq-barra'?{hidden:!estado.busca}:grupos[id]?{classList:{contains:()=>grupos[id].aberto}}:null},
     selState:{ids:new Set(estado.marcados||[]),ativa:false},cadModo:estado.cadModo||null,atoState:{tipo:null},
     fecharPaineisMapa(){Object.values(grupos).forEach(g=>g.aberto=false)},
     fecharPesquisaMapa(){estado.busca=false},
