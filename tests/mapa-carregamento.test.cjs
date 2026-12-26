@@ -133,3 +133,13 @@ test('a pílula conta os blocos de 0 ao total, e a carga da tela anterior não m
   await responder();await b;
   assert.equal(passos.length,n,'a carga antiga termina calada');assert.equal(fim,3);
 });
+test('na abertura a pílula conta as partes do mapa, e larga quando os lotes assumem',async()=>{
+  const fonte=fs.readFileSync('public/js/app.js','utf8').replace(/\r\n/g,'\n'),passos=[],chegar=[]
+  const ini=fonte.indexOf('const FUNDO_PRECARGA'),fim=fonte.indexOf('/** O JSON de uma url do fundo')
+  const ctx={state:{},fetch:()=>new Promise(r=>chegar.push(()=>r({ok:true,json:async()=>({})}))),andamentoDoChip:(...a)=>passos.push(a)}
+  vm.runInNewContext(fonte.slice(ini,fim)+';globalThis.pre=preCarregarFundoDoMapa',ctx)
+  const passar=()=>new Promise(r=>setImmediate(r))
+  ctx.pre();chegar[0]();await passar();chegar[1]();await passar()
+  assert.deepEqual(passos,[[1,4,'Carregando o mapa'],[2,4,'Carregando o mapa']])
+  ctx.state.cargaVez=1;chegar[2]();await passar();assert.equal(passos.length,2)
+})

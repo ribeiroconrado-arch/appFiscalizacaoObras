@@ -452,12 +452,13 @@
 </div>
 
 
-<div class="chip-estado">
+{{-- Nasce enchendo (andamentoDoChip, app.js): a abertura também mostra o andamento. --}}
+<div class="chip-estado carregando">
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
        stroke-linecap="round" stroke-linejoin="round">
     <path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15"/><path d="M15 6v15"/>
   </svg>
-  <span id="chip-txt">Carregando…</span>
+  <span id="chip-txt">Carregando o mapa… 0%</span>
 </div>
 
 {{-- Coluna de controles recolhidos, sob o seletor de camadas do Leaflet.

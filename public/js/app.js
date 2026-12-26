@@ -432,15 +432,18 @@ let _chipEspera = null
 /**
  * A pílula enche conforme os blocos de lotes chegam (escolha dele, 25/12/2026).
  * Carga de menos de meio segundo não mostra nada: piscaria a cada arrasto.
+ * Na abertura ela já vem da página enchendo, e aí segue sem essa espera.
  * atualizarChip() encerra.
- * @param {number} chegaram @param {number} total blocos
+ * @param {number} chegaram @param {number} total blocos (na abertura, partes do fundo)
+ * @param {string} [oque]
  */
-function andamentoDoChip(chegaram, total) {
+function andamentoDoChip(chegaram, total, oque = 'Carregando lotes') {
   const el = document.getElementById('chip-txt'), pilula = el.parentElement
   const pct = Math.round(100 * chegaram / total)
   pilula.style.setProperty('--carga', pct + '%')
   pilula.dataset.pct = String(pct)
-  const mostrar = () => { pilula.classList.add('carregando'); el.textContent = `Carregando lotes… ${pilula.dataset.pct}%` }
+  pilula.dataset.oque = oque
+  const mostrar = () => { pilula.classList.add('carregando'); el.textContent = `${pilula.dataset.oque}… ${pilula.dataset.pct}%` }
   if (pilula.classList.contains('carregando')) mostrar()
   else _chipEspera ??= setTimeout(mostrar, 500)
 }
@@ -474,7 +477,14 @@ const _pedirJson = url => fetch(url, { headers: { Accept: 'application/json' } }
   .then(r => (r.ok ? r.json() : null)).catch(() => null)
 
 function preCarregarFundoDoMapa() {
-  for (const u of FUNDO_PRECARGA) if (!_fundoPedidos.has(u)) _fundoPedidos.set(u, _pedirJson(u))
+  let chegaram = 0
+  for (const u of FUNDO_PRECARGA) {
+    if (_fundoPedidos.has(u)) continue
+    const p = _pedirJson(u)
+    _fundoPedidos.set(u, p)
+    // A pílula conta a abertura até a primeira carga de lotes, que assume dali (state.cargaVez).
+    p.then(() => { chegaram++; if (!state.cargaVez) andamentoDoChip(chegaram, FUNDO_PRECARGA.length, 'Carregando o mapa') })
+  }
 }
 
 /** O JSON de uma url do fundo: o da pré-carga, se houver (e ele sai dela), ou um pedido novo. Nulo se falhar. */
