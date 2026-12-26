@@ -45,7 +45,7 @@ const ZN_CONFERIDO_VALE = 2 * 60 * 1000
  * Pinta na hora o último desenho guardado e só depois confere se algo mudou: a
  * conferência passa por todos os lotes e leva segundos. A barra aparece se
  * demorar, ou na primeira vez, quando não há nada guardado.
- * @param {boolean} [mudou] uma zona acabou de ser gravada: confere já
+ * @param {boolean} [mudou] uma zona ou um lote acabou de ser gravado: confere já
  */
 async function carregarZoneamentoDoMapa(mudou = false) {
   const mapa = mapaState?.obj
@@ -121,7 +121,7 @@ async function _conferirZoneamento(mapa, desistiu, mudou) {
   } catch (e) {
     if (desistiu()) return
     console.error(e)
-    if (mudou) toast('A zona foi gravada, mas o mapa não atualizou. Desligue e ligue o zoneamento.', 'err')
+    if (mudou) toast('A mudança foi gravada, mas a pintura do zoneamento não atualizou. Desligue e ligue o zoneamento.', 'err')
   } finally {
     if (!desistiu()) { znState.conferindo = false; _legendaDoZoneamento() }
   }
@@ -213,6 +213,17 @@ function recarregarZoneamentoDoMapa() {
   znState.conferidoEm = 0
   if (camadaLigada('zoneamento')) carregarZoneamentoDoMapa(true)
 }
+
+// Lote corrigido no mapa (limparLotesDoMapa, app.js): a tinta acompanha o
+// contorno novo. Com espera: a conferência passa pela cidade inteira, e uma
+// correção pode recarregar os lotes mais de uma vez. Desligada, só fica
+// anotado: ao religar, confere de novo.
+let _znLotesTimer = null
+document.addEventListener('lotes-alterados', () => {
+  znState.conferidoEm = 0
+  clearTimeout(_znLotesTimer)
+  _znLotesTimer = setTimeout(recarregarZoneamentoDoMapa, 1500)
+})
 
 /** Troca de fundo (fundo-cadastral.js): tinta cheia no cadastral, leve no satélite. */
 function repintarZoneamento() {
