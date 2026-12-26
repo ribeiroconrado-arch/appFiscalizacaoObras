@@ -385,11 +385,12 @@ async function _lerArquivoDaImportacao() {
     }
     // Lido como etapa, o arquivo mexe mais no que já existe do que acrescenta:
     // é uma revisão de parte do bairro (mesmo número com outro desenho, ou
-    // sobreposto a lote do mapa, mais que os novos).
+    // sobreposto a lote do mapa, mais que os novos). Com importação aberta no
+    // bairro a revisão não é aceita, e a etapa soma nela: fica como etapa.
     if (et.conferirRevisao && et.modo === 'etapa' && c.etapa?.contagem) {
       et.conferirRevisao = false
       const n = c.etapa.contagem, mexe = (n.numero || 0) + (n.sobre || 0)
-      if (mexe > 0 && mexe >= (n.novo || 0)) {
+      if (mexe > 0 && mexe >= (n.novo || 0) && !c.soma_em) {
         et.modoSugerido = { mexe, lidos: c.lidos }
         Object.assign(et, { modo: 'revisao', ato: '' })
         return _lerArquivoDaImportacao()
@@ -402,9 +403,10 @@ async function _lerArquivoDaImportacao() {
     const b = document.getElementById('imp-gravar')
     b.disabled = !c.pode_gravar
     const n = c.etapa?.contagem
+    const q = n ? n.novo + n.numero + n.sobre : 0, lotes = `${q.toLocaleString('pt-BR')} ${q === 1 ? 'lote' : 'lotes'}`
     b.textContent = c.etapa?.modo === 'revisao' ? 'Carregar a revisão como rascunho'
-      : c.soma_em && n ? `Somar ${(n.novo + n.numero + n.sobre).toLocaleString('pt-BR')} lotes ${c.soma_em.status === 'rascunho' ? 'ao rascunho' : 'à importação nº ' + c.soma_em.id}`
-      : n && et.soNovos ? `Carregar ${(n.novo + n.numero + n.sobre).toLocaleString('pt-BR')} lotes da etapa como rascunho` : 'Carregar como rascunho'
+      : c.soma_em && n ? `Somar ${lotes} ${c.soma_em.status === 'rascunho' ? 'ao rascunho' : 'à importação nº ' + c.soma_em.id}`
+      : n && et.soNovos ? `Carregar ${lotes} da etapa como rascunho` : 'Carregar como rascunho'
   } catch (e) {
     alvo.innerHTML = `<div class="cad-nota cad-erro">${esc(e.message)}</div>`
   }

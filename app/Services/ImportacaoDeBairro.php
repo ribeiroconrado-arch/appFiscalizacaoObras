@@ -313,7 +313,8 @@ class ImportacaoDeBairro
                     : ($aberta->emRascunho()
                         ? "O bairro {$bairro} já tem um rascunho de importação carregado por {$aberta->usuario?->name}. "
                         : "O bairro {$bairro} já tem a importação nº {$aberta->id} salva e não publicada. ")
-                      . ($revisao ? 'Publique ou descarte aquela antes de enviar a revisão.'
+                      . ($revisao ? 'Publique ou descarte aquela antes de enviar a revisão — ou, para somar os lotes deste arquivo aos de lá, '
+                              . 'escolha "Uma etapa ou ampliação de um bairro que já existe".'
                           : 'Para somar os lotes deste arquivo aos de lá, escolha "Uma etapa ou ampliação de um bairro que já existe".');
                 if ($motivo) {
                     $impedimentos[] = $motivo;
