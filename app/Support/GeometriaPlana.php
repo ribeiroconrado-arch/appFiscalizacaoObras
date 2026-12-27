@@ -190,10 +190,16 @@ class GeometriaPlana
      * convexo, que é o caso de praticamente todo lote urbano (quadrilátero).
      * Para o polígono recortado não há exigência.
      *
-     * Quando nenhum dos dois é convexo o método pode superestimar, então o
-     * resultado sai marcado como não confiável — melhor dizer "não sei medir"
-     * do que devolver um número que ninguém pode conferir. É exatamente o
-     * defeito que este arquivo veio corrigir no banco.
+     * NENHUM DOS DOIS CONVEXO (27/12/2026): lote com reentrância contra lote
+     * com reentrância. O recorte direto erra para mais ou para menos: a APP do
+     * Europa III cobria 1.230 m² da chácara 9D e a conta dava zero, e o
+     * importador a tratava como lote novo. Agora um dos dois é aberto num leque
+     * de triângulos (ver porTriangulos), e cada recorte volta a ser exato.
+     *
+     * Só sai não confiável o anel que cruza a si mesmo: aí não há "dentro" a
+     * medir. Melhor dizer "não sei medir" do que devolver um número que ninguém
+     * pode conferir. É exatamente o defeito que este arquivo veio corrigir no
+     * banco.
      *
      * @param  list<array{0:float,1:float}>  $a  anel em metros
      * @param  list<array{0:float,1:float}>  $b  anel em metros
@@ -208,7 +214,69 @@ class GeometriaPlana
             return ['area' => self::area(self::recortar($b, $a)), 'confiavel' => true];
         }
 
-        return ['area' => self::area(self::recortar($a, $b)), 'confiavel' => false];
+        // O leque sai do anel de menos vértices: um recorte por lado dele.
+        [$inteiro, $leque] = count($a) >= count($b) ? [$a, $b] : [$b, $a];
+
+        return [
+            'area'      => self::porTriangulos($inteiro, $leque),
+            'confiavel' => ! self::cruzaASiMesmo($a) && ! self::cruzaASiMesmo($b),
+        ];
+    }
+
+    /**
+     * Área comum pelo leque de triângulos de `$leque`, a partir do 1º vértice.
+     *
+     * Cada triângulo entra com o SINAL do seu giro. O que o leque pinta fora do
+     * polígono, por causa da reentrância, um triângulo soma e outro desconta,
+     * e sobra só o que está dentro. Triângulo é convexo: cada recorte é exato.
+     *
+     * @param  list<array{0:float,1:float}>  $inteiro
+     * @param  list<array{0:float,1:float}>  $leque
+     */
+    private static function porTriangulos(array $inteiro, array $leque): float
+    {
+        $v = self::semFechamento($leque);
+        $soma = 0.0;
+        for ($i = 1, $n = count($v); $i < $n - 1; $i++) {
+            $t = [$v[0], $v[$i], $v[$i + 1]];
+            $giro = self::areaAssinada($t);
+            if (abs($giro) < 1e-9) {
+                continue;   // três vértices em linha: não há triângulo
+            }
+            $soma += ($giro > 0 ? 1 : -1) * self::area(self::recortar($inteiro, $t));
+        }
+
+        // Somar e descontar deixa resíduo de ponto flutuante: vizinho que só
+        // encosta tem de dar zero, e não 0,0000001.
+        $soma = abs($soma);
+
+        return $soma < 1e-6 ? 0.0 : $soma;
+    }
+
+    /**
+     * Dois lados do anel que não são vizinhos se cruzam?
+     *
+     * @param  list<array{0:float,1:float}>  $anel
+     */
+    private static function cruzaASiMesmo(array $anel): bool
+    {
+        $v = self::semFechamento($anel);
+        $n = count($v);
+        $lado = fn (array $p, array $q, array $r): float => ($q[0] - $p[0]) * ($r[1] - $p[1]) - ($q[1] - $p[1]) * ($r[0] - $p[0]);
+        for ($i = 0; $i < $n; $i++) {
+            [$p, $q] = [$v[$i], $v[($i + 1) % $n]];
+            for ($j = $i + 2; $j < $n; $j++) {
+                if ($i === 0 && $j === $n - 1) {
+                    continue;   // o último lado encosta no primeiro
+                }
+                [$r, $s] = [$v[$j], $v[($j + 1) % $n]];
+                if ($lado($p, $q, $r) * $lado($p, $q, $s) < -1e-12 && $lado($r, $s, $p) * $lado($r, $s, $q) < -1e-12) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**

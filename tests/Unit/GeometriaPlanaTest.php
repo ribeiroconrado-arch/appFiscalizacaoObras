@@ -29,6 +29,33 @@ class GeometriaPlanaTest extends TestCase
         [-54.342388840838254, -15.527585038628917],
     ];
 
+    /** APP do Jardim Europa III, quadra 32 lote 2, pela planta do loteamento. Tem reentrância. */
+    private const APP_EUROPA_III = [
+        [-54.320893690, -15.522421397],
+        [-54.320925145, -15.522370847],
+        [-54.321152399, -15.522561882],
+        [-54.321153665, -15.522555423],
+        [-54.321164345, -15.522564403],
+        [-54.321057875, -15.523156495],
+        [-54.320548923, -15.523774698],
+        [-54.320050476, -15.524353215],
+        [-54.319818132, -15.524165034],
+        [-54.320314417, -15.523589029],
+        [-54.320774446, -15.523030250],
+        [-54.320893690, -15.522421397],
+    ];
+
+    /** Chácara Nova Esperança 9D, como está no mapa em 27/12/2026. Também tem reentrância. */
+    private const CHACARA_9D = [
+        [-54.323763469, -15.522839580],
+        [-54.323505870, -15.522570299],
+        [-54.322608000, -15.523517719],
+        [-54.320872380, -15.523252744],
+        [-54.321165439, -15.522044419],
+        [-54.323964755, -15.522616179],
+        [-54.323763469, -15.522839580],
+    ];
+
     /** Área de grade que o pipeline de extração mediu em UTM, antes de reprojetar. */
     private const BURITIS_AREA_GRADE_M2 = 215.00;
 
@@ -85,5 +112,47 @@ class GeometriaPlanaTest extends TestCase
         $leste = GeometriaPlana::fatorDeEscala(-15.5, -54.3);
 
         $this->assertEqualsWithDelta($oeste, $leste, 1e-12);
+    }
+
+    /**
+     * DOIS LOTES COM REENTRÂNCIA. A APP cobre 1.230 m² da chácara, medidos em
+     * UTM 21S pelo GEOS. A conta antiga dava zero, e o importador dizia que o
+     * lote era novo e não encostava em ninguém.
+     */
+    public function test_sobreposicao_de_dois_lotes_com_reentrancia(): void
+    {
+        [$lon, $lat] = self::APP_EUROPA_III[0];
+        $app = GeometriaPlana::projetar(self::APP_EUROPA_III, $lat, $lon);
+        $chacara = GeometriaPlana::projetar(self::CHACARA_9D, $lat, $lon);
+
+        foreach ([[$app, $chacara], [$chacara, $app], [array_reverse($app), $chacara]] as [$a, $b]) {
+            $r = GeometriaPlana::areaComum($a, $b);
+            $this->assertTrue($r['confiavel']);
+            $this->assertEqualsWithDelta(1229.67, $r['area'], 0.5);
+        }
+    }
+
+    /** Dois "L" de 300 m² (20 × 20 menos 10 × 10), em posições de área comum conhecida. */
+    public function test_area_comum_exata_entre_dois_eles(): void
+    {
+        $ele = [[0, 0], [20, 0], [20, 10], [10, 10], [10, 20], [0, 20]];
+        $mover = fn (float $x, float $y) => array_map(fn ($p) => [$p[0] + $x, $p[1] + $y], $ele);
+        $comum = fn (array $b) => GeometriaPlana::areaComum($ele, $b);
+
+        $this->assertEqualsWithDelta(300.0, $comum($ele)['area'], 1e-6, 'o mesmo desenho');
+        $this->assertEqualsWithDelta(125.0, $comum($mover(5, 5))['area'], 1e-6, 'um avança 5 m sobre o outro');
+        $this->assertSame(0.0, $comum($mover(20, 0))['area'], 'só encostam no lado');
+        $this->assertSame(0.0, $comum($mover(10, 10))['area'], 'um encaixado na reentrância do outro');
+        $this->assertSame(0.0, $comum($mover(100, 0))['area'], 'longe');
+        $this->assertTrue($comum($mover(5, 5))['confiavel']);
+    }
+
+    /** Anel que cruza a si mesmo não tem "dentro": a medida sai marcada. */
+    public function test_anel_que_se_cruza_nao_e_confiavel(): void
+    {
+        $ele = [[0, 0], [20, 0], [20, 10], [10, 10], [10, 20], [0, 20]];
+        $laco = [[0, 0], [20, 20], [20, 0], [0, 20]];
+
+        $this->assertFalse(GeometriaPlana::areaComum($ele, $laco)['confiavel']);
     }
 }

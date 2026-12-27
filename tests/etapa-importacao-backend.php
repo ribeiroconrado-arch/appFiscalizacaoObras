@@ -151,6 +151,20 @@ try {
     $este = $lista->firstWhere('nome', $bairro);
     confere($r->getStatusCode() === 200 && $este && collect($este['atos'])->contains('id', $amp->id), 'a lista de bairros traz o bairro e a ampliação');
 
+    // 27/12/2026: contra lote com reentrância, arquivo com reentrância saía
+    // sempre como novo — a conta da área comum dava zero.
+    echo "Desenhos com reentrância\n";
+    [$x0, $y0] = $mover($longe, 0.04, 0)[0];
+    $ele = fn (float $d) => array_map(fn ($c) => [$x0 + ($c[0] + $d) * 0.0002, $y0 + ($c[1] + $d) * 0.0002],
+        [[0, 0], [2, 0], [2, 1], [1, 1], [1, 2], [0, 2], [0, 0]]);
+    file_put_contents($arquivo, json_encode(['type' => 'FeatureCollection', 'features' => [$f('9986', '1', $ele(0))]]));
+    $svc->gravar($arquivo, 'ele.geojson', $curador, null, $etapa);
+    $idEle = DB::table('lotes')->where('importacao_id', $imp->id)->where('quadra', '9986')->value('id');
+    file_put_contents($arquivo, json_encode(['type' => 'FeatureCollection', 'features' => [$f('9985', '1', $ele(0.5)), $f('9985', '2', $ele(1.0))]]));
+    $r = app(EtapaDoBairro::class)->classificar($svc->lerArquivo($arquivo, 'eles.geojson')['linhas'], $bairro);
+    confere($r['tipos'][0] === 'sobre' && $r['sobre'][0]['cobre_id'] === $idEle && $r['sobre'][0]['porcento'] === 42, 'o que avança sobre o vizinho é apontado, com a porcentagem certa');
+    confere($r['tipos'][1] === 'novo', 'o que se encaixa na reentrância do vizinho é novo');
+
     echo "\n{$ok} verificações passaram.\n";
 } finally {
     DB::rollBack();
