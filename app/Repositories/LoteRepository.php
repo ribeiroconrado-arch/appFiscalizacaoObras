@@ -841,17 +841,19 @@ class LoteRepository
      */
     public function lotesVizinhos(string $bairro): array
     {
-        $caixas = $this->caixasDosLotes($bairro, 0.003);   // ~300 m
-        if (! $caixas) {
-            return [];
+        // Uma consulta por retângulo: juntas num OR, o MySQL larga o índice
+        // espacial e lê a tabela inteira (18 s contra 4 s em produção).
+        $vizinhos = [];
+        foreach ($this->caixasDosLotes($bairro, 0.003) as $c) {   // ~300 m
+            foreach (DB::select('SELECT id, ST_AsGeoJSON(geom) AS geojson FROM lotes
+                                  WHERE ' . self::SO_ATIVOS . ' AND terreno_id IS NULL AND bairro <> ?
+                                    AND MBRIntersects(geom, ST_GeomFromText(?, 4326, \'axis-order=long-lat\'))',
+                [$bairro, $this->retangulo(...$c)]) as $l) {
+                $vizinhos[$l->id] = $l;   // o lote que toca dois retângulos vem uma vez só
+            }
         }
-        $perto = implode(' OR ', array_fill(0, count($caixas),
-            'MBRIntersects(geom, ST_GeomFromText(?, 4326, \'axis-order=long-lat\'))'));
 
-        return DB::select('SELECT ST_AsGeoJSON(geom) AS geojson FROM lotes
-                            WHERE ' . self::SO_ATIVOS . ' AND terreno_id IS NULL AND bairro <> ?
-                              AND (' . $perto . ')',
-            [$bairro, ...array_map(fn ($c) => $this->retangulo(...$c), $caixas)]);
+        return array_values($vizinhos);
     }
 
     /**
