@@ -497,6 +497,8 @@ class ImportacaoDeBairro
                 'total_lotes'  => count($linhas),
                 'conferencia'  => collect($conf)->except(['hash', 'impedimentos', 'pode_gravar', 'vinculo', 'soma_em', 'etapa_sugerida'])->all(),
             ]);
+            // Daqui para a frente, id maior que este é lote deste arquivo.
+            $ultimoAntes = (int) DB::table('lotes')->max('id');
 
             // Os conflitos da etapa: um a um, sem número, anotados.
             $conflitosEtapa = [];
@@ -568,9 +570,12 @@ class ImportacaoDeBairro
             // A mesma conferência de LoteRepository::diagnostico, só sobre o
             // que ACABOU de entrar: um defeito antigo de outro bairro não
             // pode barrar esta importação, nem este passar escondido por ele.
+            // Vale também ao SOMAR numa importação aberta (27/12/2026): um lote
+            // antigo do Parque das Águas com a linha se cruzando recusava um
+            // arquivo perfeito, e a mensagem culpava o arquivo.
             $d = DB::selectOne('SELECT SUM(ST_SRID(geom) <> 4326) AS srid_errado,
                                        SUM(NOT ST_IsValid(geom))  AS geometria_invalida
-                                  FROM lotes WHERE importacao_id = ?', [$imp->id]);
+                                  FROM lotes WHERE importacao_id = ? AND id > ?', [$imp->id, $ultimoAntes]);
             // SRID errado continua barrando: é o arquivo inteiro no sistema de
             // coordenadas errado, e não há o que corrigir lote a lote.
             if ((int) $d->srid_errado > 0) {
@@ -584,7 +589,10 @@ class ImportacaoDeBairro
             // adiante é salvar(), que recusa rascunho com geometria inválida.
 
             if ($soma) {
-                $this->somarNaAberta($imp, $conf, $autor, $repetidosLotes, $conflitosEtapa, (int) $d->geometria_invalida);
+                $tortos = (int) $d->geometria_invalida === 0 ? [] : DB::table('lotes')->where('importacao_id', $imp->id)
+                    ->where('id', '>', $ultimoAntes)->whereRaw('NOT ST_IsValid(geom)')->orderBy('id')->get(['quadra', 'numero_lote'])
+                    ->map(fn ($l) => 'Q ' . ($l->quadra ?? '—') . ' · L ' . ($l->numero_lote ?? '—'))->all();
+                $this->somarNaAberta($imp, $conf, $autor, $repetidosLotes, $conflitosEtapa, $tortos);
             } else {
                 $imp->update(['conferencia' => ($imp->conferencia ?? []) + [
                     'repetidos_lotes'    => $repetidosLotes,
@@ -610,13 +618,16 @@ class ImportacaoDeBairro
      * O registro da importação aberta depois que uma etapa somou nela: o total,
      * as pendências das duas e o arquivo que entrou. A conferência com o
      * cadastro fica vencida sozinha (mudouDepoisDaConferencia).
+     *
+     * @param  list<string>  $tortos  os lotes DESTE arquivo com contorno inválido, "Q 1 · L 2"
      */
-    private function somarNaAberta(ImportacaoLote $imp, array $conf, User $autor, array $repetidos, array $conflitos, int $invalidas): void
+    private function somarNaAberta(ImportacaoLote $imp, array $conf, User $autor, array $repetidos, array $conflitos, array $tortos): void
     {
         // Só salvar() barra contorno inválido, e a importação salva já passou por ele.
-        if ($imp->emRevisao() && $invalidas > 0) {
-            throw new RuntimeException("{$invalidas} lote(s) têm contorno inválido, e a importação nº {$imp->id} já está salva. "
-                . 'Corrija o desenho e envie de novo. Nada foi gravado.');
+        if ($imp->emRevisao() && $tortos) {
+            throw new RuntimeException(count($tortos) . ' lote(s) deste arquivo têm contorno inválido ('
+                . implode(', ', array_slice($tortos, 0, 5)) . (count($tortos) > 5 ? '…' : '')
+                . "), e a importação nº {$imp->id} já está salva. Corrija o desenho e envie de novo. Nada foi gravado.");
         }
         $antes = (int) $imp->total_lotes;
         $total = DB::table('lotes')->where('importacao_id', $imp->id)->where('situacao', 'ativo')->count();
@@ -625,7 +636,7 @@ class ImportacaoDeBairro
         $c = $imp->conferencia ?? [];
         $c['repetidos_lotes']    = array_merge($c['repetidos_lotes'] ?? [], $repetidos);
         $c['conflitos_etapa']    = array_merge($c['conflitos_etapa'] ?? [], $conflitos);
-        $c['geometria_invalida'] = $invalidas;
+        $c['geometria_invalida'] = (int) ($c['geometria_invalida'] ?? 0) + count($tortos);
         $c['arquivos_somados']   = array_merge($c['arquivos_somados'] ?? [], [[
             'arquivo' => $conf['arquivo'], 'hash' => $conf['hash'], 'lotes' => $entraram,
             'ja_existiam' => (int) $conf['etapa']['contagem']['existe'],

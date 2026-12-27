@@ -120,9 +120,18 @@ try {
     confere(DB::table('auditoria')->where('tabela', 'importacoes_lotes')->where('registro_id', $imp->id)->where('acao', 'somou etapa')->exists(), 'com registro na trilha');
     $torto = $mover($longe, 0.03, 0); [$torto[1], $torto[2]] = [$torto[2], $torto[1]];
     file_put_contents($arq2, json_encode(['type' => 'FeatureCollection', 'features' => [$f('9987', '1', $torto)]]));
-    $recusou = false;
-    try { $svc->gravar($arq2, 'torto.geojson', $curador, null, $etapa); } catch (RuntimeException) { $recusou = true; }
-    confere($recusou && DB::table('lotes')->where('importacao_id', $imp->id)->count() === 7, 'contorno inválido não entra na que já foi salva, e nada é gravado');
+    $recusou = '';
+    try { $svc->gravar($arq2, 'torto.geojson', $curador, null, $etapa); } catch (RuntimeException $x) { $recusou = $x->getMessage(); }
+    confere(str_contains($recusou, 'Q 9987 · L 1') && DB::table('lotes')->where('importacao_id', $imp->id)->count() === 7, 'contorno inválido não entra na que já foi salva, a mensagem diz qual é, e nada é gravado');
+    // 27/12/2026: um lote ANTIGO da importação com contorno inválido não pode recusar um arquivo bom.
+    $antigo = DB::table('lotes')->where('importacao_id', $imp->id)->where('quadra', '9988')->first(['id', DB::raw('ST_AsGeoJSON(geom, 9) g')]);
+    $rep = json_decode($antigo->g, true)['coordinates'][0]; [$rep[1], $rep[2]] = [$rep[2], $rep[1]];
+    DB::update('UPDATE lotes SET geom = ST_GeomFromGeoJSON(?, 1, 4326) WHERE id = ?', [json_encode(['type' => 'Polygon', 'coordinates' => [$rep]]), $antigo->id]);
+    confere((int) DB::scalar('SELECT ST_IsValid(geom) FROM lotes WHERE id = ?', [$antigo->id]) === 0, 'um lote antigo da importação com contorno inválido');
+    DB::beginTransaction();
+    file_put_contents($arq2, json_encode(['type' => 'FeatureCollection', 'features' => [$f('9984', '1', $mover($longe, 0.035, 0))]]));
+    confere($svc->gravar($arq2, 'bom.geojson', $curador, null, $etapa)->fresh()->total_lotes === 8, 'não recusa o arquivo bom que soma nela');
+    DB::rollBack();
     $s3->update(['status' => 'rascunho']);
     @unlink($arq2);
 
