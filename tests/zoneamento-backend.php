@@ -56,6 +56,7 @@ try {
     confere($svc->siglas($poe($c, 1, '3', '1718')) === ['ZC2', 'ZCA'], 'o "1718" do cadastro é o 17 com o 18');
     confere($svc->siglas($poe($c, 12, '1', '119')) === [], 'mas o 119 do Parque Industrial não é o 1 com o 19');
     confere($svc->siglas($poe($c, 6, '461', '2')) === ['ZC2'] && $svc->siglas($poe($c, 38, '171', '1')) !== [], 'quadra 461 é a 46/1; 171 é a 17A');
+    confere($svc->siglas($poe($c, 65, '491', '1')) === ['OUC'] && $svc->siglas($poe($c, 65, '483', '1')) === [], 'o Lago Municipal é a 491 do Parque das Águas; a praça do lago segue sem zona');
     $r34 = $svc->siglas($poe($c, 5, '34A', '1'));
     confere($r34 === ['ZR2'] && $svc->siglas($poe($c, 5, '34/A', '1')) === $r34 && $svc->siglas($poe($c, 6, '46A', '2')) === ['ZC2'], 'a letra do desenho: 34/A é a 34A; 46A é a 46/1');
     confere($svc->siglas($poe($c, 1, '109-A', '1')) === [] && $svc->siglas($poe($c, 1, '121/A', '1')) === ['ZS1'], 'mas a 109-A não é a 109');
