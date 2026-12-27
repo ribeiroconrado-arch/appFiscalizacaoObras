@@ -80,9 +80,15 @@ const CONTORNO_ENCOSTO_SOBREPOSTO = 0.1
  * mesmo loteamento separado por outro bairro — Chácaras Nova Esperança, 9C e 9D
  * a 850 m do resto — é pedaço do contorno. Com 200 m eles ficavam de fora, e o
  * servidor recusava o contorno inteiro por falta de cobertura.
+ *
+ * E a coordenada corrompida cai no meio do nada. Lote a quilômetros do corpo,
+ * mas com lote de outro bairro a até CONTORNO_ISOLADO_VIZINHO_M, está na cidade:
+ * é pedaço do contorno (27/12/2026, Parque Industrial: 129, 139A, 141, 141A e
+ * 180, na BR-070 e no norte, a 2–4 km do corpo do bairro).
  */
 const CONTORNO_ISOLADO_LOTES = 2
 const CONTORNO_ISOLADO_M = 2000
+const CONTORNO_ISOLADO_VIZINHO_M = 300
 /**
  * Só há lote isolado onde há CORPO: o maior pedaço com pelo menos esta parte
  * dos lotes. Bairro espalhado por natureza (Chácaras - Perímetro Urbano, 2 + 2
@@ -1251,7 +1257,7 @@ function calcularContorno(lotes, raio, vizinhos = []) {
   // último e sem simplificar depois: a linha tem de sair igual nos dois lados.
   if (outrosCru) fechado = _encostarNosVizinhos(fechado, uniao, outrosCru, fabrica, emMetros.map(x => x.g), lotesDeLa) || fechado
 
-  // Pedaços: o maior é o bairro; pedaço pequeno e longe é lote isolado.
+  // Pedaços: o maior é o bairro; pedaço pequeno, longe e fora da cidade é lote isolado.
   // Pedaço SEM ÁREA fica de fora: a simplificação de 0,5 m achata lasca
   // estreita numa linha (2 pontos, 0 m²), e um anel assim torna o contorno
   // inteiro inválido — o servidor recusava "linhas se cruzando" (JD. Florença,
@@ -1264,9 +1270,10 @@ function calcularContorno(lotes, raio, vizinhos = []) {
   pedacos.sort((a, b) => b.getArea() - a.getArea())
   const corpo = pedacos[0], ficam = [corpo], isolados = []
   const temCorpo = emMetros.filter(x => corpo.intersects(x.g)).length >= CONTORNO_CORPO_MINIMO * emMetros.length
+  const naCidade = p => lotesDeLa.some(v => p.isWithinDistance(v, CONTORNO_ISOLADO_VIZINHO_M))
   for (const p of pedacos.slice(1)) {
     const dentro = emMetros.filter(x => p.intersects(x.g))
-    if (temCorpo && dentro.length <= CONTORNO_ISOLADO_LOTES && p.distance(corpo) > CONTORNO_ISOLADO_M) {
+    if (temCorpo && dentro.length <= CONTORNO_ISOLADO_LOTES && p.distance(corpo) > CONTORNO_ISOLADO_M && !naCidade(p)) {
       isolados.push(...dentro.map(x => x.id))
     } else {
       ficam.push(p)

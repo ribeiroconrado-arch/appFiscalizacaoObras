@@ -242,6 +242,16 @@ test('lote do bairro a centenas de metros é pedaço do contorno; a quilômetros
   assert.deepEqual([...ctx.calcularContorno([...corpo, longe], 25).isolados], [longe.id])
 })
 
+test('lote a quilômetros do corpo, mas com vizinho de outro bairro perto, é pedaço do contorno', () => {
+  const corpo = quadra('01', 0, 0, 5), longe = lote('01', 4000, 0, 30, 30)
+  const aoLado = lote('09', 4030, 0, 30, 30).geometry, distante = lote('09', 5000, 0, 30, 30).geometry
+  const r = ctx.calcularContorno([...corpo, longe], 25, [aoLado])
+  assert.equal(r.isolados.length, 0)
+  assert.equal(r.geometry.coordinates.length, 2)
+  // Vizinho a quase 1 km não prova que o lote está no lugar.
+  assert.deepEqual([...ctx.calcularContorno([...corpo, longe], 25, [distante]).isolados], [longe.id])
+})
+
 test('lote de outro bairro em cima dos daqui não faz serrote no contorno nem corta lote', () => {
   // Medidas do local, em metros (Parque Industrial × Riva, 25/12/2026): o lote
   // de lá cobria quatro dos daqui e usava as mesmas linhas de frente. Os pontos

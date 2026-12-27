@@ -831,22 +831,60 @@ class LoteRepository
 
     /**
      * Lotes de OUTROS bairros em volta deste — o que a fusão do contorno não
-     * pode engolir. O recorte é a extensão do bairro com folga de ~300 m.
+     * pode engolir, com folga de ~300 m.
+     *
+     * O recorte é por GRUPO de lotes, e não a extensão do bairro inteiro: os
+     * poucos lotes do Parque Industrial a 4 km do corpo esticavam a extensão
+     * até cobrir a cidade, e o navegador recebia 30 mil lotes (27/12/2026).
      *
      * @return array<int,object> geojson
      */
     public function lotesVizinhos(string $bairro): array
     {
-        $e = $this->extensao($bairro);
-        if (! $e) {
+        $caixas = $this->caixasDosLotes($bairro, 0.003);   // ~300 m
+        if (! $caixas) {
             return [];
         }
-        $f = 0.003;   // ~300 m
-        $sql = 'SELECT ST_AsGeoJSON(geom) AS geojson FROM lotes
-                 WHERE ' . self::SO_ATIVOS . ' AND terreno_id IS NULL AND bairro <> ?
-                   AND MBRIntersects(geom, ST_GeomFromText(?, 4326, \'axis-order=long-lat\'))';
+        $perto = implode(' OR ', array_fill(0, count($caixas),
+            'MBRIntersects(geom, ST_GeomFromText(?, 4326, \'axis-order=long-lat\'))'));
 
-        return DB::select($sql, [$bairro, $this->retangulo($e['oeste'] - $f, $e['sul'] - $f, $e['leste'] + $f, $e['norte'] + $f)]);
+        return DB::select('SELECT ST_AsGeoJSON(geom) AS geojson FROM lotes
+                            WHERE ' . self::SO_ATIVOS . ' AND terreno_id IS NULL AND bairro <> ?
+                              AND (' . $perto . ')',
+            [$bairro, ...array_map(fn ($c) => $this->retangulo(...$c), $caixas)]);
+    }
+
+    /**
+     * Os retângulos que cobrem os lotes ativos do bairro, cada lote com a folga
+     * em volta. Os que se tocam viram um só: bairro compacto dá um retângulo,
+     * bairro espalhado dá um por grupo de lotes.
+     *
+     * @return list<array{0:float,1:float,2:float,3:float}>  oeste, sul, leste, norte
+     */
+    private function caixasDosLotes(string $bairro, float $folga): array
+    {
+        $caixas = [];
+        foreach (DB::select('SELECT ST_AsGeoJSON(geom) AS geojson FROM lotes
+                              WHERE ' . self::SO_ATIVOS . ' AND bairro = ?', [$bairro]) as $l) {
+            $anel = json_decode($l->geojson, true)['coordinates'][0];
+            $x = array_column($anel, 0);
+            $y = array_column($anel, 1);
+            $c = [min($x) - $folga, min($y) - $folga, max($x) + $folga, max($y) + $folga];
+            // Junta com as que ela toca; a caixa cresce e pode alcançar outras.
+            do {
+                $juntou = false;
+                foreach ($caixas as $i => $o) {
+                    if ($c[0] <= $o[2] && $o[0] <= $c[2] && $c[1] <= $o[3] && $o[1] <= $c[3]) {
+                        $c = [min($c[0], $o[0]), min($c[1], $o[1]), max($c[2], $o[2]), max($c[3], $o[3])];
+                        unset($caixas[$i]);
+                        $juntou = true;
+                    }
+                }
+            } while ($juntou);
+            $caixas[] = $c;
+        }
+
+        return array_values($caixas);
     }
 
     /**
