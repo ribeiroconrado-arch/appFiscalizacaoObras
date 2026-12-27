@@ -63,6 +63,12 @@ try {
     confere($svc->siglas($poe($c, 71, '9', '3')) === ['ZR2'], 'bairro inteiro (TODAS)');
     confere($svc->siglas($poe($c, 2, '99A', '3')) === ['ZS1'] && $svc->siglas($poe($c, 2, '99A', '4')) === ['ZC2'], 'ímpares e pares');
 
+    echo "Pela avenida\n";
+    confere($svc->siglas($poe($c, 6, '41', '2324')) === ['ZC2'] && $svc->siglas($poe($c, 6, '46A', '12')) === ['ZC2'] && $svc->siglas($poe($c, 5, '96', '13')) === ['ZC2']
+        && $svc->siglas($poe($c, 2, '58', '18')) === ['ZC2'] && $svc->siglas($poe($c, 2, '101', '1E')) === ['ZS1'], 'Lei 1.443/2014: só os lotes do trecho');
+    confere($svc->siglas($poe($c, 1, '114', '14')) === ['ZC1'] && $svc->siglas($poe($c, 54, '9', '1')) === ['ZC1'] && $svc->siglas($poe($c, 58, '5', '1')) === ['ZC1'], 'Lei 1.399/2013: Minas Gerais e Dom Sebastião');
+    confere($svc->siglas($poe($c, 6, '41', '2')) === ['ZS1'] && $svc->siglas($poe($c, 6, '41', '22')) === [] && $svc->siglas($poe($c, 2, '101', '1D')) === [], 'o Anexo I continua valendo e o vizinho de outra rua segue sem zona');
+
     echo "Pelos decretos de aprovação\n";
     confere($svc->siglas($poe($c, 105, '3', '1')) === ['ZC1'] && $svc->siglas($poe($c, 99, '5', '1')) === ['ZR2'], 'Europa IV e Belas Artes, fora do Anexo I');
     $z = $svc->zonasDe($poe($c, 115, '2', '1'));
