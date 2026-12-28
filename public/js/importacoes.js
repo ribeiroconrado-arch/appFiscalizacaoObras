@@ -1157,8 +1157,8 @@ function _htmlConferenciaCadastro(i, c) {
       <td>Q ${esc(l.quadra ?? '—')} · L ${esc(l.lote ?? '—')}${alterado(l)}</td>
       <td class="jt-quebra">${detalhe || '<span class="imp-sub">—</span>'}</td>
       <td class="jt-acoes">${acao}</td></tr>`
-  const grupo = (titulo, cls, itens, fazLinha, tipo) => itens.length ? `
-    <section class="jt-grupo" data-tipo="${tipo}">
+  const grupo = (titulo, cls, itens, fazLinha, tipo, abertura = '') => itens.length ? `
+    <section class="jt-grupo" data-tipo="${tipo}">${abertura}
       <div class="jt-grupo-tit"><span class="badge ${cls}">${itens.length}</span> <b>${titulo}</b></div>
       <table class="imp-tabela jt-tabela">
         <thead><tr><th>Inscrição</th><th>Quadra · Lote</th><th>Detalhe</th><th></th></tr></thead>
@@ -1186,10 +1186,11 @@ function _htmlConferenciaCadastro(i, c) {
       [...(c.area_diferente || [])].sort((a, b) => Math.abs(b.diferenca ?? 0) - Math.abs(a.diferenca ?? 0)),
       l => linha(l, typeof _confAreas === 'function' ? _confAreas(l) : '', acaoDe('area_diferente')(l)), 'area_diferente')}
     ${grupo('Sem quadra ou número: a inscrição não se monta', 'bd-pe', c.sem_inscricao, l => linha(l, '', acaoDe('sem_inscricao')(l)), 'sem_inscricao')}
-    ${c.apontadas?.length ? `<div class="sec-title">Com o tributário</div>
-      <p class="imp-expl">Já apontadas como erro do cadastro: esperam a correção na prefeitura e não contam como pendência do desenho.</p>` : ''}
     ${grupo('Apontadas como erro do cadastro', 'bd-in', c.apontadas || [],
-      l => linha(l, `<span class="badge bd-in">${esc((typeof CONF_TIPOS !== 'undefined' && CONF_TIPOS[l.tipo]?.curto) || l.tipo)}</span>${l.tipo === 'area_diferente' && typeof _confAreas === 'function' ? ' ' + _confAreas(l) : l.area_m2 ? ' ' + fmtNum(l.area_m2) + ' m²' : ''}${typeof htmlObsTributario === 'function' ? htmlObsTributario(i.erros_motivos, l) : ''}`, verLote(l)), 'apontadas')}
+      l => linha(l, `<span class="badge bd-in">${esc((typeof CONF_TIPOS !== 'undefined' && CONF_TIPOS[l.tipo]?.curto) || l.tipo)}</span>${l.tipo === 'area_diferente' && typeof _confAreas === 'function' ? ' ' + _confAreas(l) : l.area_m2 ? ' ' + fmtNum(l.area_m2) + ' m²' : ''}${typeof htmlObsTributario === 'function' ? htmlObsTributario(i.erros_motivos, l) : ''}`, verLote(l)), 'apontadas',
+      // Dentro da seção: o filtro e a pesquisa escondem o título junto com a lista.
+      `<div class="sec-title">Com o tributário</div>
+      <p class="imp-expl">Já apontadas como erro do cadastro: esperam a correção na prefeitura e não contam como pendência do desenho.</p>`)}
     ${htmlCoberturaDoCadastro(c.cobertura)}`,
     rodape: `
     <div class="imp-rodape-conf">
