@@ -239,14 +239,29 @@ class PendenciasDoCadastro
     /**
      * As pendências do filtro. `cartao`: 1, 2 ou 3 (prioridade, das abertas),
      * 'enviada', 'certa', 'corrigida' ou nulo (todas as abertas).
+     *
+     * @param  array{origem?:?string, tipo?:?string, de?:?string, ate?:?string}  $mais  o botão de filtros
      */
-    public function consulta(?string $codigo, ?string $cartao = null, ?string $busca = null): Builder
+    public function consulta(?string $codigo, ?string $cartao = null, ?string $busca = null, array $mais = []): Builder
     {
-        $q = DB::table('cadastro_pendencias')
-            ->when($codigo !== null, fn ($q) => $q->where('inscricao', 'like', self::prefixo((string) $codigo) . '%'));
+        $q = $this->filtrada($codigo, $busca, $mais);
         in_array($cartao, ['enviada', 'certa', 'corrigida'], true)
             ? $q->where('situacao', $cartao)
             : $q->where('situacao', 'aberta')->when($cartao, fn ($q) => $q->where('prioridade', (int) $cartao));
+
+        return $q->orderBy('prioridade')->orderBy('inscricao');
+    }
+
+    /** Tudo do filtro menos o cartão. As datas são os dias de Mato Grosso; o banco guarda em UTC. */
+    private function filtrada(?string $codigo, ?string $busca, array $mais): Builder
+    {
+        $dia = fn (string $d, int $soma) => \Illuminate\Support\Carbon::parse($d, 'America/Cuiaba')->startOfDay()->addDays($soma)->utc();
+        $q = DB::table('cadastro_pendencias')
+            ->when($codigo !== null, fn ($q) => $q->where('inscricao', 'like', self::prefixo((string) $codigo) . '%'))
+            ->when($mais['origem'] ?? null, fn ($q, $o) => $q->where('origem', $o))
+            ->when($mais['tipo'] ?? null, fn ($q, $t) => $q->where('tipo', $t))
+            ->when($mais['de'] ?? null, fn ($q, $d) => $q->where('created_at', '>=', $dia($d, 0)))
+            ->when($mais['ate'] ?? null, fn ($q, $d) => $q->where('created_at', '<', $dia($d, 1)));
         foreach (preg_split('/\s+/', trim((string) $busca), -1, PREG_SPLIT_NO_EMPTY) as $t) {
             $t = addcslashes($t, '%_\\');
             $dig = preg_replace('/\D/', '', $t);
@@ -255,15 +270,28 @@ class PendenciasDoCadastro
                 ->when($dig !== '' && preg_match('/^[\d.\-]+$/', $t), fn ($s) => $s->orWhere('inscricao', 'like', "%{$dig}%")));
         }
 
-        return $q->orderBy('prioridade')->orderBy('inscricao');
+        return $q;
+    }
+
+    /**
+     * Quantos casos cada escolha do filtro traria, com o resto do filtro valendo.
+     *
+     * @return array{total:int, origem:array<string,int>, tipo:array<string,int>}
+     */
+    public function opcoes(?string $codigo, ?string $cartao, ?string $busca, array $mais): array
+    {
+        $conta = fn (string $campo) => $this->consulta($codigo, $cartao, $busca, [$campo => null] + $mais)->reorder()
+            ->selectRaw("{$campo} k, COUNT(*) n")->groupBy($campo)->pluck('n', 'k')->map(fn ($n) => (int) $n)->all();
+
+        return ['total' => $this->consulta($codigo, $cartao, $busca, $mais)->count(),
+            'origem' => $conta('origem'), 'tipo' => $conta('tipo')];
     }
 
     /** @return array{1:int,2:int,3:int,enviada:int,certa:int,corrigida:int} */
-    public function contagens(?string $codigo): array
+    public function contagens(?string $codigo, ?string $busca = null, array $mais = []): array
     {
         $r = ['1' => 0, '2' => 0, '3' => 0, 'enviada' => 0, 'certa' => 0, 'corrigida' => 0];
-        foreach (DB::table('cadastro_pendencias')
-            ->when($codigo !== null, fn ($q) => $q->where('inscricao', 'like', self::prefixo((string) $codigo) . '%'))
+        foreach ($this->filtrada($codigo, $busca, $mais)
             ->selectRaw("IF(situacao = 'aberta', prioridade, situacao) k, COUNT(*) n")->groupBy('k')->pluck('n', 'k') as $k => $n) {
             $r[(string) $k] = (int) $n;
         }

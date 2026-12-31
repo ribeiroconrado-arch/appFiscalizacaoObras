@@ -14,6 +14,14 @@ const errosCad = {
   /** @type {string|null} cartão ligado: '1','2','3','enviada','certa','corrigida' (null = a conferir) */
   cartao: null,
   busca: '',
+  /** O botão de filtros: `filtros` é o que vale na lista; `rascunho`, o que está nos campos até o Buscar. */
+  filtros: { origem: '', tipo: '', de: '', ate_dia: '' },
+  rascunho: { origem: '', tipo: '', de: '', ate_dia: '' },
+  filtrosAbertos: false,
+  /** @type {Object|null} quantos casos cada escolha traria, para o rascunho */
+  opcoes: null,
+  /** A escolha do modelo do PDF está à vista? */
+  modelosAbertos: false,
   /** @type {Object|null} a última resposta */
   dados: null,
   pedido: 0,
@@ -47,7 +55,82 @@ const _ecFiltro = () => {
   const q = { bairro: errosCad.bairro || '' }
   if (errosCad.cartao) q.cartao = errosCad.cartao
   if (errosCad.busca.trim()) q.busca = errosCad.busca.trim()
+  for (const [k, v] of Object.entries(errosCad.filtros)) if (v) q[k] = v
   return q
+}
+
+const EC_ORIGENS = { curador: 'Curadoria do mapa', regra: 'Verificação automática' }
+
+/** Os campos do filtro, com a quantidade de cada escolha. O tipo só existe no que a verificação automática achou. */
+function _ecHtmlFiltros() {
+  const r = errosCad.rascunho, o = errosCad.opcoes || { total: 0, origem: {}, tipo: [] }
+  const n = v => Number(v || 0).toLocaleString('pt-BR')
+  const soma = Object.values(o.origem).reduce((s, v) => s + v, 0)
+  const tipos = o.tipo.some(t => t.tipo === r.tipo) || !r.tipo ? o.tipo : [...o.tipo, { tipo: r.tipo, rotulo: errosCad.rotuloTipo || r.tipo, n: 0 }]
+  const curadoria = r.origem === 'curador'
+  const op = (v, rot, atual) => `<option value="${esc(v)}" ${v === atual ? 'selected' : ''}>${esc(rot)}</option>`
+  return `
+    <label class="ec-campo">Quem encontrou<select id="ec-origem" onchange="_ecRascunho('origem', this.value)">
+      ${op('', `Todos (${n(soma)})`, r.origem)}${Object.entries(EC_ORIGENS).map(([k, rot]) => op(k, `${rot} (${n(o.origem[k])})`, r.origem)).join('')}</select></label>
+    <label class="ec-campo">O que está errado<select id="ec-tipo" ${curadoria ? 'disabled' : ''} onchange="_ecRascunho('tipo', this.value)">
+      ${curadoria ? '<option value="">Descrito em cada caso</option>'
+        : op('', `Todos (${n(o.tipo.reduce((s, t) => s + t.n, 0))})`, r.tipo) + tipos.map(t => op(t.tipo, `${t.rotulo} (${n(t.n)})`, r.tipo)).join('')}</select></label>
+    <label class="ec-campo">De<input type="date" id="ec-de" value="${esc(r.de)}" onchange="_ecRascunho('de', this.value)"></label>
+    <label class="ec-campo">Até<input type="date" id="ec-ate" value="${esc(r.ate_dia)}" onchange="_ecRascunho('ate_dia', this.value)"></label>
+    <div class="btn-row ec-filtros-acoes"><button type="button" class="btn" onclick="_ecLimparFiltros()">Limpar</button>
+      <button type="button" class="btn primary" onclick="_ecAplicarFiltros()">Buscar · ${n(o.total)}</button></div>`
+}
+
+function _ecAlternarFiltros() {
+  errosCad.filtrosAbertos = !errosCad.filtrosAbertos
+  errosCad.rascunho = { ...errosCad.filtros }
+  errosCad.opcoes = errosCad.dados?.opcoes || null
+  pintarErrosDoCadastro()
+}
+
+/** Uma escolha nos campos: refaz as quantidades. A lista só muda no Buscar. */
+async function _ecRascunho(campo, valor) {
+  const r = errosCad.rascunho
+  r[campo] = valor
+  if (campo === 'origem' && valor === 'curador') r.tipo = ''
+  if (campo === 'tipo') errosCad.rotuloTipo = errosCad.opcoes?.tipo.find(t => t.tipo === valor)?.rotulo
+  const q = _ecFiltro()
+  for (const [k, v] of Object.entries(r)) { if (v) q[k] = v; else delete q[k] }
+  const pedido = errosCad.pedidoOpcoes = (errosCad.pedidoOpcoes || 0) + 1
+  try {
+    const o = await _confPedir('/api/conferencias/cadastro/opcoes?' + new URLSearchParams(q))
+    if (pedido !== errosCad.pedidoOpcoes) return
+    errosCad.opcoes = o
+  } catch (e) { toast(e.message, 'err'); return }
+  const alvo = document.getElementById('ec-filtros')
+  if (!alvo) return
+  const foco = document.activeElement?.id
+  alvo.innerHTML = _ecHtmlFiltros()
+  if (foco) document.getElementById(foco)?.focus()
+}
+
+function _ecAplicarFiltros() {
+  const r = errosCad.rascunho
+  if (r.de && r.ate_dia && r.de > r.ate_dia) { toast('A data "De" é depois da data "Até".', 'err'); return }
+  errosCad.filtros = { ...r }
+  errosCad.rascunho = { ...r }
+  carregarErrosDoCadastro()
+}
+
+function _ecLimparFiltros() {
+  errosCad.filtros = { origem: '', tipo: '', de: '', ate_dia: '' }
+  errosCad.rascunho = { ...errosCad.filtros }
+  errosCad.busca = ''
+  errosCad.cartao = null
+  carregarErrosDoCadastro()
+}
+
+/** O filtro em uso, por extenso, ao lado da contagem. */
+function _ecFiltroPorExtenso() {
+  const f = errosCad.filtros, achado = errosCad.dados?.total === 1 ? 'encontrado' : 'encontrados'
+  return [f.origem && `${achado} na ${EC_ORIGENS[f.origem].toLowerCase()}`,
+    f.tipo && `"${errosCad.dados?.opcoes?.tipo.find(t => t.tipo === f.tipo)?.rotulo || errosCad.rotuloTipo || f.tipo}"`,
+    f.de && 'de ' + dataBR(f.de), f.ate_dia && 'até ' + dataBR(f.ate_dia)].filter(Boolean).join(', ')
 }
 
 async function carregarErrosDoCadastro() {
@@ -56,7 +139,12 @@ async function carregarErrosDoCadastro() {
     const d = await _confPedir('/api/conferencias/cadastro?' + new URLSearchParams(_ecFiltro()))
     if (pedido !== errosCad.pedido || confState.aba !== 'cadastro') return   // já pediram outra coisa
     errosCad.dados = d
+    errosCad.opcoes = d.opcoes
+    errosCad.modelosAbertos = false
     pintarErrosDoCadastro()
+    // Escolha ainda não buscada fica nos campos, com as quantidades dela.
+    const r = errosCad.rascunho
+    if (Object.keys(r).some(k => r[k] !== errosCad.filtros[k])) _ecRascunho('origem', r.origem)
   } catch (e) {
     if (pedido !== errosCad.pedido) return
     errosCad.dados = { erro: e.message, linhas: [], contagens: {}, total: 0 }
@@ -69,6 +157,7 @@ function pintarErrosDoCadastro() {
   const d = errosCad.dados, c = d?.contagens || {}
   const n = v => Number(v || 0).toLocaleString('pt-BR')
   const todos = errosCad.bairro === ''
+  const usados = Object.values(errosCad.filtros).filter(Boolean).length
   const rolagem = _confRolavel()?.scrollTop ?? 0
   const foco = document.activeElement?.id === 'ec-busca' ? document.activeElement.selectionStart : null
 
@@ -91,6 +180,7 @@ function pintarErrosDoCadastro() {
       <td><b>Q ${esc(p.quadra)} · L ${esc(p.lote)}</b><div class="imp-sub mono">${esc(p.inscricao)}</div>${todos ? `<div class="imp-sub">${esc(p.bairro || '')}</div>` : ''}</td>
       <td><span class="badge ${cor}">${rot}</span></td>
       <td class="jt-quebra"><b>${esc(p.tipo)}</b><div>${esc(p.motivo)}</div>
+        ${p.encontrado_em ? `<div class="imp-sub">${p.curador ? 'Curadoria do mapa' : 'Verificação automática'} · encontrado em ${esc(p.encontrado_em)}</div>` : ''}
         ${detalhe ? `<div class="imp-sub">${detalhe}</div>` : ''}${p.conferir ? `<div class="imp-sub">Conferir: ${esc(p.conferir)}</div>` : ''}${andamento}</td>
       <td>${sit}</td>
       <td class="jt-acoes">${alvo ? `<button type="button" class="btn sm" onclick="_ecVerNoMapa(${Number(alvo)}, ${!p.lote_id})">${p.lote_id ? 'Ver no mapa' : 'Ver a quadra'}</button>` : ''}</td></tr>`
@@ -99,7 +189,7 @@ function pintarErrosDoCadastro() {
   const vazio = !d ? '<div class="vazio-msg">Carregando…</div>'
     : d.erro ? `<div class="cad-nota cad-erro">${esc(d.erro)}</div>`
       : d.nunca ? '<p class="imp-expl">O cadastro ainda não foi verificado. Toque em <b>Verificar agora</b>.</p>'
-        : `<div class="cad-nota imp-nota">${errosCad.busca.trim() ? 'Nenhum caso com o que foi pesquisado.' : 'Nenhum caso aqui.'}</div>`
+        : `<div class="cad-nota imp-nota">${errosCad.busca.trim() ? 'Nenhum caso com o que foi pesquisado.' : usados ? 'Nenhum caso com estes filtros.' : 'Nenhum caso aqui.'}</div>`
 
   _confCorpo(`
    <div class="jt imp-ficha">
@@ -120,7 +210,12 @@ function pintarErrosDoCadastro() {
       <div class="jt-linha"><label class="jt-busca" for="ec-busca">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
         <input type="search" id="ec-busca" placeholder="Pesquisar por inscrição, rua, bairro ou motivo" autocomplete="off" value="${esc(errosCad.busca)}" oninput="_ecBuscar(this.value)">
-      </label><span class="jt-conta" aria-live="polite">${d && !d.erro ? `${n(d.total)} caso${d.total === 1 ? '' : 's'}` : ''}</span></div>
+      </label><button type="button" class="bs-mais ec-mais-filtros${errosCad.filtrosAbertos ? ' aberto' : ''}" onclick="_ecAlternarFiltros()"
+          title="Filtros" aria-label="Filtros" aria-expanded="${errosCad.filtrosAbertos}" aria-controls="ec-filtros">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18M7 12h10M11 18h2"/></svg>
+          ${usados ? `<span class="filtro-cont">${usados}</span>` : ''}</button>
+        <span class="jt-conta" aria-live="polite">${d && !d.erro ? `${n(d.total)} caso${d.total === 1 ? '' : 's'}${usados ? ' ' + esc(_ecFiltroPorExtenso()) : ''}` : ''}</span></div>
+      <div class="ec-filtros" id="ec-filtros" ${errosCad.filtrosAbertos ? '' : 'hidden'}>${errosCad.filtrosAbertos ? _ecHtmlFiltros() : ''}</div>
     </div>
     <div class="jt-rolagem">
       ${d?.linhas?.length ? `
@@ -129,11 +224,15 @@ function pintarErrosDoCadastro() {
           <tbody>${d.linhas.map(linha).join('')}</tbody></table>
         ${d.total > d.linhas.length ? `<div class="imp-sub ec-mais">Mostrando ${n(d.linhas.length)} de ${n(d.total)}. A planilha traz todos.</div>` : ''}` : vazio}
     </div>
+    ${errosCad.modelosAbertos && d?.total ? `<div class="ec-modelos" id="ec-modelos" role="group" aria-label="Modelo do PDF">
+      <button type="button" onclick="_ecPdf('resumido')"><b>Resumido</b><span>Lotes da mesma rua com o mesmo problema numa linha só. Para ir com o ofício.</span></button>
+      <button type="button" onclick="_ecPdf('resposta')"><b>Com espaço para resposta</b><span>Um imóvel por linha, para o tributário responder e devolver assinado.</span></button></div>` : ''}
     <div class="jt-rodape">
-      <span class="imp-sub">São suspeitas, não erros confirmados. A lista e a planilha não trazem dados do proprietário.</span>
+      <span class="imp-sub">São suspeitas, não erros confirmados. A lista, a planilha e o PDF não trazem dados do proprietário.</span>
       <div class="btn-row imp-acoes">
         <button type="button" class="btn" onclick="fModalBtn('m-conferencia')">Fechar</button>
-        ${d?.total ? '<button type="button" class="btn primary" onclick="_ecPlanilha()">Baixar planilha</button>' : ''}
+        ${d?.total ? '<button type="button" class="btn" onclick="_ecPlanilha()">Baixar planilha</button>' : ''}
+        ${d?.total ? `<button type="button" class="btn primary" onclick="_ecEscolherModelo()" aria-expanded="${errosCad.modelosAbertos}" aria-controls="ec-modelos">Gerar PDF</button>` : ''}
       </div>
     </div>
    </div>`)
@@ -216,20 +315,44 @@ async function _ecPlanilha() {
     a.download = r.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] || 'erros-do-cadastro.xlsx'
     a.click()
     setTimeout(() => URL.revokeObjectURL(url), 10000)
-    if (['enviada', 'certa', 'corrigida'].includes(filtro.cartao)) return
-    const total = errosCad.dados?.total || 0
-    confirmarAcao({
-      titulo: 'Marcar como enviados?',
-      mensagem: `A planilha saiu com ${total.toLocaleString('pt-BR')} caso(s). Se ela já vai para o tributário, marque todos como enviados. Dá para mudar depois, um a um.`,
-      textoBtn: 'Marcar como enviados',
-      onConfirm: async () => {
-        try {
-          toast((await _ecEnviar('/api/conferencias/cadastro/marcar', { ...filtro, todos: true, ate, situacao: 'enviada' })).message)
-          carregarErrosDoCadastro()
-        } catch (e) { toast(e.message, 'err') }
-      },
-    })
+    _ecOferecerEnviados('A planilha', filtro, ate)
   } catch (e) { toast(e.message, 'err') }
+}
+
+function _ecEscolherModelo() {
+  errosCad.modelosAbertos = !errosCad.modelosAbertos
+  // No celular os campos do filtro já ocupam a janela: fecham para a escolha caber.
+  if (errosCad.modelosAbertos && matchMedia('(max-width:760px)').matches) errosCad.filtrosAbertos = false
+  pintarErrosDoCadastro()
+  document.getElementById('ec-modelos')?.scrollIntoView({ block: 'end' })
+}
+
+/** O PDF do filtro, num dos dois modelos; depois, a mesma pergunta da planilha. @param {'resumido'|'resposta'} modelo */
+function _ecPdf(modelo) {
+  const filtro = _ecFiltro(), ate = errosCad.dados?.ultimo || 0
+  const abriu = VisorPdf.abrirOuAba({ url: '/conferencias/cadastro/pdf?' + new URLSearchParams({ ...filtro, modelo, ate }), titulo: 'Erros do cadastro' })
+  errosCad.modelosAbertos = false
+  pintarErrosDoCadastro()
+  if (!abriu) { toast('O navegador bloqueou a nova aba. Libere e tente de novo.', 'err'); return }
+  // No celular o PDF abre por cima desta janela: a pergunta ficaria no caminho dele.
+  if (!document.querySelector('.vpdf')) _ecOferecerEnviados('O PDF', filtro, ate)
+}
+
+/** O que saiu daqui vai para o tributário? Marca só os casos em aberto que estavam no arquivo. */
+function _ecOferecerEnviados(oQue, filtro, ate) {
+  if (['enviada', 'certa', 'corrigida'].includes(filtro.cartao)) return
+  const total = errosCad.dados?.total || 0
+  confirmarAcao({
+    titulo: 'Marcar como enviados?',
+    mensagem: `${oQue} saiu com ${total.toLocaleString('pt-BR')} caso(s). Se já vai para o tributário, marque todos como enviados. Dá para mudar depois, um a um.`,
+    textoBtn: 'Marcar como enviados',
+    onConfirm: async () => {
+      try {
+        toast((await _ecEnviar('/api/conferencias/cadastro/marcar', { ...filtro, todos: true, ate, situacao: 'enviada' })).message)
+        carregarErrosDoCadastro()
+      } catch (e) { toast(e.message, 'err') }
+    },
+  })
 }
 
 // ── DA PRIMEIRA ABA PARA ESTA ────────────────────────────────

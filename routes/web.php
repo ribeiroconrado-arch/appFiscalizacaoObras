@@ -246,6 +246,7 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
         Route::post('/conferencias/justificar', [\App\Http\Controllers\ConferenciaBairroController::class, 'justificar']);
         // A segunda aba: o que parece errado no próprio cadastro, para o tributário.
         Route::get('/conferencias/cadastro', [\App\Http\Controllers\PendenciasDoCadastroController::class, 'index']);
+        Route::get('/conferencias/cadastro/opcoes', [\App\Http\Controllers\PendenciasDoCadastroController::class, 'opcoes']);
         Route::post('/conferencias/cadastro/atualizar', [\App\Http\Controllers\PendenciasDoCadastroController::class, 'atualizar'])->middleware('throttle:pesado');
         Route::post('/conferencias/cadastro/marcar', [\App\Http\Controllers\PendenciasDoCadastroController::class, 'marcar']);
         Route::post('/conferencias/cadastro/apontar', [\App\Http\Controllers\PendenciasDoCadastroController::class, 'apontar']);
@@ -509,6 +510,8 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
         ->middleware('throttle:pesado')->name('conferencia.bairro.pdf');
     Route::get('/conferencias/cadastro/planilha', [\App\Http\Controllers\PendenciasDoCadastroController::class, 'planilha'])
         ->middleware('throttle:pesado')->name('conferencia.cadastro.planilha');
+    Route::get('/conferencias/cadastro/pdf', [\App\Http\Controllers\PendenciasDoCadastroController::class, 'pdf'])
+        ->middleware('throttle:pesado')->name('conferencia.cadastro.pdf');
     Route::get('/importacoes/{importacao}/divergencias.pdf', [ImportacaoController::class, 'divergenciasPdf'])
         ->middleware('throttle:pesado')->name('importacao.divergencias.pdf');
     });

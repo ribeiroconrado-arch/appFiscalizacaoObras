@@ -139,6 +139,38 @@ try {
     confere($caso($a)->situacao === 'enviada' && $caso($b)->situacao === 'enviada', 'marcar a planilha como enviada');
     confere($http($curador, 'POST', '/api/conferencias/cadastro/marcar', ['todos' => true, 'situacao' => 'certa', 'motivo' => 'tudo certo mesmo'])->getStatusCode() === 422, 'em conjunto só se marca como enviado');
 
+    // ── filtros e PDF (31/12/2026) ──
+    $svc->marcar([$id, (int) $caso($b)->id], 'aberta', null);
+    // 23h30 de 10/12 em Mato Grosso já é dia 11 em UTC, que é o que o banco guarda.
+    DB::table('cadastro_pendencias')->where('id', $id)->update(['origem' => 'curador', 'tipo' => 'curador', 'created_at' => '2026-12-11 03:30:00', 'motivo' => 'Testada a conferir na matrícula']);
+    DB::table('cadastro_pendencias')->where('inscricao', $b)->update(['created_at' => '2026-12-20 15:00:00']);
+    $tipoB = $caso($b)->tipo;
+    $lista = fn (array $f) => $json($http($curador, 'GET', '/api/conferencias/cadastro', $f + ['bairro' => $bairroMapa]));
+    confere($lista(['origem' => 'curador'])['total'] === 1 && $lista(['origem' => 'curador'])['linhas'][0]['encontrado_em'] === '10/12/2026', 'filtro de quem encontrou, com o dia de Mato Grosso');
+    confere($lista(['de' => '2026-12-10', 'ate_dia' => '2026-12-10'])['total'] === 1 && $lista(['de' => '2026-12-11'])['total'] === 1 && $lista(['ate_dia' => '2026-12-09'])['total'] === 0, 'de e até contam o dia inteiro');
+    $o = $lista(['origem' => 'curador'])['opcoes'];
+    confere($o['total'] === 1 && $o['origem'] === ['curador' => 1, 'regra' => 1] && array_column($o['tipo'], 'n', 'tipo') === ['curador' => 1], 'cada escolha conta com o resto do filtro valendo');
+    confere($json($http($curador, 'GET', '/api/conferencias/cadastro/opcoes', ['bairro' => $bairroMapa, 'tipo' => $tipoB]))['total'] === 1, 'as quantidades sem buscar a lista');
+    confere(array_sum($lista(['origem' => 'curador'])['contagens']) === 1, 'os cartões seguem o filtro');
+    confere($http($curador, 'GET', '/api/conferencias/cadastro', ['de' => '10/12/2026'])->getStatusCode() === 422, 'data fora do formato é recusada');
+    foreach (['resumido', 'resposta'] as $modelo) {
+        $p = $http($curador, 'GET', '/conferencias/cadastro/pdf', ['bairro' => $bairroMapa, 'modelo' => $modelo]);
+        confere($p->getStatusCode() === 200 && str_starts_with((string) $p->getContent(), '%PDF'), "PDF {$modelo}");
+    }
+    confere($http($outro, 'GET', '/conferencias/cadastro/pdf', ['modelo' => 'resumido'])->getStatusCode() === 403
+        && $http($outro, 'GET', '/api/conferencias/cadastro/opcoes')->getStatusCode() === 403, 'PDF e quantidades só para o curador');
+    $caso3 = fn (int $n, string $motivo) => (object) ['id' => $n, 'inscricao' => $pre . '997' . str_pad((string) $n, 4, '0', STR_PAD_LEFT) . '000', 'nome_bairro' => null, 'tipo' => 'curador',
+        'origem' => 'curador', 'motivo' => $motivo, 'conferir' => 'x', 'dados' => json_encode(['logradouro' => 'RUA A', 'numero' => $n === 2 ? null : (string) $n])];
+    $tres = collect([$caso3(1, 'Mesmo problema'), $caso3(2, 'Mesmo problema'), $caso3(3, 'Outro')]);
+    $res = App\Services\ErrosDoCadastroPdf::bairros($tres, 'resumido')[0];
+    confere(count($res['linhas']) === 2 && $res['total'] === 3 && $res['linhas'][0]['endereco'] === 'RUA A, 1, s/n', 'o resumido junta o mesmo problema da mesma rua');
+    confere(count(App\Services\ErrosDoCadastroPdf::bairros($tres, 'resposta')[0]['linhas']) === 3, 'o de resposta tem um imóvel por linha');
+    confere(! str_starts_with($res['nome'], 'Bairro '), 'o nome do bairro sai do código da inscrição');
+    $http($curador, 'POST', '/api/conferencias/cadastro/marcar', ['todos' => true, 'bairro' => $bairroMapa, 'origem' => 'curador', 'situacao' => 'enviada']);
+    confere($caso($a)->situacao === 'enviada' && $caso($b)->situacao === 'aberta', 'marcar todos respeita os filtros');
+    DB::table('cadastro_pendencias')->where('id', $id)->update(['origem' => 'regra', 'tipo' => 'digito']);
+    $svc->marcar([(int) $caso($b)->id], 'enviada', null);
+
     $grava($a, ['area_terreno_m2' => 12000]);
     $svc->atualizar();
     confere($caso($a)->situacao === 'corrigida' && $caso($a)->situacao_motivo === 'O cadastro foi alterado' && $caso($b)->situacao === 'enviada', 'a carga corrigida fecha o caso sozinha, e só ele');

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Cadastro\BairrosDoDesenho;
 use App\Cadastro\ErrosDoCadastro;
+use App\Services\ErrosDoCadastroPdf;
 use App\Services\PendenciasDoCadastro;
 use App\Support\InscricaoImobiliaria;
 use App\Support\PlanilhaXlsx;
@@ -20,7 +21,9 @@ use RuntimeException;
  *   POST /api/conferencias/cadastro/atualizar   verifica de novo
  *   POST /api/conferencias/cadastro/marcar      andamento: por ids, ou todos os do filtro
  *   POST /api/conferencias/cadastro/apontar     pendência do mapa é erro do cadastro (ou desfaz)
+ *   GET  /api/conferencias/cadastro/opcoes      quantos casos cada escolha do filtro traria
  *   GET  /conferencias/cadastro/planilha        o que está no filtro, em .xlsx
+ *   GET  /conferencias/cadastro/pdf             o mesmo, em PDF para o Setor de Tributação
  */
 class PendenciasDoCadastroController extends Controller
 {
@@ -33,7 +36,23 @@ class PendenciasDoCadastroController extends Controller
         'bairro' => ['nullable', 'string', 'max:160'],
         'cartao' => ['nullable', 'in:1,2,3,enviada,certa,corrigida'],
         'busca'  => ['nullable', 'string', 'max:120'],
+        'origem' => ['nullable', 'in:curador,regra'],
+        'tipo'   => ['nullable', 'string', 'max:40'],
+        'de'     => ['nullable', 'date_format:Y-m-d'],
+        'ate_dia' => ['nullable', 'date_format:Y-m-d'],
     ];
+
+    /**
+     * O filtro da tela, na ordem de PendenciasDoCadastro::consulta. Um lugar só:
+     * lista, planilha, PDF e "marcar todos" têm de falar dos mesmos casos.
+     *
+     * @return array{0:?string,1:?string,2:?string,3:array<string,?string>}
+     */
+    private function filtro(array $d): array
+    {
+        return [$this->codigo($d['bairro'] ?? null), $d['cartao'] ?? null, $d['busca'] ?? null,
+            ['origem' => $d['origem'] ?? null, 'tipo' => $d['tipo'] ?? null, 'de' => $d['de'] ?? null, 'ate' => $d['ate_dia'] ?? null]];
+    }
 
     private function exigirCurador(Request $r): void
     {
@@ -55,9 +74,10 @@ class PendenciasDoCadastroController extends Controller
     {
         $this->exigirCurador($r);
         $d = $r->validate(self::FILTRO);
-        $codigo = $this->codigo($d['bairro'] ?? null);
-        $q = $this->pendencias->consulta($codigo, $d['cartao'] ?? null, $d['busca'] ?? null);
+        [$codigo, $cartao, $busca, $mais] = $this->filtro($d);
+        $q = $this->pendencias->consulta($codigo, $cartao, $busca, $mais);
         $total = (clone $q)->count();
+        $ultimo = (int) (clone $q)->reorder()->max('id');
         $linhas = $q->limit(self::NA_TELA)->get();
 
         // "Ver no mapa": o lote da inscrição ou, sem ele, um lote da mesma quadra.
@@ -74,8 +94,11 @@ class PendenciasDoCadastroController extends Controller
         $nomes = $nomes->isEmpty() ? collect() : DB::table('users')->whereIn('id', $nomes)->pluck('name', 'id');
 
         return response()->json([
-            'contagens' => $this->pendencias->contagens($codigo),
+            'contagens' => $this->pendencias->contagens($codigo, $busca, $mais),
+            'opcoes'    => $this->comOsTipos($this->pendencias->opcoes($codigo, $cartao, $busca, $mais)),
             'total'     => $total,
+            // Para o PDF e o "marcar como enviados" falarem só do que a tela contou.
+            'ultimo'    => $ultimo,
             'nunca'     => ! DB::table('cadastro_pendencias')->exists(),
             'linhas'    => $linhas->map(function ($p) use ($lotes, &$quadras, $nomes) {
                 $i = (string) $p->inscricao;
@@ -98,10 +121,28 @@ class PendenciasDoCadastroController extends Controller
                     'situacao_por' => $p->situacao_em ? ($nomes[$p->user_id] ?? 'sistema') : null,
                     'situacao_em' => $p->situacao_em ? date('d/m/Y', strtotime($p->situacao_em)) : null,
                     'curador' => $p->origem === 'curador',
+                    'encontrado_em' => $p->created_at ? \Illuminate\Support\Carbon::parse($p->created_at)->setTimezone('America/Cuiaba')->format('d/m/Y') : null,
                     'lote_id' => $lote, 'quadra_lote_id' => $lote ? null : ($quadras[$quadra] ?: null),
                 ];
             })->values(),
         ]);
+    }
+
+    public function opcoes(Request $r): JsonResponse
+    {
+        $this->exigirCurador($r);
+
+        return response()->json($this->comOsTipos($this->pendencias->opcoes(...$this->filtro($r->validate(self::FILTRO)))));
+    }
+
+    /** As contagens por tipo com o nome de cada um, do que tem mais casos ao que tem menos. */
+    private function comOsTipos(array $o): array
+    {
+        arsort($o['tipo']);
+        $o['tipo'] = array_map(fn ($t, $n) => ['tipo' => (string) $t, 'rotulo' => ErrosDoCadastro::TIPOS[$t] ?? $t, 'n' => $n],
+            array_keys($o['tipo']), $o['tipo']);
+
+        return $o;
     }
 
     public function atualizar(Request $r): JsonResponse
@@ -133,7 +174,7 @@ class PendenciasDoCadastroController extends Controller
             return response()->json(['message' => 'Em conjunto, só dá para marcar como enviado.'], 422);
         }
         $ids = ! empty($d['todos'])
-            ? $this->pendencias->consulta($this->codigo($d['bairro'] ?? null), $d['cartao'] ?? null, $d['busca'] ?? null)
+            ? $this->pendencias->consulta(...$this->filtro($d))
                 ->where('situacao', 'aberta')->when($d['ate'] ?? null, fn ($q, $ate) => $q->where('id', '<=', $ate))
                 ->pluck('id')->all()
             : $d['ids'];
@@ -195,14 +236,47 @@ class PendenciasDoCadastroController extends Controller
         };
     }
 
+    /** GET /conferencias/cadastro/pdf?modelo=resumido|resposta&… — os casos do filtro (ErrosDoCadastroPdf). */
+    public function pdf(Request $r, ErrosDoCadastroPdf $pdf): \Symfony\Component\HttpFoundation\Response
+    {
+        $this->exigirCurador($r);
+        $d = $r->validate(self::FILTRO + [
+            'modelo' => ['required', 'in:' . implode(',', ErrosDoCadastroPdf::MODELOS)],
+            'ate'    => ['nullable', 'integer'],
+        ]);
+        [$codigo, $cartao, $busca, $mais] = $this->filtro($d);
+        $casos = $this->pendencias->consulta($codigo, $cartao, $busca, $mais)
+            ->when($d['ate'] ?? null, fn ($q, $ate) => $q->where('id', '<=', $ate))
+            ->get(['id', 'inscricao', 'nome_bairro', 'tipo', 'origem', 'motivo', 'conferir', 'dados']);
+
+        $dia = fn (string $v) => implode('/', array_reverse(explode('-', $v)));
+        $n = $casos->count();
+        $escolhas = array_filter([
+            ['1' => 'prioridade alta', '2' => 'prioridade média', '3' => 'prioridade baixa', 'enviada' => 'já enviados',
+                'certa' => 'marcados como "está certo assim"', 'corrigida' => 'corrigidos'][$cartao ?? ''] ?? null,
+            $mais['tipo'] ? '"' . (ErrosDoCadastro::TIPOS[$mais['tipo']] ?? $mais['tipo']) . '"' : null,
+            $mais['de'] ? 'de ' . $dia($mais['de']) : null,
+            $mais['ate'] ? 'até ' . $dia($mais['ate']) : null,
+            trim((string) $busca) !== '' ? 'pesquisa "' . trim($busca) . '"' : null,
+        ]);
+        $bairro = $codigo === null ? null
+            : (DB::table('cadastro_bairros')->where('codigo', $codigo)->value('nome_cadastro') ?: $d['bairro']);
+        $achado = ['curador' => 'na curadoria do mapa', 'regra' => 'na verificação automática'][$mais['origem'] ?? ''] ?? null;
+        $texto = number_format($n, 0, ',', '.') . ($n === 1 ? ' caso' : ' casos')
+            . ($achado ? ($n === 1 ? ' encontrado ' : ' encontrados ') . $achado : '') . ($escolhas ? ': ' . implode(', ', $escolhas) : '')
+            . ' · ' . ($bairro ?? 'todos os bairros');
+
+        return $pdf->gerar($casos, $d['modelo'], $texto, ($mais['origem'] ?? null) === 'curador',
+            'erros-do-cadastro-' . \Illuminate\Support\Str::slug($bairro ?? 'todos-os-bairros') . '-' . now('America/Cuiaba')->format('Y-m-d') . '.pdf');
+    }
+
     public function planilha(Request $r): \Symfony\Component\HttpFoundation\Response
     {
         $this->exigirCurador($r);
         $d = $r->validate(self::FILTRO);
-        $codigo = $this->codigo($d['bairro'] ?? null);
         $prio = [1 => '1 - alta', 2 => '2 - média', 3 => '3 - baixa'];
         $sit = ['aberta' => 'A conferir', 'enviada' => 'Enviado ao tributário', 'certa' => 'Está certo assim', 'corrigida' => 'Corrigido'];
-        $casos = $this->pendencias->consulta($codigo, $d['cartao'] ?? null, $d['busca'] ?? null)->get();
+        $casos = $this->pendencias->consulta(...$this->filtro($d))->get();
         $linhas = $casos->map(function ($p) use ($prio, $sit) {
             $x = json_decode($p->dados ?? '[]', true) + array_fill_keys(['mapa', 'area', 'testada', 'fundo', 'direito', 'esquerdo', 'medidas', 'logradouro', 'numero'], null);
             $i = (string) $p->inscricao;
