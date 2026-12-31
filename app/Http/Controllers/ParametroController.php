@@ -86,6 +86,7 @@ class ParametroController extends Controller
                     'id' => $b->id, 'codigo' => $b->codigo,
                     'nome_cadastro' => $b->nome_cadastro, 'nome_gis' => $b->nome_gis,
                     'apelido' => $b->apelido,
+                    'abreviacao' => $b->abreviacao,
                     // Calculados: a aprovação mais antiga da lista de atos.
                     'ato_aprovacao' => $b->ato_aprovacao,
                     'data_aprovacao' => $b->data_aprovacao?->format('Y-m-d'),
@@ -440,6 +441,7 @@ class ParametroController extends Controller
             'nome_gis'      => ['nullable', 'string', 'max:160',
                 Rule::unique('cadastro_bairros', 'nome_gis')->ignore($r->input('id'))],
             'apelido'       => ['nullable', 'string', 'max:160'],
+            'abreviacao'    => ['sometimes', 'nullable', 'string', 'max:24'],
             // OS ATOS DO BAIRRO (18/11/2026): a lista inteira, como está na
             // tela. Ausente = não mexe nos atos; vazia = tira todos.
             'atos'              => ['sometimes', 'array', 'max:60'],
@@ -460,6 +462,7 @@ class ParametroController extends Controller
             'codigo'        => 'código',
             'nome_cadastro' => 'nome no cadastro',
             'nome_gis'      => 'nome no desenho',
+            'abreviacao'    => 'abreviação',
             'atos.*.ato'    => 'lei ou decreto',
             'atos.*.data'   => 'data do ato',
             'atos.*.area_m2' => 'área do ato',
@@ -491,6 +494,9 @@ class ParametroController extends Controller
                 'nome_cadastro' => $d['nome_cadastro'],
                 'nome_gis'      => $novo,
                 'apelido'       => trim((string) ($d['apelido'] ?? '')) ?: null,
+                // Ausente (página aberta antes do campo existir) = não mexe.
+                'abreviacao'    => array_key_exists('abreviacao', $d)
+                    ? (trim((string) $d['abreviacao']) ?: null) : $bairro->abreviacao,
             ])->save();
             // As ruas guardam o NOME do bairro: renomeado, a ligação vai junto
             // (antes ficava no nome velho, que a denúncia não aceita).

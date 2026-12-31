@@ -1361,7 +1361,8 @@ function renderBairros() {
     || String(b.codigo).includes(termo)
     || (b.nome_cadastro || '').toLowerCase().includes(termo)
     || (b.nome_gis || '').toLowerCase().includes(termo)
-    || (b.apelido || '').toLowerCase().includes(termo))
+    || (b.apelido || '').toLowerCase().includes(termo)
+    || (b.abreviacao || '').toLowerCase().includes(termo))
   parContador('cont-bairros', lista.length, parState.bairros.length)
 
   document.getElementById('lista-bairros').innerHTML =
@@ -1372,6 +1373,7 @@ function renderBairros() {
           <b>${esc(b.codigo)} · ${esc(b.nome_cadastro || b.nome_gis || '(sem nome)')}</b>
           <span>${b.nome_gis
             ? 'No desenho: ' + esc(b.nome_gis) + (b.apelido ? ' · no mapa: ' + esc(b.apelido) : '')
+              + (b.abreviacao ? ' · abreviado: ' + esc(b.abreviacao) : '')
               + (b.lotes ? ` · ${b.lotes} lote(s)` : ' · sem lote ainda')
             : 'Ainda sem desenho convertido'}</span>
           <span class="linha-ato">${b.ato_aprovacao
@@ -1405,6 +1407,7 @@ function formBairro(b) {
           ? 'readonly title="Liga os lotes ao código do bairro e não pode mudar. Para o mapa, use o apelido."'
           : 'placeholder="opcional"'), 'flex:2')}
       ${parRot('Apelido no mapa', parInp('apelido', b.apelido, 'maxlength="160" placeholder="opcional — ex.: BURITIS V"'), 'flex:2')}
+      ${parRot('Abreviação', parInp('abreviacao', b.abreviacao, 'maxlength="24" placeholder="ex.: Pva. II" title="O nome curto que aparece com o mapa afastado."'), 'flex:1')}
     </div>
     <div class="ed-grupo">
       <div id="atos-bairro">${htmlAtosDoBairro()}</div>
@@ -1556,6 +1559,7 @@ async function salvarBairro() {
     // de GIS, e string vazia colidiria com a próxima no índice único.
     nome_gis: parCampo('nome_gis') || null,
     apelido: parCampo('apelido') || null,
+    abreviacao: parCampo('abreviacao') || null,
     // A lista inteira de atos, como está na tela (o servidor tira o que saiu).
     atos: (st?.lista || []).map(a => ({
       id: a.id || null, tipo: a.tipo, ato: a.ato, data: a.data || null,

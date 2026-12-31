@@ -221,6 +221,22 @@ class BairrosDoDesenho
         return $this->apelidos[self::chave($nomeDoDesenho)] ?? null;
     }
 
+    /** @var array<string,string>|null chave normalizada => abreviação */
+    private ?array $abreviacoes = null;
+
+    /** A abreviação do bairro ("Pva. II"), ou null: só para o nome no mapa afastado. */
+    public function abreviacao(?string $nomeDoDesenho): ?string
+    {
+        if ($this->abreviacoes === null) {
+            $this->abreviacoes = [];
+            foreach (DB::table('cadastro_bairros')->whereNotNull('nome_gis')->whereNotNull('abreviacao')->get(['nome_gis', 'abreviacao']) as $b) {
+                $this->abreviacoes[self::chave($b->nome_gis)] = $b->abreviacao;
+            }
+        }
+
+        return $nomeDoDesenho ? ($this->abreviacoes[self::chave($nomeDoDesenho)] ?? null) : null;
+    }
+
     /** @var array<string,array{ato:?string,data:?string,outros:list<array<string,?string>>}>|null chave normalizada => aprovação */
     private ?array $aprovacoes = null;
 

@@ -184,7 +184,82 @@ async function carregarContornosDosBairros() {
   // Os rótulos de bairro tirados dos lotes cedem lugar aos do contorno.
   if (typeof desenharRotulosDeGrupo === 'function') desenharRotulosDeGrupo()
   if (typeof aplicarNivelDoMapa === 'function') aplicarNivelDoMapa()
+  // A largura do texto muda quando a fonte da página termina de chegar.
+  document.fonts?.ready?.then(ajustarRotulosDeBairro)
   carregarQuadrasVisiveis()
+}
+
+/** Espaço mínimo entre dois nomes de bairro, em px. */
+const ROT_BAIRRO_FOLGA_PX = 4
+
+/**
+ * Qual texto cada bairro mostra, sem um nome por cima do outro (31/12/2026).
+ * O bairro maior escolhe primeiro; cada um tenta os textos na ordem dada, no
+ * centro e, sem espaço, um pouco acima ou abaixo. O que não cabe fica sem nome
+ * até o mapa ser aproximado.
+ * @param {{x:number,y:number,area:number,textos:{larg:number,alt:number}[]}[]} itens
+ * @returns {({texto:number,dy:number}|null)[]} na ordem de `itens`
+ */
+function escolherRotulosDeBairro(itens) {
+  const postos = [], saida = itens.map(() => null)
+  const ordem = itens.map((_, i) => i).sort((a, b) => itens[b].area - itens[a].area || a - b)
+  for (const i of ordem) {
+    const it = itens[i]
+    busca: for (let t = 0; t < it.textos.length; t++) {
+      const { larg, alt } = it.textos[t]
+      for (const dy of [0, -alt * .7, alt * .7]) {
+        const y = it.y + dy
+        if (postos.some(p => Math.abs(p.x - it.x) < (p.larg + larg) / 2 + ROT_BAIRRO_FOLGA_PX
+          && Math.abs(p.y - y) < (p.alt + alt) / 2)) continue
+        postos.push({ x: it.x, y, larg, alt })
+        saida[i] = { texto: t, dy }
+        break busca
+      }
+    }
+  }
+  return saida
+}
+
+let _telaDeMedir = null
+/** Largura do nome no mapa, com a fonte de `.rot-bairro` (tema-f.css). @param {string} s @param {boolean} curto */
+function _larguraDoRotulo(s, curto) {
+  _telaDeMedir ??= document.createElement('canvas').getContext('2d')
+  _telaDeMedir.font = "700 12.5px Manrope, sans-serif"
+  return curto ? _telaDeMedir.measureText(s).width + s.length * .25 : _telaDeMedir.measureText(s.toUpperCase()).width + s.length
+}
+
+/**
+ * Os nomes dos bairros no zoom atual: no nível dos bairros, a ABREVIAÇÃO
+ * (Parâmetros › Bairros); de perto, o nome, e a abreviação só se ele não couber.
+ * Chamada por aplicarNivelDoMapa (zoom, tamanho da tela, contornos novos).
+ */
+function ajustarRotulosDeBairro() {
+  const mapa = mapaState.obj
+  if (!mapa || !contornoState.camada) return
+  const nivel = nivelDoMapa(mapa)
+  if (nivel === 'municipio') return           // só o nome da cidade
+  const itens = []
+  contornoState.camada.eachLayer(camada => {
+    const dica = camada.getTooltip?.()
+    if (!dica?.getLatLng()) return
+    const p = camada.feature.properties
+    const nome = p.apelido || p.nome || p.nome_oficial, curto = p.abreviacao
+    const textos = [
+      ...(nivel !== 'bairros' || !curto ? [{ s: nome, curto: false }] : []),
+      ...(curto ? [{ s: curto, curto: true }] : []),
+    ].map(t => ({ ...t, larg: _larguraDoRotulo(t.s, t.curto), alt: 16 }))
+    const { x, y } = mapa.project(dica.getLatLng(), mapa.getZoom())
+    itens.push({ x, y, area: Number(p.area_ha) || 0, textos, dica })
+  })
+  escolherRotulosDeBairro(itens).forEach((e, i) => {
+    const { dica, textos } = itens[i], el = dica.getElement()
+    el?.classList.toggle('rot-nao-cabe', !e)
+    if (!e) return
+    const t = textos[e.texto]
+    el?.classList.toggle('rot-curto', t.curto)
+    dica.options.offset = L.point(0, Math.round(e.dy))
+    dica.setContent(esc(t.s))
+  })
 }
 
 /**

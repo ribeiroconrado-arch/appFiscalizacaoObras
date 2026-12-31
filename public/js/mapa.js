@@ -78,6 +78,7 @@ function aplicarNivelDoMapa() {
   if (typeof fundoState !== 'undefined' && typeof estiloBairroDoFundo === 'function') fundoState.bairros?.setStyle(estiloBairroDoFundo())
   if (typeof contornoState !== 'undefined' && typeof _estiloContorno === 'function') contornoState.camada?.setStyle(_estiloContorno())
   mostrar('quadras', nivel === 'quadras')
+  if (typeof ajustarRotulosDeBairro === 'function') ajustarRotulosDeBairro()
   // No nível dos bairros, a silhueta de todas as quadras (bairros-contorno.js); de perto, a de cada bairro.
   mostrar('silhuetas', nivel === 'bairros' && (typeof camadaLigada !== 'function' || camadaLigada('quadras-silhueta')))
 }

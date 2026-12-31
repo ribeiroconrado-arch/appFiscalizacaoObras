@@ -821,6 +821,8 @@ body.login-bg{
 .leaflet-tooltip.rot.rot-bairro{font-family:'Manrope',sans-serif;font-weight:700;font-size:12.5px;
   color:var(--chumbo);text-transform:uppercase;letter-spacing:.08em;display:none;
   text-shadow:0 0 4px #fff,0 0 4px #fff,0 0 4px #fff,0 0 8px #fff}
+/* A abreviação ("Pva. II"), com o mapa afastado (ajustarRotulosDeBairro). */
+.leaflet-tooltip.rot.rot-bairro.rot-curto{text-transform:none;letter-spacing:.02em}
 body.z-lote .leaflet-tooltip.rot.rot-lote{display:block}
 /* Medida de cada lado do lote — só no último zoom (ver sincronizarMedidas). A
    caixa do ícone tem tamanho zero; o texto se centra e gira sobre o meio do lado. */
@@ -3482,6 +3484,7 @@ body.prancheta-aberta .mapa-barras{visibility:hidden}
 #map.cam-sem-medidas .rot-medida,
 #map.cam-sem-rot-quadra .rot-quadra,
 #map.cam-sem-rot-bairro .rot-bairro,
+#map .rot-bairro.rot-nao-cabe,
 #map.cam-sem-ruas-cadastro .rot-rua:not(.rot-rua-osm){display:none}
 #map.cam-sem-bairro-contorno .leaflet-contornos-pane,
 #map.cam-sem-ruas .leaflet-rotulos-pane,
