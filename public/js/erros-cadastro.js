@@ -20,11 +20,12 @@ const errosCad = {
   filtrosAbertos: false,
   /** @type {Object|null} quantos casos cada escolha traria, para o rascunho */
   opcoes: null,
-  /** A escolha do modelo do PDF está à vista? */
-  modelosAbertos: false,
+  /** @type {Map<string, {d:Object, em:number}>} listas já carregadas, por filtro */
+  guardadas: new Map(),
+  emVoo: false,
+  refazer: false,
   /** @type {Object|null} a última resposta */
   dados: null,
-  pedido: 0,
 }
 
 const EC_CARTOES = [
@@ -114,7 +115,7 @@ function _ecAplicarFiltros() {
   if (r.de && r.ate_dia && r.de > r.ate_dia) { toast('A data "De" é depois da data "Até".', 'err'); return }
   errosCad.filtros = { ...r }
   errosCad.rascunho = { ...r }
-  carregarErrosDoCadastro()
+  carregarErrosDoCadastro({ guardada: true })
 }
 
 function _ecLimparFiltros() {
@@ -122,7 +123,7 @@ function _ecLimparFiltros() {
   errosCad.rascunho = { ...errosCad.filtros }
   errosCad.busca = ''
   errosCad.cartao = null
-  carregarErrosDoCadastro()
+  carregarErrosDoCadastro({ guardada: true })
 }
 
 /** O filtro em uso, por extenso, ao lado da contagem. */
@@ -133,23 +134,68 @@ function _ecFiltroPorExtenso() {
     f.de && 'de ' + dataBR(f.de), f.ate_dia && 'até ' + dataBR(f.ate_dia)].filter(Boolean).join(', ')
 }
 
-async function carregarErrosDoCadastro() {
-  const pedido = ++errosCad.pedido
+/** Por quanto tempo uma lista já carregada é mostrada de novo sem pedir ao servidor. */
+const EC_GUARDAR_MS = 60000
+
+/**
+ * Traz a lista do filtro em uso. UM pedido por vez (31/12/2026): cliques
+ * seguidos nos cartões viravam um pedido cada, lotavam o servidor e atrasavam
+ * todos; agora, quando o pedido em andamento volta, sai só o da última escolha.
+ * @param {{guardada?: boolean}} [op] guardada: serve a lista já carregada há pouco
+ *   (troca de cartão, bairro, pesquisa e filtro). Sem ela, tudo é pedido de novo.
+ */
+async function carregarErrosDoCadastro({ guardada = false } = {}) {
+  if (!guardada) errosCad.guardadas.clear()
+  const chave = () => String(new URLSearchParams(_ecFiltro()))
+  const pronta = errosCad.guardadas.get(chave())
+  if (pronta && Date.now() - pronta.em < EC_GUARDAR_MS) { _ecReceber(pronta.d); return }
+  _ecMostrarEspera()
+  if (!guardada) errosCad.refazer = true
+  if (errosCad.emVoo) return
+  errosCad.emVoo = true
   try {
-    const d = await _confPedir('/api/conferencias/cadastro?' + new URLSearchParams(_ecFiltro()))
-    if (pedido !== errosCad.pedido || confState.aba !== 'cadastro') return   // já pediram outra coisa
-    errosCad.dados = d
-    errosCad.opcoes = d.opcoes
-    errosCad.modelosAbertos = false
-    pintarErrosDoCadastro()
-    // Escolha ainda não buscada fica nos campos, com as quantidades dela.
-    const r = errosCad.rascunho
-    if (Object.keys(r).some(k => r[k] !== errosCad.filtros[k])) _ecRascunho('origem', r.origem)
-  } catch (e) {
-    if (pedido !== errosCad.pedido) return
-    errosCad.dados = { erro: e.message, linhas: [], contagens: {}, total: 0 }
-    pintarErrosDoCadastro()
-  }
+    for (;;) {
+      const pedida = chave()
+      errosCad.refazer = false
+      let d, erro = false
+      try { d = await _confPedir('/api/conferencias/cadastro?' + pedida) } catch (e) {
+        erro = true
+        d = { erro: e.message, linhas: [], contagens: errosCad.dados?.contagens || {}, total: 0 }
+      }
+      if (errosCad.refazer) continue                       // algo mudou no meio: esta já está velha
+      if (!erro) errosCad.guardadas.set(pedida, { d, em: Date.now() })
+      if (pedida === chave()) { _ecReceber(d); return }
+      const outra = errosCad.guardadas.get(chave())
+      if (outra) { _ecReceber(outra.d); return }
+    }
+  } finally { errosCad.emVoo = false }
+}
+
+/** @param {Object} d a resposta da lista */
+function _ecReceber(d) {
+  errosCad.dados = d
+  if (d.opcoes) errosCad.opcoes = d.opcoes
+  pintarErrosDoCadastro()
+  // Escolha ainda não buscada fica nos campos, com as quantidades dela.
+  const r = errosCad.rascunho
+  if (!d.erro && Object.keys(r).some(k => r[k] !== errosCad.filtros[k])) _ecRascunho('origem', r.origem)
+}
+
+/** O clique aparece na hora: o cartão escolhido marcado, e a lista antiga apagada até a nova chegar. */
+function _ecMostrarEspera() {
+  const ficha = document.querySelector('#m-conferencia .ec-ficha')
+  if (confState.aba !== 'cadastro' || !ficha) return
+  ficha.classList.add('ec-espera')
+  ficha.querySelector('.jt-rolagem')?.setAttribute('aria-busy', 'true')
+  ficha.querySelectorAll('[data-cartao]').forEach(b => {
+    const at = b.dataset.cartao === errosCad.cartao
+    b.classList.toggle('ativo', at)
+    b.setAttribute('aria-pressed', at)
+  })
+  // Planilha e PDF falam do que está contado na tela: esperam a lista nova.
+  ficha.querySelectorAll('[data-da-lista]').forEach(b => { b.disabled = true })
+  const conta = ficha.querySelector('.jt-conta')
+  if (conta) conta.innerHTML = '<span class="ec-gira" aria-hidden="true"></span>Carregando…'
 }
 
 function pintarErrosDoCadastro() {
@@ -192,7 +238,7 @@ function pintarErrosDoCadastro() {
         : `<div class="cad-nota imp-nota">${errosCad.busca.trim() ? 'Nenhum caso com o que foi pesquisado.' : usados ? 'Nenhum caso com estes filtros.' : 'Nenhum caso aqui.'}</div>`
 
   _confCorpo(`
-   <div class="jt imp-ficha">
+   <div class="jt imp-ficha ec-ficha">
     <div class="jt-topo imp-ficha-topo">
       ${htmlAbasDaConferencia('cadastro')}
       <div class="ec-linha">
@@ -204,7 +250,7 @@ function pintarErrosDoCadastro() {
       </div>
       <div class="imp-kpis conf-kpis">${EC_CARTOES.map(([id, rot, cor]) => {
         const at = errosCad.cartao === id
-        return `<button type="button" class="imp-kpi conf-kpi${c[id] ? '' : ' zero'}${at ? ' ativo' : ''}" style="--kpi-cor:${cor}" aria-pressed="${at}" ${c[id] || at ? '' : 'disabled'}
+        return `<button type="button" class="imp-kpi conf-kpi${c[id] ? '' : ' zero'}${at ? ' ativo' : ''}" data-cartao="${id}" style="--kpi-cor:${cor}" aria-pressed="${at}" ${c[id] || at ? '' : 'disabled'}
           title="${at ? 'Voltar a todos os que faltam conferir' : 'Mostrar só estes'}" onclick="_ecCartao('${id}')"><small><i></i>${rot}</small><b>${n(c[id])}</b></button>`
       }).join('')}</div>
       <div class="jt-linha"><label class="jt-busca" for="ec-busca">
@@ -224,15 +270,12 @@ function pintarErrosDoCadastro() {
           <tbody>${d.linhas.map(linha).join('')}</tbody></table>
         ${d.total > d.linhas.length ? `<div class="imp-sub ec-mais">Mostrando ${n(d.linhas.length)} de ${n(d.total)}. A planilha traz todos.</div>` : ''}` : vazio}
     </div>
-    ${errosCad.modelosAbertos && d?.total ? `<div class="ec-modelos" id="ec-modelos" role="group" aria-label="Modelo do PDF">
-      <button type="button" onclick="_ecPdf('resumido')"><b>Resumido</b><span>Lotes da mesma rua com o mesmo problema numa linha só. Para ir com o ofício.</span></button>
-      <button type="button" onclick="_ecPdf('resposta')"><b>Com espaço para resposta</b><span>Um imóvel por linha, para o tributário responder e devolver assinado.</span></button></div>` : ''}
     <div class="jt-rodape">
       <span class="imp-sub">São suspeitas, não erros confirmados. A lista, a planilha e o PDF não trazem dados do proprietário.</span>
       <div class="btn-row imp-acoes">
         <button type="button" class="btn" onclick="fModalBtn('m-conferencia')">Fechar</button>
-        ${d?.total ? '<button type="button" class="btn" onclick="_ecPlanilha()">Baixar planilha</button>' : ''}
-        ${d?.total ? `<button type="button" class="btn primary" onclick="_ecEscolherModelo()" aria-expanded="${errosCad.modelosAbertos}" aria-controls="ec-modelos">Gerar PDF</button>` : ''}
+        ${d?.total ? '<button type="button" class="btn" data-da-lista onclick="_ecPlanilha()">Baixar planilha</button>' : ''}
+        ${d?.total ? '<button type="button" class="btn primary" data-da-lista aria-haspopup="menu" onclick="_ecEscolherModelo(event)">Gerar PDF</button>' : ''}
       </div>
     </div>
    </div>`)
@@ -244,19 +287,19 @@ function pintarErrosDoCadastro() {
 function _ecBairro(bairro) {
   errosCad.bairro = bairro
   errosCad.cartao = null
-  carregarErrosDoCadastro()
+  carregarErrosDoCadastro({ guardada: true })
 }
 
 function _ecCartao(id) {
   errosCad.cartao = errosCad.cartao === id ? null : id
-  carregarErrosDoCadastro()
+  carregarErrosDoCadastro({ guardada: true })
 }
 
 let _ecBuscaTimer = null
 function _ecBuscar(v) {
   errosCad.busca = v
   clearTimeout(_ecBuscaTimer)
-  _ecBuscaTimer = setTimeout(carregarErrosDoCadastro, 300)
+  _ecBuscaTimer = setTimeout(() => carregarErrosDoCadastro({ guardada: true }), 300)
 }
 
 const _ecEnviar = (url, corpo) => _confPedir(url, {
@@ -319,20 +362,18 @@ async function _ecPlanilha() {
   } catch (e) { toast(e.message, 'err') }
 }
 
-function _ecEscolherModelo() {
-  errosCad.modelosAbertos = !errosCad.modelosAbertos
-  // No celular os campos do filtro já ocupam a janela: fecham para a escolha caber.
-  if (errosCad.modelosAbertos && matchMedia('(max-width:760px)').matches) errosCad.filtrosAbertos = false
-  pintarErrosDoCadastro()
-  document.getElementById('ec-modelos')?.scrollIntoView({ block: 'end' })
+/** Os dois modelos do PDF, na lista padrão do sistema. @param {MouseEvent} ev */
+function _ecEscolherModelo(ev) {
+  abrirMenuNovo(ev, [
+    { rotulo: 'Resumido', obs: 'Lotes da mesma rua com o mesmo problema numa linha só. Para ir com o ofício.', acao: () => _ecPdf('resumido') },
+    { rotulo: 'Com espaço para resposta', obs: 'Um imóvel por linha, para o tributário responder e devolver assinado.', acao: () => _ecPdf('resposta') },
+  ])
 }
 
 /** O PDF do filtro, num dos dois modelos; depois, a mesma pergunta da planilha. @param {'resumido'|'resposta'} modelo */
 function _ecPdf(modelo) {
   const filtro = _ecFiltro(), ate = errosCad.dados?.ultimo || 0
   const abriu = VisorPdf.abrirOuAba({ url: '/conferencias/cadastro/pdf?' + new URLSearchParams({ ...filtro, modelo, ate }), titulo: 'Erros do cadastro' })
-  errosCad.modelosAbertos = false
-  pintarErrosDoCadastro()
   if (!abriu) { toast('O navegador bloqueou a nova aba. Libere e tente de novo.', 'err'); return }
   // No celular o PDF abre por cima desta janela: a pergunta ficaria no caminho dele.
   if (!document.querySelector('.vpdf')) _ecOferecerEnviados('O PDF', filtro, ate)

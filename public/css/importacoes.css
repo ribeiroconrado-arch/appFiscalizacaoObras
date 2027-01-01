@@ -766,7 +766,7 @@ table.per-mem tr.ruim td{background:rgba(217,119,6,.12)}
 .ec-tabela td{vertical-align:top;padding-top:9px;padding-bottom:9px}
 .ec-sit{width:100%;padding:6px 8px;border:1.5px solid var(--f-bord,#ccc);border-radius:7px;font:inherit;font-size:12.5px;background:var(--sur);color:var(--tx)}
 .ec-mais{padding:10px}
-/* O botão de filtros e os campos dele; "Gerar PDF" abre a escolha do modelo acima do rodapé. */
+/* O botão de filtros e os campos dele. */
 .ec-mais-filtros{position:relative;flex:0 0 40px;height:36px;margin:0;align-self:center}
 .ec-mais-filtros .filtro-cont{position:absolute;top:-7px;right:-7px}
 .ec-filtros{display:grid;grid-template-columns:1.2fr 1.6fr 1fr 1fr auto;gap:10px;align-items:end;margin-top:10px;
@@ -777,14 +777,15 @@ table.per-mem tr.ruim td{background:rgba(217,119,6,.12)}
   border-radius:var(--r,8px);font:inherit;font-size:13px;font-weight:400;background:var(--sur);color:var(--tx)}
 .ec-campo select:disabled{background:var(--blt);color:var(--tx3)}
 .ec-filtros-acoes{margin:0;flex-wrap:nowrap}
-.ec-modelos{flex:none;display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:10px 0;border-top:1px solid var(--bord)}
-.ec-modelos button{text-align:left;padding:10px 12px;border:1.5px solid var(--f-bord,#ccc);border-radius:var(--r,8px);background:var(--sur);color:var(--tx);font:inherit;cursor:pointer}
-.ec-modelos button:hover,.ec-modelos button:focus-visible{border-color:var(--gd);background:var(--gl)}
-.ec-modelos b,.ec-modelos span{display:block}
-.ec-modelos b{font-size:13.5px}
-.ec-modelos span{margin-top:2px;font-size:12px;color:var(--tx2)}
+/* Esperando a lista nova (_ecMostrarEspera): a antiga apagada, e uma barra correndo no cartão escolhido. */
+.ec-espera .jt-rolagem{opacity:.45;pointer-events:none;transition:opacity .15s}
+.ec-espera .conf-kpi.ativo{position:relative;overflow:hidden}
+.ec-espera .conf-kpi.ativo::after{content:'';position:absolute;left:0;bottom:0;width:40%;height:3px;background:var(--kpi-cor);animation:ec-corre 1s ease-in-out infinite}
+.ec-gira{display:inline-block;width:12px;height:12px;margin-right:6px;vertical-align:-2px;border:2px solid var(--bord);border-top-color:var(--gd);border-radius:50%;animation:ec-gira .8s linear infinite}
+@keyframes ec-corre{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
+@keyframes ec-gira{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){ .ec-espera .conf-kpi.ativo::after{width:100%;animation:none} .ec-gira{animation-duration:3s} }
 @media (max-width:1000px){ .ec-filtros{grid-template-columns:1fr 1fr} .ec-filtros-acoes{grid-column:1/-1;justify-content:flex-end} }
-@media (max-width:760px){ .ec-modelos{grid-template-columns:1fr} }
 @media (max-width:760px){
   .ec-tabela,.ec-tabela tbody{display:block}
   .ec-tabela thead{display:none}

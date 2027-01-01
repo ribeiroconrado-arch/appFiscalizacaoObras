@@ -45,7 +45,7 @@ final class PlanilhaXlsx
             'xl/worksheets/sheet1.xml' => $x . '<worksheet xmlns="' . $ns . '"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>' . $cols . '</cols><sheetData>' . $rows . '</sheetData><autoFilter ref="A1:' . $ultima . '"/></worksheet>',
         ];
 
-        $tmp = tempnam(sys_get_temp_dir(), 'xlsx');
+        $tmp = tempnam(storage_path('framework/cache'), 'xlsx');
         try {
             $zip = new ZipArchive();
             if ($zip->open($tmp, ZipArchive::OVERWRITE) !== true) {
