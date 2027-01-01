@@ -75,10 +75,18 @@ const FERRAMENTAS_MAPA = {
   // Ocupa o canto da mesa da curadoria, e por isso uma fecha a outra; as
   // janelas que ela abre convivem com ela (abrirJanelaDoMapa).
   base: {
-    rotulo: 'as ferramentas de importação',
+    rotulo: 'a Curadoria do mapa',
     aberta: () => typeof baseDeLotesAberta === 'function' && baseDeLotesAberta(),
     emCurso: () => null,
     fechar: () => fecharBaseDeLotes(),
+  },
+  // Aplicar zoneamento (zoneamento-lotes.js): painel ao lado do mapa, com a
+  // marcação dele.
+  zoneamento: {
+    rotulo: 'o zoneamento',
+    aberta: () => typeof zvAberto === 'function' && zvAberto(),
+    emCurso: () => zvState.mk.size ? `${zvState.mk.size} lote(s) marcados` : null,
+    fechar: () => fecharZoneamentoEmLotes(),
   },
   // Uma JANELA da curadoria (Importações, ficha da importação, Conferência,
   // Contorno dos bairros). Não fica "aberta" no mapa — é modal —, mas abrir uma
@@ -119,6 +127,7 @@ function pedirFerramenta(nome, abrir, opts = {}) {
   const seguir = () => {
     outras.forEach(([, f]) => { try { f.fechar() } catch (e) { console.error(e) } })
     abrir()
+    if (typeof pintarBarraDeMarcacao === 'function') pintarBarraDeMarcacao()   // só fica se ninguém mais usa o mapa
   }
 
   if (!perdas.length) { seguir(); return }

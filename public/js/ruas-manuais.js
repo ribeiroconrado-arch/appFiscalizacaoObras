@@ -140,6 +140,7 @@ function fecharNomesDeRua() {
   if (mesa) mesa.hidden = true
   if (ruaState.daCuradoria && typeof pedirVoltaACuradoria === 'function') pedirVoltaACuradoria()
   ruaState.daCuradoria = false
+  if (typeof pintarBarraDeMarcacao === 'function') pintarBarraDeMarcacao()
 }
 
 /** Mapa movido: a contagem "na tela" da busca no OpenStreetMap muda. Desenhando, nada. */

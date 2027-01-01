@@ -64,6 +64,7 @@ function aplicarFundoDoMapa() {
   }
   if (typeof contornoState !== 'undefined') contornoState.camada?.setStyle(_estiloContorno())
   if (typeof repintarZoneamento === 'function') repintarZoneamento()
+  if (typeof zvAberto === 'function' && zvAberto()) zvRepintarTudo()
   if (typeof desenharNumerosDosLotes === 'function') desenharNumerosDosLotes()
 }
 

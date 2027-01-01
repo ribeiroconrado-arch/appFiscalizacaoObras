@@ -120,18 +120,93 @@
   background: var(--sur, #fff); color: var(--tx, #222); }
 .zon-botoes { display: flex; justify-content: flex-end; gap: 8px; }
 
-/* Zoneamento em vários lotes (zoneamento-lotes.js) */
-#m-zonas .zv-alcance { border: 1px solid var(--bord); border-radius: 8px; padding: 8px 12px; margin: 12px 0; display: grid; gap: 2px; }
-#m-zonas .zv-alcance legend { font-size: 12px; color: var(--tx2); padding: 0 4px; }
-#m-zonas .zv-alcance label { display: flex; align-items: center; gap: 8px; min-height: 36px; font-size: 14px; cursor: pointer; }
-#m-zonas .zv-alcance input { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--gd); }
-#m-zonas .zv-sem { border-top: 1px solid var(--bord); margin-top: 4px; padding-top: 4px; }
-#m-zonas .zv-sem:has(:disabled) { opacity: .5; }
-.zv-quadras { display: flex; flex-wrap: wrap; gap: 6px; max-height: 168px; overflow-y: auto; padding: 4px 0; }
-.zv-quadras[hidden], #m-zonas .zv-alcance label[hidden] { display: none; }
-#m-zonas .zv-quadras label { min-height: 32px; padding: 0 9px; gap: 6px; font-size: 13px; border: 1px solid var(--bord); border-radius: 6px; }
-#m-zonas .zv-quadras label:has(:checked) { border-color: var(--gd); background: var(--gl); font-weight: 600; }
-.zv-siglas { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-.zv-siglas button { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 12px; min-height: 32px; padding: 4px 9px; border: 1px solid var(--bord); border-radius: 6px; background: var(--sur); color: var(--tx); cursor: pointer; }
-.zv-siglas button[aria-pressed=true] { border-color: var(--gd); background: var(--gl); font-weight: 600; }
-.zv-siglas i { width: 12px; height: 12px; border-radius: 3px; box-shadow: inset 0 0 0 1px rgba(31,41,55,.28); }
+/* Aplicar zoneamento: painel ao lado do mapa (zoneamento-lotes.js). */
+.zv-mesa { position: absolute; z-index: 901; left: 12px; top: 10px; bottom: 12px; width: min(420px, calc(100% - 90px)); display: flex; flex-direction: column;
+  background: var(--sur); color: var(--tx); border: 1.5px solid var(--bord); border-radius: var(--rl); box-shadow: 0 10px 32px rgba(0,0,0,.14); overflow: hidden; }
+.zv-topo { display: flex; align-items: center; gap: 2px; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--bord); }
+.zv-topo h2 { flex: 1; margin: 0; font-size: 16px; color: var(--gd); }
+.zv-topo button { width: 40px; height: 40px; border: 0; border-radius: var(--r); background: none; color: var(--tx2); font-size: 15px; cursor: pointer; display: grid; place-items: center; }
+.zv-topo button:hover { background: var(--blt); color: var(--tx); }
+.zv-topo .zv-recolher { display: none; }
+.zv-topo svg { width: 20px; height: 20px; }
+.zv-rolo { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px; }
+.zv-rolo section + section { margin-top: 18px; }
+.zv-rolo h3 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 0 0 8px; font-size: 14px; color: var(--tx); }
+.zv-rolo h3 small { font-weight: 400; font-size: 12.5px; color: var(--tx2); }
+.zv-rolo .field { margin: 0 0 8px; }
+.zv-quadras { border: 1px solid var(--bord); border-radius: var(--r); overflow: hidden; }
+.zv-vazio { display: block; padding: 12px; font-size: 13px; color: var(--tx2); }
+.zv-q-rolo { max-height: max(190px, calc(100vh - 640px)); overflow-y: auto; }
+.zv-q { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 4px 12px; font-size: 13.5px; cursor: pointer; }
+.zv-q-rolo .zv-q { border-top: 1px solid var(--blt); }
+.zv-q:hover { background: var(--blt); }
+.zv-q.tem { background: #EAF1FD; }
+.zv-q input, .zv-opcao input { width: 17px; height: 17px; margin: 0; flex: none; accent-color: var(--gd); }
+.zv-q b { font-weight: 500; min-width: 76px; }
+.zv-q-tudo b { font-weight: 600; flex: 1; }
+.zv-q-tudo .zv-q-zonas { display: none; }
+.zv-q-zonas { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 12.5px; color: var(--tx2); }
+.zv-q-zonas > span { display: inline-flex; align-items: center; gap: 5px; }
+.zv-q-zonas i, .zv-siglas i { width: 12px; height: 12px; flex: none; border-radius: 3px; box-shadow: inset 0 0 0 1px rgba(31,41,55,.28); }
+.zv-q-n { font-size: 12.5px; color: var(--tx2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.zv-outros button { display: flex; justify-content: space-between; gap: 10px; width: 100%; margin-top: 6px; padding: 8px 12px; font: inherit; font-size: 13px; text-align: left; color: var(--tx); background: #EAF1FD; border: 0; border-radius: var(--r); cursor: pointer; }
+.zv-outros b { white-space: nowrap; }
+.zv-siglas { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 6px; }
+.zv-siglas button { display: flex; align-items: center; gap: 7px; min-height: 38px; padding: 4px 9px; font: inherit; font-size: 13px; text-align: left; border: 1px solid var(--bord); border-radius: var(--r); background: var(--sur); color: var(--tx); cursor: pointer; }
+.zv-siglas button:hover { background: var(--blt); }
+.zv-siglas button[aria-pressed=true] { border-color: var(--gd); box-shadow: inset 0 0 0 1px var(--gd); background: var(--gl); font-weight: 600; }
+.zv-links button { min-height: 36px; padding: 0; border: 0; background: none; font: inherit; font-size: 13px; color: var(--gd); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.zv-opcao { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; font-size: 13.5px; cursor: pointer; }
+.zv-opcao:has(:disabled) { opacity: .5; cursor: default; }
+.zv-opcao small, .zv-volta small { display: block; font-size: 12.5px; font-weight: 400; color: var(--tx2); }
+.zv-volta { width: 100%; margin-top: 6px; padding: 8px 12px; font: inherit; font-size: 13.5px; text-align: left; border: 1px solid var(--bord); border-radius: var(--r); background: var(--sur); color: var(--tx); cursor: pointer; }
+.zv-volta:hover { background: var(--blt); }
+.zv-volta[aria-pressed=true] { border-color: var(--gd); box-shadow: inset 0 0 0 1px var(--gd); background: var(--gl); font-weight: 600; }
+.zv-pe { padding: 10px 16px 12px; border-top: 1px solid var(--bord); }
+.zv-pe p { margin: 0 0 8px; min-height: 40px; font-size: 13.5px; line-height: 1.45; }
+.zv-pe .btn-row { margin: 0; }
+#zv-conf p { margin: 0 0 8px; font-size: 13.5px; }
+#zv-conf .zv-frase { font-size: 18px; line-height: 1.3; }
+.zv-tab { width: 100%; margin-top: 14px; border-collapse: collapse; font-size: 13px; }
+.zv-tab caption { text-align: left; font-weight: 600; font-size: 13.5px; padding-bottom: 4px; }
+.zv-tab th { text-align: left; font-weight: 500; font-size: 12.5px; color: var(--tx2); padding: 6px 4px; border-bottom: 1px solid var(--bord); }
+.zv-tab td { padding: 7px 4px; border-bottom: 1px solid var(--blt); }
+.zv-tab :is(th, td):nth-child(n+3) { text-align: right; font-variant-numeric: tabular-nums; }
+/* A barra de marcar, no alto do mapa (marcacao-mapa.js). */
+.marc-barra { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding: 5px; background: var(--sur); color: var(--tx); border: 1.5px solid var(--bord); border-radius: var(--rl); box-shadow: 0 6px 20px rgba(0,0,0,.14); font-size: 13.5px; }
+.marc-barra button:not(.btn) { min-height: 38px; padding: 4px 11px; border: 0; border-radius: var(--r); background: none; color: inherit; font: inherit; cursor: pointer; }
+.marc-barra button:not(.btn):hover { background: var(--blt); }
+.marc-barra button:disabled { opacity: .45; cursor: default; }
+.marc-barra .marc-modos { display: flex; }
+.marc-barra .marc-modos button[aria-pressed=true] { background: #E3ECFC; color: #0A47AB; font-weight: 600; }
+.marc-conta { padding: 0 10px; border-left: 1px solid var(--bord); font-variant-numeric: tabular-nums; }
+.marc-quadro { position: absolute; left: 0; top: 0; z-index: 800; border: 1.5px dashed #0B57D0; background: rgba(11,87,208,.14); pointer-events: none; }
+#map.marc-area { cursor: crosshair; touch-action: none; user-select: none; -webkit-user-select: none; }
+body.com-zv #map { cursor: pointer; }
+body.com-zv #map.marc-area { cursor: crosshair; }
+/* O painel ocupa o canto do contador e das legendas; a faixa das barras centra no mapa que sobra. */
+body.com-zv .chip-estado, body.com-zv .et-legenda { display: none; }
+@media (min-width: 1000px) {
+  body.com-zv .mapa-barras { top: 10px; left: calc(50% + var(--zv-direita, 440px) / 2 - 26px); max-width: calc(100% - var(--zv-direita, 440px) - 76px); }
+}
+@media (max-width: 1279px) { .zv-mesa { bottom: calc(var(--menu-altura) + 8px); } }
+@media (min-width: 600px) and (max-width: 999px) {
+  .zv-mesa { width: min(340px, 48%); }
+  body.com-zv .mapa-barras { left: calc(var(--zv-direita, 360px) + 8px); top: 10px; }
+}
+@media (max-width: 599px) {
+  .zv-mesa { left: 8px; right: 8px; top: auto; width: auto; height: 50%; }
+  .zv-mesa.baixa { height: auto; }
+  .zv-mesa.baixa .zv-rolo { display: none; }
+  .zv-topo .zv-recolher { display: grid; }
+  .zv-mesa.baixa .zv-recolher svg { transform: rotate(180deg); }
+  .zv-q, .zv-siglas button, .marc-barra button:not(.btn) { min-height: 44px; }
+  .zv-pe p { min-height: 0; }
+  body.com-zv .mapa-barras { top: 8px; }
+  /* Com o painel embaixo sobra pouco mapa: ficam só a marcação e o zoom. */
+  body.com-zv #t-mapa .ctrl-btn, body.com-zv .mapa-fundo-seletor { display: none; }
+  .marc-barra .marc-modos { width: 100%; }
+  .marc-barra .marc-modos button { flex: 1; }
+  .marc-conta { flex: 1; padding: 0 6px; border-left: 0; white-space: nowrap; }
+  .marc-barra > button:not(.btn) { padding: 4px 8px; }
+}

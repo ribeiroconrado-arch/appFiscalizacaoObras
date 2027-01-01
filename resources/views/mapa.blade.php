@@ -318,6 +318,55 @@
   </div>
 </details>
 
+{{-- APLICAR ZONEAMENTO EM VÁRIOS LOTES (zoneamento-lotes.js): painel ao lado do
+     mapa. A zona tem efeito legal: o curador externo não a muda. --}}
+@if (auth()->user()->podeCurarCadastro() && auth()->user()->canEdit())
+<aside class="zv-mesa" id="zv-mesa" hidden aria-labelledby="zv-titulo">
+  <div class="zv-topo">
+    <h2 id="zv-titulo">Aplicar zoneamento</h2>
+    <button type="button" class="zv-recolher" id="zv-recolher" aria-expanded="true" aria-label="Recolher e ver o mapa" onclick="zvRecolher()">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+    </button>
+    <button type="button" aria-label="Fechar" onclick="zvPedirFechar()">&#10005;</button>
+  </div>
+  <div class="zv-rolo" id="zv-marcar">
+    <section aria-labelledby="zv-s1">
+      <h3 id="zv-s1">Onde <small>no mapa ou pela lista</small></h3>
+      <div class="field">
+        <label for="zv-bairro">Bairro</label>
+        <select id="zv-bairro" onchange="zvEscolheuBairro()"><option value="">Escolha o bairro</option></select>
+      </div>
+      <div class="zv-quadras" id="zv-quadras" role="group" aria-label="Quadras"></div>
+      <div class="zv-outros" id="zv-outros"></div>
+    </section>
+    <section aria-labelledby="zv-s2">
+      <h3 id="zv-s2">Zona <small id="zv-varias" hidden>mais de uma: o lote guarda todas</small></h3>
+      <div class="zv-siglas" id="zv-siglas"></div>
+      <div class="zv-links">
+        <button type="button" id="zv-mais" onclick="zvMostrarSiglas()"></button>
+      </div>
+      <div class="field">
+        <label for="zv-zonas">Zona escolhida (ou escreva a sigla)</label>
+        <input type="text" id="zv-zonas" maxlength="120" autocomplete="off" oninput="zvMudouZona()">
+      </div>
+      <label class="zv-opcao"><input type="checkbox" id="zv-sem" checked onchange="zvMudou()">
+        <span>Não mexer em quem já tem zona<small>Desmarque para trocar a zona de todos os marcados.</small></span></label>
+      <button type="button" class="zv-volta" id="zv-volta" aria-pressed="false" onclick="zvVoltarALei()">
+        <span>Voltar a seguir a lei<small>Retira a zona informada à mão nos lotes marcados.</small></span></button>
+    </section>
+    <section aria-labelledby="zv-s3">
+      <h3 id="zv-s3">Fundamento</h3>
+      <div class="field">
+        <label for="zv-fund">Lei ou motivo</label>
+        <input type="text" id="zv-fund" maxlength="200" placeholder="Ex.: Decreto 2.570/2025, Anexo II" oninput="_zvPintarPe()">
+      </div>
+    </section>
+  </div>
+  <div class="zv-rolo" id="zv-conf" hidden></div>
+  <div class="zv-pe" id="zv-pe"></div>
+</aside>
+@endif
+
 {{-- ══════ FAIXA DAS BARRAS DO MAPA ══════
      Todas as barras que aparecem no alto do mapa moram AQUI, uma embaixo da
      outra: a da importação em revisão, a do desenho, a do modo de correção e a
@@ -327,6 +376,11 @@
 
      Dentro de #t-mapa, para sumirem junto com o mapa ao trocar de aba. --}}
 <div class="mapa-barras" id="mapa-barras">
+
+{{-- Marcar por lote, quadra ou área (marcacao-mapa.js): na mesa de alteração
+     cadastral sem ferramenta escolhida, com a Curadoria do mapa aberta
+     e no Aplicar zoneamento. --}}
+<div class="marc-barra" id="marc-barra" hidden></div>
 
 {{-- A barra da PESQUISA (pesquisa-mapa.js): é a primeira, no topo. --}}
 <div class="pesq-barra" id="pesq-barra" hidden></div>
@@ -602,18 +656,6 @@
           </span>
         </button>
 
-        @if (auth()->user()->podeCurarCadastro() && auth()->user()->canEdit())
-        <button type="button" class="btn sm cad-lanca" data-fer="zoneamento" data-tecla="Z" data-min="1" data-exige="1 lote ou mais" onclick="zoneamentoDosMarcados()">
-          <svg class="cad-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-               stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="m3 7 9-4 9 4-9 4zM3 12l9 4 9-4M3 17l9 4 9-4"/>
-          </svg>
-          <span class="cad-lanca-txt">Zoneamento
-            <span class="cad-lanca-obs">A mesma zona nos lotes marcados, nas quadras deles ou no bairro inteiro.</span>
-          </span>
-        </button>
-        @endif
-
         <button type="button" class="btn sm cad-lanca" data-fer="desenho" data-tecla="D" data-min="0" data-exige="nenhuma seleção" onclick="modoCadastral('desenho')">
           <svg class="cad-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -809,7 +851,7 @@
        só lança; quem disputa a vez é o que ele abre. --}}
   <div class="ctrl-grupo" id="grupo-base">
     <button class="ctrl-btn" onclick="alternarBaseDeLotes()"
-            title="Ferramentas de importação" aria-expanded="false">
+            title="Curadoria do mapa" aria-expanded="false">
       {{-- Um mapa dobrado recebendo uma seta: o loteamento entrando no mapa. --}}
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
            stroke-linecap="round" stroke-linejoin="round">
@@ -819,7 +861,7 @@
       </svg>
     </button>
     <div class="ctrl-corpo ctrl-base">
-      <b>Ferramentas de importação</b>
+      <b>Curadoria do mapa</b>
 
       {{-- BASE DE LOTES — bairro novo entra por aqui, em revisão, e só vale
            para todos depois que o administrador publica. Ver
@@ -876,13 +918,13 @@
       {{-- A zona tem efeito legal: o curador externo não a muda (ZoneamentoController::pode). --}}
       @if (auth()->user()->canEdit())
       <button type="button" class="btn sm cad-lanca" data-fer="zonas" data-min="0"
-              data-exige="nenhuma seleção" onclick="fecharPaineisMapa(); abrirZoneamentoDoBairro()">
+              data-exige="nenhuma seleção" onclick="abrirZoneamentoEmLotes()">
         <svg class="cad-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor"
              stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="m3 7 9-4 9 4-9 4zM3 12l9 4 9-4M3 17l9 4 9-4"/>
         </svg>
         <span class="cad-lanca-txt">Aplicar zoneamento
-          <span class="cad-lanca-obs">A mesma zona no bairro inteiro ou em algumas quadras.</span>
+          <span class="cad-lanca-obs">A mesma zona em vários lotes, marcados no mapa ou pela lista de quadras.</span>
         </span>
       </button>
       @endif
@@ -3371,42 +3413,6 @@
   </div>
 </div>
 
-{{-- ZONEAMENTO EM VÁRIOS LOTES (zoneamento-lotes.js): dos lotes marcados, pela
-     mesa; ou de um bairro, pelas ferramentas de importação. --}}
-<div class="modal-bg" id="m-zonas" onclick="fModal()">
-  <div class="modal" role="dialog" aria-labelledby="zv-titulo" onclick="event.stopPropagation()" style="max-width:520px">
-    <button class="modal-x" aria-label="Fechar" onclick="fModalBtn('m-zonas')">&#10005;</button>
-    <h3 id="zv-titulo">Aplicar zoneamento</h3>
-    <div class="sub"><span id="zv-origem">A partir de <b id="zv-quantos"></b>. </span>Nada é gravado antes da conferência.</div>
-    <div class="field" id="zv-campo-bairro" hidden>
-      <label for="zv-bairro">Bairro</label>
-      <select id="zv-bairro" onchange="zvEscolheuBairro()"></select>
-    </div>
-    <fieldset class="zv-alcance"><legend>Aplicar em</legend>
-      <label id="zv-op-lotes"><input type="radio" name="zv-alcance" value="lotes" onchange="zvMudou()"> <span id="zv-rot-lotes"></span></label>
-      <label><input type="radio" name="zv-alcance" value="quadras" onchange="zvMudou()"> <span id="zv-rot-quadras"></span></label>
-      <div class="zv-quadras" id="zv-quadras" role="group" aria-label="Quadras" hidden></div>
-      <label><input type="radio" name="zv-alcance" value="bairros" onchange="zvMudou()"> <span id="zv-rot-bairros"></span></label>
-      <label class="zv-sem"><input type="checkbox" id="zv-sem" onchange="zvMudou()"> Só os que estão sem zona</label>
-    </fieldset>
-    <div class="field">
-      <label for="zv-zonas">Zona (toque para escolher, ou escreva)</label>
-      <div class="zv-siglas" id="zv-siglas"></div>
-      <input type="text" id="zv-zonas" maxlength="120" autocomplete="off" placeholder="ZR2" oninput="zvMudou()">
-    </div>
-    <div class="field">
-      <label for="zv-fund">Lei ou motivo</label>
-      <input type="text" id="zv-fund" maxlength="200" placeholder="Ex.: Decreto 2.570/2025, Anexo II" oninput="zvMudou()">
-    </div>
-    <div id="zv-previa" aria-live="polite"></div>
-    <div class="btn-row">
-      <div style="flex:1"></div>
-      <button type="button" class="btn" onclick="fModalBtn('m-zonas')">Cancelar</button>
-      <button type="button" class="btn primary" id="zv-gravar" onclick="zvAvancar()">Conferir</button>
-    </div>
-  </div>
-</div>
-
 <div class="modal-bg" id="m-excluir-lote" onclick="fModal()">
   <div class="modal" onclick="event.stopPropagation()" style="max-width:460px">
     <button class="modal-x" onclick="fModalBtn('m-excluir-lote')">&#10005;</button>
@@ -3665,9 +3671,9 @@
      só com as ferramentas de bairro (importar, contornar, nomear ruas,
      conferir). Montada por importacoes.js a partir de #grupo-base. --}}
 @if (auth()->user()->podeCurarCadastro())
-<aside class="cad-mesa so-regua base-mesa" id="base-mesa" hidden aria-label="Ferramentas de importação">
-  <div class="mesa-titulo-v" aria-hidden="true">Ferramentas de importação</div>
-  <nav class="cad-regua" id="base-regua" aria-label="Ferramentas de importação"></nav>
+<aside class="cad-mesa so-regua base-mesa" id="base-mesa" hidden aria-label="Curadoria do mapa">
+  <div class="mesa-titulo-v" aria-hidden="true">Curadoria do mapa</div>
+  <nav class="cad-regua" id="base-regua" aria-label="Curadoria do mapa"></nav>
 </aside>
 
 {{-- NOMES DE RUA (ruas-manuais.js) — no molde da mesa de desmembramento: a
@@ -4913,6 +4919,7 @@ window.SATELITE_ALT = {{ Js::from($sateliteAlt) }}
 {{-- Etapas dos loteamentos: a camada que pinta as quadras pelo decreto que as criou. --}}
 <script src="@assetv('js/etapas-loteamentos.js')"></script>
 <script src="@assetv('js/zoneamento-mapa.js')"></script>
+<script src="@assetv('js/marcacao-mapa.js')"></script>
 <script src="@assetv('js/zoneamento-lotes.js')"></script>
 <script src="@assetv('js/prancheta-cadastral.js')"></script>
 {{-- Mover lotes no mapa: usa planoLocal e o encaixe de desenho.js. --}}

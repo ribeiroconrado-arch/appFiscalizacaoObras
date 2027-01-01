@@ -201,7 +201,7 @@ final class ZoneamentoDosLotes
                     'type'       => 'Feature',
                     // Todos os anéis num polígono só; o mapa pinta com `nonzero` (ver FundirLotes).
                     'geometry'   => ($c = FundirLotes::contorno($g['partes'])) ? ['type' => 'Polygon', 'coordinates' => $c] : ['type' => 'MultiPolygon', 'coordinates' => $g['partes']],
-                    'properties' => ['zonas' => $g['zonas'], 'n' => $g['n'], 'rotulo' => self::rotulo($g['centros'])],
+                    'properties' => ['bairro' => (string) $bairro, 'zonas' => $g['zonas'], 'n' => $g['n'], 'rotulo' => self::rotulo($g['centros'])],
                 ]), $grupos))];
             }
         } finally {
@@ -536,32 +536,15 @@ final class ZoneamentoDosLotes
     }
 
     /**
-     * Quem recebe a zona quando ela é aplicada a vários lotes de uma vez.
-     *
-     * O alcance parte dos lotes marcados: só eles, as quadras deles ou os
-     * bairros deles. Zonas em branco devolvem à lei, e aí só entra quem tem
-     * zona informada à mão. Com $bairro, parte dele, e não dos lotes: inteiro
-     * ou só nas $quadras.
+     * Quem recebe a zona, entre os lotes marcados. `$volta` é devolver à lei: só
+     * alcança quem tem zona informada à mão.
      *
      * @param  list<int>  $ids
-     * @param  list<string>  $quadras
-     * @return array{recebem:Collection,com_zona:int,antes:array<int,list<string>>}
+     * @return array{recebem:Collection<int,object>,antes:array<int,list<string>>}
      */
-    public function alcancar(array $ids, string $alcance, bool $soSemZona, bool $volta, ?string $bairro = null, array $quadras = []): array
+    public function alcancar(array $ids, bool $soSemZona, bool $volta): array
     {
-        $q = fn () => DB::table('lotes')->where('situacao', 'ativo')
-            ->select('id', 'bairro', 'quadra', 'numero_lote', 'desmembramento', 'terreno_id', 'inscricao_imobiliaria', 'inscricao_montada')->orderBy('id');
-        $marcados = $bairro === null ? $q()->whereIn('id', $ids)->get() : collect();
-        $lotes = $alcance === 'lotes' ? $marcados : collect();
-        if ($bairro !== null) {
-            $lotes = $q()->where('bairro', $bairro)->whereNull('terreno_id')->when($alcance === 'quadras', fn ($x) => $x->whereIn('quadra', $quadras))->get();
-        } elseif ($alcance !== 'lotes') {
-            foreach ($marcados->groupBy('bairro') as $nome => $g) {
-                // A unidade segue o terreno: a zona fica nele.
-                $lotes = $lotes->concat($q()->where('bairro', (string) $nome)->whereNull('terreno_id')
-                    ->when($alcance === 'quadras', fn ($x) => $x->whereIn('quadra', $g->pluck('quadra')->filter(fn ($v) => (string) $v !== '')->unique()->all()))->get());
-            }
-        }
+        $lotes = $this->lotesAtivos()->whereIn('id', $ids)->get();
         $this->lerBase();
         try {
             $antes = $lotes->mapWithKeys(fn ($l) => [$l->id => $this->siglas($l)])->all();
@@ -571,21 +554,63 @@ final class ZoneamentoDosLotes
         }
         $recebem = $lotes->filter(fn ($l) => $volta ? isset($manuais[$l->id]) : (! $soSemZona || ! $antes[$l->id]))->values();
 
-        return ['recebem' => $recebem, 'com_zona' => count(array_filter($antes)), 'antes' => $antes];
+        return ['recebem' => $recebem, 'antes' => $antes];
+    }
+
+    private function lotesAtivos(): \Illuminate\Database\Query\Builder
+    {
+        return DB::table('lotes')->where('situacao', 'ativo')
+            ->select('id', 'bairro', 'quadra', 'numero_lote', 'desmembramento', 'terreno_id', 'inscricao_imobiliaria', 'inscricao_montada')->orderBy('id');
     }
 
     /**
-     * Os bairros com lote ativo, com as quadras na ordem de gente (2 antes de 10).
+     * Os lotes do bairro para marcar no mapa: o contorno e a zona de hoje. `lei`
+     * só vem em quem tem zona informada à mão: é a zona a que ele voltaria. A
+     * unidade de fração ideal não entra: a zona fica no terreno.
      *
-     * @return list<array{bairro:string, lotes:int, em_revisao:bool, quadras:list<array{quadra:string, lotes:int}>}>
+     * @return list<array{id:int,quadra:string,lote:string,zonas:list<string>,lei?:list<string>,aneis:list<list<array{float,float}>>}>
      */
-    public function bairrosComQuadras(): array
+    public function lotesDoBairro(string $bairro): array
     {
-        return DB::table('lotes')->where('situacao', 'ativo')->whereNull('terreno_id')->whereNotNull('bairro')->where('bairro', '<>', '')
-            ->groupBy('bairro', 'quadra')->orderBy('bairro')->get(['bairro', 'quadra', DB::raw('COUNT(*) n'), DB::raw('MAX(em_revisao) r')])
-            ->groupBy('bairro')->map(fn ($g, $b) => ['bairro' => (string) $b, 'lotes' => (int) $g->sum('n'), 'em_revisao' => (bool) $g->max('r'),
-                'quadras' => $g->filter(fn ($x) => (string) $x->quadra !== '')->sortBy('quadra', SORT_NATURAL)
-                    ->map(fn ($x) => ['quadra' => (string) $x->quadra, 'lotes' => (int) $x->n])->values()->all()])->values()->all();
+        $lotes = $this->lotesAtivos()->where('bairro', $bairro)->whereNull('terreno_id')->selectRaw('ST_AsGeoJSON(geom, 7) AS geojson')->get();
+        $this->lerBase();
+        try {
+            return $lotes->map(function ($l) {
+                $geo = json_decode((string) $l->geojson, true);
+
+                return ['id' => (int) $l->id, 'quadra' => (string) $l->quadra, 'lote' => (string) $l->numero_lote, 'zonas' => $this->siglas($l)]
+                    + (isset($this->base['manuais'][$l->id]) ? ['lei' => array_values(array_unique(array_column($this->calculadas($l), 'zona')))] : [])
+                    + ['aneis' => match ($geo['type'] ?? null) {
+                        'Polygon' => $geo['coordinates'], 'MultiPolygon' => array_merge(...$geo['coordinates']), default => [],
+                    }];
+            })->all();
+        } finally {
+            $this->base = null;
+        }
+    }
+
+    /**
+     * Os bairros com lote no retângulo (o ponto tocado é um retângulo sem
+     * tamanho). Pode sobrar um vizinho: a comparação é pelo envelope do lote.
+     *
+     * @return list<string>
+     */
+    public function bairrosNaArea(float $oeste, float $sul, float $leste, float $norte): array
+    {
+        // Um tico de folga (1 cm): retângulo sem área não é polígono válido.
+        [$o, $s, $l, $n] = array_map(fn ($v) => sprintf('%.8F', $v), [$oeste - 1e-7, $sul - 1e-7, $leste + 1e-7, $norte + 1e-7]);
+
+        return DB::table('lotes')->where('situacao', 'ativo')->whereNull('terreno_id')->where('bairro', '<>', '')
+            ->whereRaw("MBRIntersects(geom, ST_GeomFromText(?, 4326, 'axis-order=long-lat'))", ["POLYGON(({$o} {$s},{$l} {$s},{$l} {$n},{$o} {$n},{$o} {$s}))"])
+            ->distinct()->orderBy('bairro')->pluck('bairro')->map(fn ($b) => (string) $b)->all();
+    }
+
+    /** Os bairros com desenho, para escolher onde aplicar. @return list<array{bairro:string,lotes:int,em_revisao:bool}> */
+    public function bairrosComLotes(): array
+    {
+        return DB::table('lotes')->where('situacao', 'ativo')->whereNull('terreno_id')->where('bairro', '<>', '')
+            ->groupBy('bairro')->orderBy('bairro')->get(['bairro', DB::raw('COUNT(*) n'), DB::raw('MAX(em_revisao) r')])
+            ->map(fn ($b) => ['bairro' => (string) $b->bairro, 'lotes' => (int) $b->n, 'em_revisao' => (bool) $b->r])->all();
     }
 
     /** Grava a mesma zona em todos, com a trilha de cada um. Zonas em branco devolvem à lei. */

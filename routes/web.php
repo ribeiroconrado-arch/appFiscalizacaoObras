@@ -116,6 +116,8 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
         Route::get('/imoveis/{lote}/zoneamento', [\App\Http\Controllers\ZoneamentoController::class, 'mostrar']);
         Route::post('/imoveis/{lote}/zoneamento', [\App\Http\Controllers\ZoneamentoController::class, 'salvar']);
         Route::get('/zoneamento/bairros', [\App\Http\Controllers\ZoneamentoController::class, 'bairros']);
+        Route::get('/zoneamento/bairro', [\App\Http\Controllers\ZoneamentoController::class, 'bairro'])->middleware('comprimir');
+        Route::get('/zoneamento/area', [\App\Http\Controllers\ZoneamentoController::class, 'area']);
         Route::post('/zoneamento/lotes/previa', [\App\Http\Controllers\ZoneamentoController::class, 'previaVarios']);
         Route::post('/zoneamento/lotes', [\App\Http\Controllers\ZoneamentoController::class, 'salvarVarios']);
         // As unidades de fração ideal do terreno (ou o terreno e as irmãs, vista da unidade).

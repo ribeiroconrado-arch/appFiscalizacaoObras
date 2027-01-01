@@ -295,12 +295,15 @@ function _listrasDas(zonas) {
 
 const _temFoco = zonas => znState.foco === null || (znState.foco === '' ? !zonas.length : zonas.includes(znState.foco))
 
+const _pintadoNaFerramenta = p => typeof zvPinta === 'function' && zvPinta(p.bairro)
+
 /** Área fundida pinta com `nonzero`: senão, onde dois lotes se sobrepõem um pouco ficaria um buraco. */
 const _estiloDaArea = f => ({ ..._estiloZona(f.properties), fillRule: f.geometry.type === 'Polygon' ? 'nonzero' : 'evenodd' })
 
 function _estiloZona(p) {
   const sat = typeof fundoCadastral === 'function' && !fundoCadastral()
-  if (!_temFoco(p.zonas)) return { stroke: false, fill: false }
+  // O bairro aberto em Aplicar zoneamento é pintado lá, lote a lote.
+  if (!_temFoco(p.zonas) || _pintadoNaFerramenta(p)) return { stroke: false, fill: false }
   if (!p.zonas.length) {
     return { stroke: true, color: '#6B7280', weight: 1.2, opacity: .9, dashArray: '4 3', fill: znState.foco === '', fillColor: '#6B7280', fillOpacity: .4 }
   }
@@ -327,7 +330,7 @@ function _desenharSiglas() {
   }).filter(c => c.larg)
   const marcas = []
   const candidatas = znState.dados.features.map(f => f.properties)
-    .filter(p => p.zonas.length && _temFoco(p.zonas) && vista.contains(p.rotulo))
+    .filter(p => p.zonas.length && _temFoco(p.zonas) && !_pintadoNaFerramenta(p) && vista.contains(p.rotulo))
     .sort((a, b) => b.n - a.n)
   for (const p of candidatas) {
     const texto = p.zonas.join(' + ')

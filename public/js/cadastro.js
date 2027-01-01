@@ -878,6 +878,7 @@ function fecharModalCad() {
  * diz o passo em uma linha, e não repete o formulário.
  */
 function pintarBarraCadastral() {
+  if (typeof pintarBarraDeMarcacao === 'function') { pintarBarraDeMarcacao() }
   const barra = document.getElementById('cad-barra')
   if (!barra) { return }
 

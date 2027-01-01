@@ -13,6 +13,9 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 /** O zoneamento na ficha do imóvel, no mapa e em vários lotes. Ver App\Services\ZoneamentoDosLotes. */
 class ZoneamentoController extends Controller
 {
+    /** Lotes por gravação. O maior bairro tem perto de 3 mil. */
+    private const MAXIMO = 10000;
+
     public function __construct(private ZoneamentoDosLotes $svc)
     {
     }
@@ -132,7 +135,25 @@ class ZoneamentoController extends Controller
             return response()->json(['message' => 'Só o curador do cadastro pode alterar o zoneamento.'], 403);
         }
 
-        return response()->json(['bairros' => $this->svc->bairrosComQuadras()]);
+        return response()->json(['bairros' => $this->svc->bairrosComLotes()]);
+    }
+
+    /** GET /api/zoneamento/bairro?bairro= — os lotes do bairro, com contorno e zona, para marcar no mapa. */
+    public function bairro(Request $request): JsonResponse
+    {
+        abort_unless($this->pode($request), 403, 'Só o curador do cadastro pode alterar o zoneamento.');
+        $d = $request->validate(['bairro' => ['required', 'string', 'max:160']]);
+
+        return response()->json(['lotes' => $this->svc->lotesDoBairro($d['bairro'])]);
+    }
+
+    /** GET /api/zoneamento/area?oeste=&sul=&leste=&norte= — que bairros têm lote ali. */
+    public function area(Request $request): JsonResponse
+    {
+        abort_unless($this->pode($request), 403, 'Só o curador do cadastro pode alterar o zoneamento.');
+        $d = $request->validate(array_fill_keys(['oeste', 'leste'], ['required', 'numeric', 'between:-180,180']) + array_fill_keys(['sul', 'norte'], ['required', 'numeric', 'between:-90,90']));
+
+        return response()->json(['bairros' => $this->svc->bairrosNaArea((float) $d['oeste'], (float) $d['sul'], (float) $d['leste'], (float) $d['norte'])]);
     }
 
     /** POST /api/zoneamento/lotes/previa — quem receberia a zona. Não grava nada. */
@@ -148,8 +169,6 @@ class ZoneamentoController extends Controller
             'recebem'   => $r->count(),
             'ja_tinham' => $r->filter(fn ($l) => $a['antes'][$l->id] !== [])->count(),
             'ficam'     => count($a['antes']) - $r->count(),
-            'bairros'   => $r->groupBy('bairro')->map(fn ($g, $b) => ['bairro' => (string) $b, 'lotes' => $g->count(),
-                'quadras' => $g->pluck('quadra')->map(fn ($q) => $q ?? '—')->unique()->sort(SORT_NATURAL)->values()])->values(),
             'desconhecidas' => $this->svc->desconhecidas($d['zonas']),
         ]);
     }
@@ -177,23 +196,15 @@ class ZoneamentoController extends Controller
             return [[], [], response()->json(['message' => 'Só o curador do cadastro pode alterar o zoneamento.'], 403)];
         }
         $d = $request->validate([
-            // Os lotes marcados, ou um bairro (com as quadras, se não for inteiro).
-            'ids'         => ['required_without:bairro', 'array', 'min:1', 'max:300'],
-            'ids.*'       => ['integer'],
-            'bairro'      => ['nullable', 'string', 'max:160'],
-            'quadras'     => ['nullable', 'array', 'max:2000'],
-            'quadras.*'   => ['string', 'max:30'],
-            'alcance'     => ['required', 'in:lotes,quadras,bairros'],
+            'ids'         => ['required', 'array', 'min:1', 'max:' . self::MAXIMO],
             'so_sem_zona' => ['required', 'boolean'],
             'esperados'   => ['nullable', 'integer'],
         ] + $this->regrasDaZona(), $this->mensagensDaZona());
 
-        $bairro = $d['bairro'] ?? null;
-        if ($bairro !== null && ($d['alcance'] === 'lotes' || ($d['alcance'] === 'quadras' && empty($d['quadras'])))) {
-            return [[], [], response()->json(['message' => 'Marque ao menos uma quadra, ou aplique no bairro inteiro.'], 422)];
-        }
+        // Aqui, e não na validação: a regra por item, em milhares deles, custa segundos.
+        $ids = array_values(array_unique(array_filter(array_map('intval', array_filter($d['ids'], 'is_scalar')))));
 
-        return [$d, $this->svc->alcancar($d['ids'] ?? [], $d['alcance'], (bool) $d['so_sem_zona'], $d['zonas'] === [], $bairro, $d['quadras'] ?? []), null];
+        return [$d, $this->svc->alcancar($ids, (bool) $d['so_sem_zona'], $d['zonas'] === []), null];
     }
 
     private function regrasDaZona(): array
@@ -207,7 +218,7 @@ class ZoneamentoController extends Controller
 
     private function mensagensDaZona(): array
     {
-        return ['fundamento.required_with' => 'Informe a lei ou o motivo do zoneamento.', 'zonas.*.regex' => 'Escreva a sigla da zona, como ZR1 ou ZC2.'];
+        return ['fundamento.required_with' => 'Informe a lei ou o motivo do zoneamento.', 'ids.max' => 'São lotes demais de uma vez. Aplique por partes, até 10 mil lotes.', 'zonas.*.regex' => 'Escreva a sigla da zona, como ZR1 ou ZC2.'];
     }
 
     /** A zona tem efeito legal: o curador externo, que só corrige desenho, não a muda. */

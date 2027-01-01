@@ -184,14 +184,11 @@ try {
         ->whereNotExists(fn ($q) => $q->selectRaw(1)->from('lote_ato_lotes as x')->whereColumn('x.lote_id', 'lotes.id'))->orderBy('id')->take(4)->get()->all();
     foreach ([[$l1, '777', '1'], [$l2, '777', '2'], [$l3, '777', '3'], [$l4, '778', '1']] as [$l, $q, $n]) { $poe($l, 9, $q, $n); }
     $svc->informar(Lote::find($l3->id), ['ZR3'], 'à mão', $curador->id);
-    $corpo = ['ids' => [$l1->id], 'zonas' => ['zr2'], 'alcance' => 'quadras'];
+    $corpo = ['ids' => [$l1->id, $l2->id, $l3->id], 'zonas' => ['zr2']];
     confere($v($outro, 'previaVarios', $corpo)->status() === 403 && $v($outro, 'salvarVarios', $corpo)->status() === 403, 'só o curador confere e grava');
     $p = $v($curador, 'previaVarios', $corpo)->getData(true);
-    confere($p['recebem'] === 2 && $p['ficam'] === 1 && $p['ja_tinham'] === 0 && $p['desconhecidas'] === [], 'a quadra a partir de um lote: só quem está sem zona');
-    confere($v($curador, 'previaVarios', ['alcance' => 'bairros'] + $corpo)->getData(true)['recebem'] === 3
-        && $v($curador, 'previaVarios', ['alcance' => 'lotes'] + $corpo)->getData(true)['recebem'] === 1, 'o bairro inteiro, ou só o marcado');
-    confere($v($curador, 'previaVarios', ['so_sem_zona' => false, 'zonas' => ['ZR99']] + $corpo)->getData(true) == ['desconhecidas' => ['ZR99'], 'ja_tinham' => 1, 'recebem' => 3, 'ficam' => 0,
-        'bairros' => [['bairro' => 'TESTE ZONA 9', 'lotes' => 3, 'quadras' => ['777']]]], 'avisa quem já tinha zona e a sigla que nenhuma lei traz');
+    confere($p['recebem'] === 2 && $p['ficam'] === 1 && $p['ja_tinham'] === 0 && $p['desconhecidas'] === [], 'dos marcados, só quem está sem zona');
+    confere($v($curador, 'previaVarios', ['so_sem_zona' => false, 'zonas' => ['ZR99']] + $corpo)->getData(true) == ['desconhecidas' => ['ZR99'], 'ja_tinham' => 1, 'recebem' => 3, 'ficam' => 0], 'avisa quem já tinha zona e a sigla que nenhuma lei traz');
     confere($v($curador, 'salvarVarios', ['esperados' => 9] + $corpo)->status() === 409 && $svc->siglas(Lote::find($l1->id)) === [], 'total diferente da conferência: não grava');
     confere($v($curador, 'salvarVarios', ['fundamento' => null, 'esperados' => 2] + $corpo)->status() === 422, 'sem lei ou motivo, não grava');
     $z = fn () => array_map(fn ($l) => implode('+', $svc->siglas(Lote::find($l->id))), [$l1, $l2, $l3, $l4]);
@@ -199,21 +196,23 @@ try {
     $t = DB::table('auditoria')->whereIn('registro_id', [$l1->id, $l2->id])->where('acao', 'alterou zoneamento')->pluck('dados_novos');
     confere($t->count() === 2 && json_decode($t[0], true)['zoneamento'] === 'ZR2' && json_decode($t[0], true)['em_conjunto'] === 2, 'cada lote com a sua trilha');
 
-    // Pelo bairro, das ferramentas de importação.
-    $bq = ['bairro' => 'TESTE ZONA 9', 'zonas' => ['ZC1'], 'alcance' => 'quadras', 'quadras' => ['778']];
-    confere($v($outro, 'previaVarios', $bq)->status() === 403, 'pelo bairro, também só o curador');
-    confere($v($curador, 'previaVarios', $bq)->getData(true)['recebem'] === 1, 'só a quadra escolhida do bairro');
-    $p = $v($curador, 'previaVarios', ['alcance' => 'bairros', 'quadras' => []] + $bq)->getData(true);
-    confere($p['recebem'] === 1 && $p['ficam'] === 3, 'o bairro inteiro: quem já tem zona fica');
-    confere($v($curador, 'previaVarios', ['quadras' => []] + $bq)->status() === 422 && $v($curador, 'previaVarios', ['alcance' => 'lotes'] + $bq)->status() === 422, 'sem quadra marcada, não confere');
-    confere($v($curador, 'previaVarios', ['alcance' => 'bairros', 'zonas' => ['ZC1']])->status() === 422, 'sem lote nem bairro, não confere');
-    confere($v($curador, 'salvarVarios', ['esperados' => 1] + $bq)->status() === 200 && $z() === ['ZR2', 'ZR2', 'ZR3', 'ZC1'], 'grava na quadra escolhida');
-    DB::table('lote_zoneamentos')->where('lote_id', $l4->id)->delete();
-    $r = Request::create('/x'); $r->setUserResolver(fn () => $curador);
-    $b9 = collect($ctl->bairros($r)->getData(true)['bairros'])->firstWhere('bairro', 'TESTE ZONA 9');
-    confere($b9['lotes'] === 4 && $b9['quadras'] === [['quadra' => '777', 'lotes' => 3], ['quadra' => '778', 'lotes' => 1]], 'a lista traz as quadras com os lotes');
-    $r->setUserResolver(fn () => $outro);
-    confere($ctl->bairros($r)->status() === 403, 'a lista é só do curador');
+    // Os lotes do bairro, para marcar no mapa.
+    $g = function (User $quem, string $metodo, array $q) use ($ctl) {
+        $r = Request::create('/x', 'GET', $q); $r->setUserResolver(fn () => $quem);
+        try { return $ctl->$metodo($r); } catch (Symfony\Component\HttpKernel\Exception\HttpException $e) { return response()->json([], $e->getStatusCode()); }
+    };
+    $b = ['bairro' => 'TESTE ZONA 9'];
+    confere($g($outro, 'bairro', $b)->status() === 403 && $g($outro, 'area', $b)->status() === 403 && $g($outro, 'bairros', [])->status() === 403, 'a lista, os lotes e a área são só do curador');
+    $ls = collect($g($curador, 'bairro', $b)->getData(true)['lotes'])->keyBy('id');
+    confere($ls->count() === 4 && $ls[$l3->id]['zonas'] === ['ZR3'] && $ls[$l3->id]['lei'] === [] && $ls[$l4->id]['zonas'] === [] && ! isset($ls[$l4->id]['lei']), 'cada lote com a zona de hoje e, se é à mão, a da lei');
+    confere($ls[$l4->id]['quadra'] === '778' && count($ls[$l4->id]['aneis'][0]) > 3, 'com quadra e contorno');
+    [$x, $y] = $ls[$l4->id]['aneis'][0][0];
+    confere(in_array('TESTE ZONA 9', $g($curador, 'area', ['oeste' => $x, 'leste' => $x, 'sul' => $y, 'norte' => $y])->getData(true)['bairros'], true), 'o ponto tocado diz o bairro');
+    confere($g($curador, 'area', ['oeste' => 0, 'leste' => 1, 'sul' => 0, 'norte' => 1])->getData(true)['bairros'] === [], 'longe da cidade, nenhum');
+    confere(collect($g($curador, 'bairros', [])->getData(true)['bairros'])->firstWhere('bairro', 'TESTE ZONA 9')['lotes'] === 4, 'o bairro aparece na lista com os lotes');
+    confere($v($curador, 'previaVarios', ['ids' => []] + $corpo)->status() === 422, 'sem lote marcado, não confere');
+    confere($v($curador, 'previaVarios', ['ids' => range(1, 10001)] + $corpo)->status() === 422
+        && $v($curador, 'previaVarios', ['ids' => array_merge([$l4->id, $l4->id, 'x', [1]], range(900000001, 900000400))] + $corpo)->getData(true)['recebem'] === 1, 'passa de 300 lotes, até 10 mil; repetido e lixo não contam');
 
     confere($v($curador, 'salvarVarios', ['zonas' => [], 'esperados' => 3] + $corpo)->status() === 200 && $z() === ['', '', '', ''], 'em branco devolve à lei quem tinha zona à mão');
 } finally {
