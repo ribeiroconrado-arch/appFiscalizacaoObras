@@ -4117,7 +4117,7 @@
         <input type="text" id="dn-bairro" autocomplete="off" maxlength="160"
                placeholder="Digite para buscar…">
         <div class="den-sugestao" id="dn-sugestao" hidden></div>
-        {{-- Bairro da lista, mas que a rua não tem ligado: grava, só avisa. --}}
+        {{-- Bairro que não existe na aba Bairros: o servidor recusa, então avisa já. --}}
         <small class="den-aviso-bairro" id="dn-aviso-bairro" hidden></small>
       </div>
       <div class="den-reincid" id="dn-reincid" hidden></div>

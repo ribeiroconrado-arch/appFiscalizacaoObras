@@ -684,9 +684,8 @@ function _enderecoDen() {
 document.addEventListener('DOMContentLoaded', _enderecoDen)
 
 /**
- * Bairro que a rua não tem ligado: pode ser a ponta de rua que ninguém ligou,
- * então grava — só avisa, e o administrador acerta a ligação depois. Bairro
- * fora da aba Bairros o servidor recusa: avisa já, e não só no Salvar.
+ * Bairro fora da aba Bairros o servidor recusa: avisa já, e não só no Salvar.
+ * Bairro da lista que a rua não tem ligado grava sem aviso (30/12/2026).
  */
 async function conferirBairroDen() {
   const aviso = document.getElementById('dn-aviso-bairro')
@@ -695,7 +694,6 @@ async function conferirBairroDen() {
   const ligados = _enderecoDen()?.bairrosDaRua() || []
   let texto = ''
   if (b && !ligados.includes(b)) {
-    if (ligados.length) texto = 'Este bairro não está ligado a esta rua em Ruas e bairros. Confira — dá para gravar assim mesmo.'
     try {
       if (!(await ComboEndereco.todosOsBairros()).includes(b)) texto = 'Este bairro não está na lista. Escolha um bairro da lista.'
     } catch { /* sem a lista, quem confere é o servidor */ }
