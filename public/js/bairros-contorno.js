@@ -171,10 +171,8 @@ async function carregarContornosDosBairros() {
     style: _estiloContorno,
     onEachFeature: (f, camada) => {
       // O nome do bairro no centro, com o estilo `rot-bairro` (aparece com o mapa afastado).
-      // NO MAPA, O APELIDO — o cadastrado em Parâmetros › Bairros, ou o nome
-      // do desenho ("Buritis I"), que é o que está escrito na planta e cabe no
-      // mapa. O oficial ("RESIDENCIAL BURITIS PRIMAVERA") é de ficha, vistoria
-      // e documento (BairrosDoDesenho::oficial).
+      // O texto é trocado a cada zoom: abreviação de longe, nome oficial de
+      // perto (ajustarRotulosDeBairro).
       camada.bindTooltip(f.properties.apelido || f.properties.nome || f.properties.nome_oficial,
         { permanent: true, direction: 'center', className: 'rot rot-bairro', interactive: false })
     },
@@ -228,9 +226,45 @@ function _larguraDoRotulo(s, curto) {
   return curto ? _telaDeMedir.measureText(s).width + s.length * .25 : _telaDeMedir.measureText(s.toUpperCase()).width + s.length
 }
 
+/** Deste zoom em diante, o mapa traz o nome OFICIAL do bairro (pedido de 31/12/2026). */
+const ZOOM_NOME_OFICIAL = 16
+/** Quanto o nome pode passar da largura do próprio bairro. */
+const ROT_BAIRRO_SOBRA = 1.25
+
+/** O nome em duas linhas, na divisão mais equilibrada; nulo se for uma palavra só. @param {string} s */
+function _nomeEmDuasLinhas(s) {
+  const p = s.split(/\s+/)
+  let melhor = null
+  for (let i = 1; i < p.length; i++) {
+    const duas = [p.slice(0, i).join(' '), p.slice(i).join(' ')], maior = Math.max(duas[0].length, duas[1].length)
+    if (!melhor || maior < melhor.maior) melhor = { duas, maior }
+  }
+  return melhor && melhor.duas
+}
+
 /**
- * Os nomes dos bairros no zoom atual: no nível dos bairros, a ABREVIAÇÃO
- * (Parâmetros › Bairros); de perto, o nome, e a abreviação só se ele não couber.
+ * O que o bairro pode mostrar, na ordem de preferência. De longe, a
+ * abreviação. Do ZOOM_NOME_OFICIAL em diante, o nome oficial numa linha ou em
+ * duas, desde que caiba no próprio bairro, e só depois a abreviação. Um zoom
+ * mais perto, o oficial vale também quando passa da largura do bairro.
+ * @param {{nome:string, apelido:?string, nome_oficial:?string, abreviacao:?string}} p
+ * @param {number} zoom
+ * @param {number} largBairro em px, no zoom atual
+ * @param {(s:string, curto:boolean) => number} medir
+ * @returns {{linhas:string[], curto:boolean, larg:number, alt:number}[]}
+ */
+function textosDoBairro(p, zoom, largBairro, medir) {
+  const texto = (linhas, curto) => ({ linhas, curto, larg: Math.max(...linhas.map(s => medir(s, curto))), alt: 16 * linhas.length })
+  const curto = p.abreviacao ? [texto([p.abreviacao], true)] : []
+  if (zoom < ZOOM_NOME_OFICIAL) return curto.length ? curto : [texto([p.apelido || p.nome || p.nome_oficial], false)]
+  const nome = p.nome_oficial || p.apelido || p.nome, duas = _nomeEmDuasLinhas(nome)
+  const uma = texto([nome], false), cabe = t => t.larg <= largBairro * ROT_BAIRRO_SOBRA
+  return [uma, ...(duas ? [texto(duas, false)] : [])].filter(cabe)
+    .concat(zoom > ZOOM_NOME_OFICIAL || !curto.length ? [uma] : [], curto)
+}
+
+/**
+ * Os nomes dos bairros no zoom atual (textosDoBairro), sem um sobre o outro.
  * Chamada por aplicarNivelDoMapa (zoom, tamanho da tela, contornos novos).
  */
 function ajustarRotulosDeBairro() {
@@ -243,12 +277,10 @@ function ajustarRotulosDeBairro() {
     const dica = camada.getTooltip?.()
     if (!dica?.getLatLng()) return
     const p = camada.feature.properties
-    const nome = p.apelido || p.nome || p.nome_oficial, curto = p.abreviacao
-    const textos = [
-      ...(nivel !== 'bairros' || !curto ? [{ s: nome, curto: false }] : []),
-      ...(curto ? [{ s: curto, curto: true }] : []),
-    ].map(t => ({ ...t, larg: _larguraDoRotulo(t.s, t.curto), alt: 16 }))
-    const { x, y } = mapa.project(dica.getLatLng(), mapa.getZoom())
+    const b = camada.getBounds(), zoom = mapa.getZoom()
+    const largBairro = mapa.project(b.getNorthEast(), zoom).x - mapa.project(b.getSouthWest(), zoom).x
+    const textos = textosDoBairro(p, zoom, largBairro, _larguraDoRotulo)
+    const { x, y } = mapa.project(dica.getLatLng(), zoom)
     itens.push({ x, y, area: Number(p.area_ha) || 0, textos, dica })
   })
   escolherRotulosDeBairro(itens).forEach((e, i) => {
@@ -258,7 +290,7 @@ function ajustarRotulosDeBairro() {
     const t = textos[e.texto]
     el?.classList.toggle('rot-curto', t.curto)
     dica.options.offset = L.point(0, Math.round(e.dy))
-    dica.setContent(esc(t.s))
+    dica.setContent(t.linhas.map(esc).join('<br>'))
   })
 }
 

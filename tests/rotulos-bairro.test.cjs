@@ -4,7 +4,7 @@ const { test } = require('node:test'), assert = require('node:assert/strict'), f
 const ctx = { console }
 ctx.window = ctx
 vm.createContext(ctx)
-vm.runInContext(fs.readFileSync('public/js/bairros-contorno.js', 'utf8') + '\n;globalThis.escolher = escolherRotulosDeBairro', ctx)
+vm.runInContext(fs.readFileSync('public/js/bairros-contorno.js', 'utf8') + '\n;globalThis.escolher = escolherRotulosDeBairro;globalThis.textos = textosDoBairro', ctx)
 const item = (x, y, area, ...largs) => ({ x, y, area, textos: largs.map(larg => ({ larg, alt: 16 })) })
 
 test('com espaço, fica o primeiro texto, no centro', () => {
@@ -30,4 +30,15 @@ test('nenhum par se sobrepõe, com cem bairros amontoados', () => {
   assert.ok(postos.length > 10)
   postos.forEach((p, i) => postos.slice(i + 1).forEach(q =>
     assert.ok(Math.abs(p.x - q.x) >= (p.l + q.l) / 2 || Math.abs(p.y - q.y) >= 16)))
+})
+
+test('de longe, a abreviação; do zoom 16 em diante, o nome oficial que couber no bairro', () => {
+  const p = { nome: 'JD VITORIA II', apelido: 'Vitória II', nome_oficial: 'LOTEAMENTO JARDIM VITÓRIA II', abreviacao: 'Jd. Vitória II' }
+  const le = (zoom, larg, q = p) => ctx.textos(q, zoom, larg, s => s.length * 10).map(t => t.linhas.join('/'))
+  assert.deepEqual([...le(15, 999)], ['Jd. Vitória II'])
+  assert.equal(le(16, 300)[0], 'LOTEAMENTO JARDIM VITÓRIA II')
+  assert.deepEqual([...le(16, 150)], ['LOTEAMENTO/JARDIM VITÓRIA II', 'Jd. Vitória II'])
+  assert.deepEqual([...le(16, 50)], ['Jd. Vitória II'])
+  assert.deepEqual([...le(17, 50)], ['LOTEAMENTO JARDIM VITÓRIA II', 'Jd. Vitória II'])
+  assert.deepEqual([...le(16, 10, { nome: 'CENTRO' })], ['CENTRO'], 'sem abreviação, nunca fica sem opção')
 })
