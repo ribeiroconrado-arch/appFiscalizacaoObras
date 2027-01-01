@@ -91,7 +91,7 @@ function desenharSelosDosLotes() {
   for (const camada of mapaState.camadas || []) {
     const a = alertaDoLote(camada.feature?.properties)
     if (!a || !vista.intersects(camada.getBounds())) continue
-    const centro = camada._centroDoNumero ||= (camada._map ? camada.getCenter() : camada.getBounds().getCenter())
+    const [centro] = lugaresDoNumero(camada)   // junto do número (mapa.js)
     const p = mapa.latLngToContainerPoint(centro)
     // À direita e acima do número do lote, sem cobri-lo.
     const x = p.x + fx + 15, y = p.y + fy - 11

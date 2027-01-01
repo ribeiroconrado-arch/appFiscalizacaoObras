@@ -834,6 +834,82 @@ function sincronizarRotulos() {
 /** Quanto a tela dos números passa da área visível, de cada lado (fração). */
 const NUMEROS_FOLGA = 0.25
 
+/** Trecho do lote com menos que isso até a divisa dos dois lados é passagem, e não lugar de número. */
+const NUMERO_PASSAGEM_M = 1
+
+/**
+ * Onde escrever o número do lote. Calculado uma vez por lote: o contorno não muda.
+ *
+ * É o centroide, e não o meio da caixa. Quando o centroide cai FORA do lote, o
+ * número apareceria em cima do vizinho: vai então para dentro. Lote em pedaços
+ * ligados só por uma passagem estreita (o 139B do Parque Industrial, com dois
+ * vizinhos no meio) leva o número em cada pedaço, o maior primeiro.
+ *
+ * @returns {{lat:number, lng:number}[]} ao menos um lugar
+ */
+function lugaresDoNumero(camada) {
+  return camada._lugaresDoNumero ||= pedacosDoNumero(camada.feature?.geometry,
+    camada._map ? camada.getCenter() : camada.getBounds().getCenter())
+}
+
+function pedacosDoNumero(geom, centro) {
+  const poligonos = geom?.type === 'MultiPolygon' ? geom.coordinates : geom?.type === 'Polygon' ? [geom.coordinates] : []
+  const kx = 111320 * Math.cos(centro.lat * Math.PI / 180), ky = 110574   // graus → metros em volta do centro
+  const lados = []
+  for (const aneis of poligonos) {
+    for (const anel of aneis) {
+      for (let i = 1; i < anel.length; i++) {
+        lados.push([(anel[i - 1][0] - centro.lng) * kx, (anel[i - 1][1] - centro.lat) * ky,
+          (anel[i][0] - centro.lng) * kx, (anel[i][1] - centro.lat) * ky])
+      }
+    }
+  }
+  // Par ou ímpar sobre todos os anéis: o furo de um polígono conta como fora.
+  const dentro = (x, y) => lados.reduce((d, [a, b, c, e]) =>
+    (b > y) !== (e > y) && x < (c - a) * (y - b) / (e - b) + a ? !d : d, false)
+  if (!lados.length || dentro(0, 0)) { return [centro] }
+
+  const ateDivisa = (x, y) => Math.sqrt(lados.reduce((menor, [a, b, c, e]) => {
+    const dx = c - a, dy = e - b, t = Math.max(0, Math.min(1, ((x - a) * dx + (y - b) * dy) / (dx * dx + dy * dy || 1)))
+    return Math.min(menor, (x - a - t * dx) ** 2 + (y - b - t * dy) ** 2)
+  }, Infinity))
+  const xs = lados.map(l => l[0]), ys = lados.map(l => l[1])
+  const x0 = Math.min(...xs), y0 = Math.min(...ys), passo = Math.max(Math.max(...xs) - x0, Math.max(...ys) - y0) / 80
+  const nx = Math.ceil((Math.max(...xs) - x0) / passo), ny = Math.ceil((Math.max(...ys) - y0) / passo)
+  const celulas = new Map()
+  for (let i = 0; i < nx; i++) {
+    for (let j = 0; j < ny; j++) {
+      const x = x0 + (i + .5) * passo, y = y0 + (j + .5) * passo
+      if (!dentro(x, y)) { continue }
+      const folga = ateDivisa(x, y)
+      if (folga > NUMERO_PASSAGEM_M) { celulas.set(i * 1000 + j, { i, j, x, y, folga }) }
+    }
+  }
+  // Células vizinhas formam um pedaço; a passagem ficou de fora e os separa.
+  const pedacos = []
+  for (const [chave, primeira] of celulas) {
+    if (!celulas.delete(chave)) { continue }
+    const pedaco = [primeira]
+    for (const { i, j } of pedaco) {
+      for (let k = 0; k < 9; k++) {
+        const ao = (i + k % 3 - 1) * 1000 + j + Math.floor(k / 3) - 1, vizinha = celulas.get(ao)
+        if (vizinha) { celulas.delete(ao); pedaco.push(vizinha) }
+      }
+    }
+    pedacos.push(pedaco)
+  }
+  pedacos.sort((a, b) => b.length - a.length)
+  const lugares = pedacos.filter(p => p.length >= pedacos[0].length * .15).map(pedaco => {
+    // Entre os pontos mais folgados, o mais perto do meio do pedaço.
+    const mx = pedaco.reduce((s, c) => s + c.x, 0) / pedaco.length, my = pedaco.reduce((s, c) => s + c.y, 0) / pedaco.length
+    const folgada = Math.max(...pedaco.map(c => c.folga)) * .85
+    const c = pedaco.filter(c => c.folga >= folgada).reduce((a, b) =>
+      (b.x - mx) ** 2 + (b.y - my) ** 2 < (a.x - mx) ** 2 + (a.y - my) ** 2 ? b : a)
+    return { lat: centro.lat + c.y / ky, lng: centro.lng + c.x / kx }
+  })
+  return lugares.length ? lugares : [centro]
+}
+
 /**
  * Escreve o número de cada lote visível — DESENHADO numa tela (canvas) só, e
  * não um elemento da página por lote.
@@ -900,12 +976,11 @@ function desenharNumerosDosLotes() {
     if (!camada._numeroLote) { continue }
     // `getBounds` do polígono é barato: o Leaflet já o mantém calculado.
     if (!vista.intersects(camada.getBounds())) { continue }
-    // O centro do polígono não muda: calculado uma vez por lote.
-    // O centroide, e não o meio da caixa: num lote em "L" o meio da caixa cai fora dele.
-    const centro = camada._centroDoNumero ||= (camada._map ? camada.getCenter() : camada.getBounds().getCenter())
-    const p = mapa.latLngToContainerPoint(centro)
-    ctx.strokeText(camada._numeroLote, p.x + fx, p.y + fy)
-    ctx.fillText(camada._numeroLote, p.x + fx, p.y + fy)
+    for (const lugar of lugaresDoNumero(camada)) {
+      const p = mapa.latLngToContainerPoint(lugar)
+      ctx.strokeText(camada._numeroLote, p.x + fx, p.y + fy)
+      ctx.fillText(camada._numeroLote, p.x + fx, p.y + fy)
+    }
   }
 }
 
