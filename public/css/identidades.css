@@ -103,11 +103,13 @@
   .hist-busca { margin-left: 0; max-width: none; }
 }
 
-/* ── Ficha › Dados: o bloco Zoneamento (zoneamento.js) ── */
-.fi-zoneamento { margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--bord, #e5e5e5); border-radius: 10px;
-  background: var(--sur, #fff); display: flex; flex-direction: column; gap: 6px; }
+/* ── Ficha: a sigla da zona no cabeçalho e a janela que ela abre (zoneamento.js) ── */
+.fi-zona { flex: none; font: inherit; font-size: 12px; font-weight: 700; letter-spacing: 0; line-height: 1; padding: 6px 9px; border: 1px solid var(--bord);
+  border-radius: 6px; background: var(--sur); color: var(--tx); cursor: pointer; }
+.fi-zona:hover { border-color: var(--gd); }
+.fi-zona:focus-visible { outline: 2px solid var(--gd); outline-offset: 2px; }
+.fi-zoneamento { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
 .fi-zoneamento small { display: block; font-size: 12px; color: var(--tx3, #777); }
-.zon-cab { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .zon-linha { display: flex; align-items: baseline; gap: 10px; font-size: 13px; }
 .zon-linha > span { min-width: 0; overflow-wrap: anywhere; }
 .zon-sigla { flex: none; min-width: 48px; font-size: 15px; }
@@ -125,6 +127,10 @@
 #m-zonas .zv-alcance input { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--gd); }
 #m-zonas .zv-sem { border-top: 1px solid var(--bord); margin-top: 4px; padding-top: 4px; }
 #m-zonas .zv-sem:has(:disabled) { opacity: .5; }
+.zv-quadras { display: flex; flex-wrap: wrap; gap: 6px; max-height: 168px; overflow-y: auto; padding: 4px 0; }
+.zv-quadras[hidden], #m-zonas .zv-alcance label[hidden] { display: none; }
+#m-zonas .zv-quadras label { min-height: 32px; padding: 0 9px; gap: 6px; font-size: 13px; border: 1px solid var(--bord); border-radius: 6px; }
+#m-zonas .zv-quadras label:has(:checked) { border-color: var(--gd); background: var(--gl); font-weight: 600; }
 .zv-siglas { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .zv-siglas button { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 12px; min-height: 32px; padding: 4px 9px; border: 1px solid var(--bord); border-radius: 6px; background: var(--sur); color: var(--tx); cursor: pointer; }
 .zv-siglas button[aria-pressed=true] { border-color: var(--gd); background: var(--gl); font-weight: 600; }

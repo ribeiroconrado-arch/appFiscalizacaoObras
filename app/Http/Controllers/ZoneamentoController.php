@@ -10,7 +10,7 @@ use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
-/** O bloco Zoneamento da ficha do imóvel. Ver App\Services\ZoneamentoDosLotes. */
+/** O zoneamento na ficha do imóvel, no mapa e em vários lotes. Ver App\Services\ZoneamentoDosLotes. */
 class ZoneamentoController extends Controller
 {
     public function __construct(private ZoneamentoDosLotes $svc)
@@ -125,6 +125,16 @@ class ZoneamentoController extends Controller
         return $this->mostrar($request, $lote);
     }
 
+    /** GET /api/zoneamento/bairros — os bairros com lote e as quadras de cada um, para aplicar a zona. */
+    public function bairros(Request $request): JsonResponse
+    {
+        if (! $this->pode($request)) {
+            return response()->json(['message' => 'Só o curador do cadastro pode alterar o zoneamento.'], 403);
+        }
+
+        return response()->json(['bairros' => $this->svc->bairrosComQuadras()]);
+    }
+
     /** POST /api/zoneamento/lotes/previa — quem receberia a zona. Não grava nada. */
     public function previaVarios(Request $request): JsonResponse
     {
@@ -167,14 +177,23 @@ class ZoneamentoController extends Controller
             return [[], [], response()->json(['message' => 'Só o curador do cadastro pode alterar o zoneamento.'], 403)];
         }
         $d = $request->validate([
-            'ids'         => ['required', 'array', 'min:1', 'max:300'],
+            // Os lotes marcados, ou um bairro (com as quadras, se não for inteiro).
+            'ids'         => ['required_without:bairro', 'array', 'min:1', 'max:300'],
             'ids.*'       => ['integer'],
+            'bairro'      => ['nullable', 'string', 'max:160'],
+            'quadras'     => ['nullable', 'array', 'max:2000'],
+            'quadras.*'   => ['string', 'max:30'],
             'alcance'     => ['required', 'in:lotes,quadras,bairros'],
             'so_sem_zona' => ['required', 'boolean'],
             'esperados'   => ['nullable', 'integer'],
         ] + $this->regrasDaZona(), $this->mensagensDaZona());
 
-        return [$d, $this->svc->alcancar($d['ids'], $d['alcance'], (bool) $d['so_sem_zona'], $d['zonas'] === []), null];
+        $bairro = $d['bairro'] ?? null;
+        if ($bairro !== null && ($d['alcance'] === 'lotes' || ($d['alcance'] === 'quadras' && empty($d['quadras'])))) {
+            return [[], [], response()->json(['message' => 'Marque ao menos uma quadra, ou aplique no bairro inteiro.'], 422)];
+        }
+
+        return [$d, $this->svc->alcancar($d['ids'] ?? [], $d['alcance'], (bool) $d['so_sem_zona'], $d['zonas'] === [], $bairro, $d['quadras'] ?? []), null];
     }
 
     private function regrasDaZona(): array

@@ -1,4 +1,5 @@
-// O bloco Zoneamento da ficha do imóvel (aba Dados).
+// O zoneamento na ficha do imóvel: a sigla no cabeçalho, e o resto (lei,
+// ressalvas e edição) na janela que ela abre.
 //
 // Lote com mais de uma zona mostra todas, com a origem de cada uma: a que vale
 // depende das aberturas do projeto, e quem define é quem analisa.
@@ -9,7 +10,8 @@ async function carregarZoneamento(loteId) {
   const el = document.getElementById('fi-zoneamento')
   if (!el) { return }
   _zon = null
-  el.innerHTML = '<span class="ato-k">Zoneamento</span><small>Carregando…</small>'
+  _siglaNoCabecalho(null)
+  el.innerHTML = '<small>Carregando…</small>'
   try {
     const r = await fetch(`/api/imoveis/${loteId}/zoneamento`, { headers: { Accept: 'application/json' } })
     if (!r.ok) { throw new Error('HTTP ' + r.status) }
@@ -19,9 +21,26 @@ async function carregarZoneamento(loteId) {
     pintarZoneamento()
   } catch (e) {
     if (state.selecionado?.properties?.id === loteId) {
-      el.innerHTML = '<span class="ato-k">Zoneamento</span><small>Não foi possível carregar o zoneamento.</small>'
+      _siglaNoCabecalho('Zona ?', 'Não foi possível carregar o zoneamento')
+      el.innerHTML = '<small>Não foi possível carregar o zoneamento. Feche e abra a ficha de novo.</small>'
     }
   }
+}
+
+/** @param {?string} texto nulo esconde (outra ficha carregando) */
+function _siglaNoCabecalho(texto, dica = '') {
+  const b = document.getElementById('fi-zona')
+  if (!b) { return }
+  b.hidden = !texto
+  b.textContent = texto || ''
+  b.title = dica
+  b.setAttribute('aria-label', `Zoneamento: ${texto || ''}. ${dica}`)
+}
+
+/** O toque na sigla. */
+function abrirZoneamentoDoLote() {
+  if (_zon) { pintarZoneamento() }   // uma edição largada no meio não reaparece
+  openModal('m-zona')
 }
 
 const _dataBR = iso => iso ? iso.split('-').reverse().join('/') : null
@@ -38,6 +57,8 @@ function _regraDaUnificacao(data) {
 function pintarZoneamento() {
   const el = document.getElementById('fi-zoneamento')
   const d = _zon
+  const siglas = [...new Set(d.zonas.map(z => z.zona))]
+  _siglaNoCabecalho(siglas.join(' + ') || 'Sem zona', siglas.length === 1 ? (d.zonas[0].nome || '') : siglas.length ? 'Mais de uma zona' : 'Sem zoneamento lançado')
   const linhas = d.zonas.map(z => {
     const de = [
       z.lotes?.length ? (z.lotes.length > 1 ? 'dos lotes ' : 'do lote ') + z.lotes.join(', ') : null,
@@ -64,17 +85,15 @@ function pintarZoneamento() {
   avisos.push(...d.ressalvas)
 
   el.innerHTML = `
-    <div class="zon-cab"><span class="ato-k">Zoneamento</span>
-      ${d.pode_editar ? '<span class="zon-botoes"><button type="button" class="btn sm" onclick="abrirZoneamentoEmVarios([_zon.loteId], \'quadras\')">Aplicar a vários</button><button type="button" class="btn sm" onclick="editarZoneamento()">Editar</button></span>' : ''}</div>
     ${linhas || '<small>Sem zoneamento lançado para este lote.</small>'}
-    ${avisos.map(a => `<small class="zon-aviso">${esc(a)}</small>`).join('')}`
+    ${avisos.map(a => `<small class="zon-aviso">${esc(a)}</small>`).join('')}
+    ${d.pode_editar ? '<div class="zon-botoes"><button type="button" class="btn sm" onclick="editarZoneamento()">Editar</button></div>' : ''}`
 }
 
 function editarZoneamento() {
   const d = _zon
   const siglas = [...new Set(d.zonas.map(z => z.zona))].join(', ')
   document.getElementById('fi-zoneamento').innerHTML = `
-    <span class="ato-k">Zoneamento</span>
     <label class="zon-campo">Zonas, separadas por vírgula
       <input id="zon-zonas" maxlength="120" value="${esc(d.manual ? siglas : '')}" placeholder="${esc(siglas || 'ZR1, ZC2')}"></label>
     <label class="zon-campo">Lei ou motivo

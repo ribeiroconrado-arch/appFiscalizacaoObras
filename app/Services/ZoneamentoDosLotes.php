@@ -540,21 +540,25 @@ final class ZoneamentoDosLotes
      *
      * O alcance parte dos lotes marcados: só eles, as quadras deles ou os
      * bairros deles. Zonas em branco devolvem à lei, e aí só entra quem tem
-     * zona informada à mão.
+     * zona informada à mão. Com $bairro, parte dele, e não dos lotes: inteiro
+     * ou só nas $quadras.
      *
      * @param  list<int>  $ids
+     * @param  list<string>  $quadras
      * @return array{recebem:Collection,com_zona:int,antes:array<int,list<string>>}
      */
-    public function alcancar(array $ids, string $alcance, bool $soSemZona, bool $volta): array
+    public function alcancar(array $ids, string $alcance, bool $soSemZona, bool $volta, ?string $bairro = null, array $quadras = []): array
     {
         $q = fn () => DB::table('lotes')->where('situacao', 'ativo')
             ->select('id', 'bairro', 'quadra', 'numero_lote', 'desmembramento', 'terreno_id', 'inscricao_imobiliaria', 'inscricao_montada')->orderBy('id');
-        $marcados = $q()->whereIn('id', $ids)->get();
+        $marcados = $bairro === null ? $q()->whereIn('id', $ids)->get() : collect();
         $lotes = $alcance === 'lotes' ? $marcados : collect();
-        if ($alcance !== 'lotes') {
-            foreach ($marcados->groupBy('bairro') as $bairro => $g) {
+        if ($bairro !== null) {
+            $lotes = $q()->where('bairro', $bairro)->whereNull('terreno_id')->when($alcance === 'quadras', fn ($x) => $x->whereIn('quadra', $quadras))->get();
+        } elseif ($alcance !== 'lotes') {
+            foreach ($marcados->groupBy('bairro') as $nome => $g) {
                 // A unidade segue o terreno: a zona fica nele.
-                $lotes = $lotes->concat($q()->where('bairro', (string) $bairro)->whereNull('terreno_id')
+                $lotes = $lotes->concat($q()->where('bairro', (string) $nome)->whereNull('terreno_id')
                     ->when($alcance === 'quadras', fn ($x) => $x->whereIn('quadra', $g->pluck('quadra')->filter(fn ($v) => (string) $v !== '')->unique()->all()))->get());
             }
         }
@@ -568,6 +572,20 @@ final class ZoneamentoDosLotes
         $recebem = $lotes->filter(fn ($l) => $volta ? isset($manuais[$l->id]) : (! $soSemZona || ! $antes[$l->id]))->values();
 
         return ['recebem' => $recebem, 'com_zona' => count(array_filter($antes)), 'antes' => $antes];
+    }
+
+    /**
+     * Os bairros com lote ativo, com as quadras na ordem de gente (2 antes de 10).
+     *
+     * @return list<array{bairro:string, lotes:int, em_revisao:bool, quadras:list<array{quadra:string, lotes:int}>}>
+     */
+    public function bairrosComQuadras(): array
+    {
+        return DB::table('lotes')->where('situacao', 'ativo')->whereNull('terreno_id')->whereNotNull('bairro')->where('bairro', '<>', '')
+            ->groupBy('bairro', 'quadra')->orderBy('bairro')->get(['bairro', 'quadra', DB::raw('COUNT(*) n'), DB::raw('MAX(em_revisao) r')])
+            ->groupBy('bairro')->map(fn ($g, $b) => ['bairro' => (string) $b, 'lotes' => (int) $g->sum('n'), 'em_revisao' => (bool) $g->max('r'),
+                'quadras' => $g->filter(fn ($x) => (string) $x->quadra !== '')->sortBy('quadra', SORT_NATURAL)
+                    ->map(fn ($x) => ['quadra' => (string) $x->quadra, 'lotes' => (int) $x->n])->values()->all()])->values()->all();
     }
 
     /** Grava a mesma zona em todos, com a trilha de cada um. Zonas em branco devolvem à lei. */

@@ -873,6 +873,20 @@
         </span>
       </button>
 
+      {{-- A zona tem efeito legal: o curador externo não a muda (ZoneamentoController::pode). --}}
+      @if (auth()->user()->canEdit())
+      <button type="button" class="btn sm cad-lanca" data-fer="zonas" data-min="0"
+              data-exige="nenhuma seleção" onclick="fecharPaineisMapa(); abrirZoneamentoDoBairro()">
+        <svg class="cad-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m3 7 9-4 9 4-9 4zM3 12l9 4 9-4M3 17l9 4 9-4"/>
+        </svg>
+        <span class="cad-lanca-txt">Aplicar zoneamento
+          <span class="cad-lanca-obs">A mesma zona no bairro inteiro ou em algumas quadras.</span>
+        </span>
+      </button>
+      @endif
+
     </div>
   </div>
   @endif
@@ -1646,6 +1660,8 @@
       </span>
       <span id="fi-titulo">Ficha Imóvel</span>
       <span class="badge bd-ok" id="fi-situacao">Ativo</span>
+      {{-- Só a sigla da zona; o toque abre a lei, as ressalvas e, para o curador, a edição (zoneamento.js). --}}
+      <button type="button" class="fi-zona" id="fi-zona" onclick="abrirZoneamentoDoLote()" hidden></button>
       <span class="fi-integracao-topo">Últ. Integração:
         <b id="fi-integracao">—</b></span>
     </h3>
@@ -1704,9 +1720,6 @@
       {{-- Procedência: de qual lote este veio e para quais foi, com o ato que os
            liga. Preenchida por renderProcedencia() (identidades.js); some sem dado. --}}
       <div class="fi-procedencia" id="fi-procedencia" hidden></div>
-
-      {{-- Zoneamento: a zona da lei, a herdada dos lotes de origem ou a informada (zoneamento.js). --}}
-      <div class="fi-zoneamento" id="fi-zoneamento"></div>
 
       {{-- A tela do ato (identidades.js): desenho, partes, histórico e a troca de
            identidades. Vai para o corpo da página ao abrir (a tela Histórico
@@ -3348,15 +3361,31 @@
      é usado no celular, em campo, com o dedo — um toque errado não pode apagar
      um lote. Quem confere a senha é o servidor; a tela só a transporta e a
      esquece em seguida. --}}
-{{-- ZONEAMENTO EM VÁRIOS LOTES (zoneamento-lotes.js) --}}
+{{-- ZONEAMENTO DO LOTE: a zona da lei, a herdada dos lotes de origem ou a informada.
+     Abre pela sigla no cabeçalho da ficha (zoneamento.js). --}}
+<div class="modal-bg" id="m-zona" onclick="fModal()">
+  <div class="modal" role="dialog" aria-labelledby="zon-titulo" onclick="event.stopPropagation()" style="max-width:480px">
+    <button class="modal-x" aria-label="Fechar" onclick="fModalBtn('m-zona')">&#10005;</button>
+    <h3 id="zon-titulo">Zoneamento do lote</h3>
+    <div class="fi-zoneamento" id="fi-zoneamento"></div>
+  </div>
+</div>
+
+{{-- ZONEAMENTO EM VÁRIOS LOTES (zoneamento-lotes.js): dos lotes marcados, pela
+     mesa; ou de um bairro, pelas ferramentas de importação. --}}
 <div class="modal-bg" id="m-zonas" onclick="fModal()">
   <div class="modal" role="dialog" aria-labelledby="zv-titulo" onclick="event.stopPropagation()" style="max-width:520px">
     <button class="modal-x" aria-label="Fechar" onclick="fModalBtn('m-zonas')">&#10005;</button>
     <h3 id="zv-titulo">Aplicar zoneamento</h3>
-    <div class="sub">A partir de <b id="zv-quantos"></b>. Nada é gravado antes da conferência.</div>
+    <div class="sub"><span id="zv-origem">A partir de <b id="zv-quantos"></b>. </span>Nada é gravado antes da conferência.</div>
+    <div class="field" id="zv-campo-bairro" hidden>
+      <label for="zv-bairro">Bairro</label>
+      <select id="zv-bairro" onchange="zvEscolheuBairro()"></select>
+    </div>
     <fieldset class="zv-alcance"><legend>Aplicar em</legend>
-      <label><input type="radio" name="zv-alcance" value="lotes" onchange="zvMudou()"> <span id="zv-rot-lotes"></span></label>
+      <label id="zv-op-lotes"><input type="radio" name="zv-alcance" value="lotes" onchange="zvMudou()"> <span id="zv-rot-lotes"></span></label>
       <label><input type="radio" name="zv-alcance" value="quadras" onchange="zvMudou()"> <span id="zv-rot-quadras"></span></label>
+      <div class="zv-quadras" id="zv-quadras" role="group" aria-label="Quadras" hidden></div>
       <label><input type="radio" name="zv-alcance" value="bairros" onchange="zvMudou()"> <span id="zv-rot-bairros"></span></label>
       <label class="zv-sem"><input type="checkbox" id="zv-sem" onchange="zvMudou()"> Só os que estão sem zona</label>
     </fieldset>

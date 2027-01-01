@@ -198,6 +198,23 @@ try {
     confere($v($curador, 'salvarVarios', ['esperados' => 2] + $corpo)->status() === 200 && $z() === ['ZR2', 'ZR2', 'ZR3', ''], 'grava só em quem recebe');
     $t = DB::table('auditoria')->whereIn('registro_id', [$l1->id, $l2->id])->where('acao', 'alterou zoneamento')->pluck('dados_novos');
     confere($t->count() === 2 && json_decode($t[0], true)['zoneamento'] === 'ZR2' && json_decode($t[0], true)['em_conjunto'] === 2, 'cada lote com a sua trilha');
+
+    // Pelo bairro, das ferramentas de importação.
+    $bq = ['bairro' => 'TESTE ZONA 9', 'zonas' => ['ZC1'], 'alcance' => 'quadras', 'quadras' => ['778']];
+    confere($v($outro, 'previaVarios', $bq)->status() === 403, 'pelo bairro, também só o curador');
+    confere($v($curador, 'previaVarios', $bq)->getData(true)['recebem'] === 1, 'só a quadra escolhida do bairro');
+    $p = $v($curador, 'previaVarios', ['alcance' => 'bairros', 'quadras' => []] + $bq)->getData(true);
+    confere($p['recebem'] === 1 && $p['ficam'] === 3, 'o bairro inteiro: quem já tem zona fica');
+    confere($v($curador, 'previaVarios', ['quadras' => []] + $bq)->status() === 422 && $v($curador, 'previaVarios', ['alcance' => 'lotes'] + $bq)->status() === 422, 'sem quadra marcada, não confere');
+    confere($v($curador, 'previaVarios', ['alcance' => 'bairros', 'zonas' => ['ZC1']])->status() === 422, 'sem lote nem bairro, não confere');
+    confere($v($curador, 'salvarVarios', ['esperados' => 1] + $bq)->status() === 200 && $z() === ['ZR2', 'ZR2', 'ZR3', 'ZC1'], 'grava na quadra escolhida');
+    DB::table('lote_zoneamentos')->where('lote_id', $l4->id)->delete();
+    $r = Request::create('/x'); $r->setUserResolver(fn () => $curador);
+    $b9 = collect($ctl->bairros($r)->getData(true)['bairros'])->firstWhere('bairro', 'TESTE ZONA 9');
+    confere($b9['lotes'] === 4 && $b9['quadras'] === [['quadra' => '777', 'lotes' => 3], ['quadra' => '778', 'lotes' => 1]], 'a lista traz as quadras com os lotes');
+    $r->setUserResolver(fn () => $outro);
+    confere($ctl->bairros($r)->status() === 403, 'a lista é só do curador');
+
     confere($v($curador, 'salvarVarios', ['zonas' => [], 'esperados' => 3] + $corpo)->status() === 200 && $z() === ['', '', '', ''], 'em branco devolve à lei quem tinha zona à mão');
 } finally {
     DB::rollBack();
