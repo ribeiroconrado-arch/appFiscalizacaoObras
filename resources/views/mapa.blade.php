@@ -34,6 +34,9 @@
 <link rel="stylesheet" href="@assetv('css/camera.css')">
 <link rel="stylesheet" href="@assetv('css/visor-pdf.css')">
 <link rel="stylesheet" href="@assetv('css/importacoes.css')">
+@if (auth()->user()->podeVerAuditoria())
+  <link rel="stylesheet" href="@assetv('css/auditoria.css')">
+@endif
 <link rel="stylesheet" href="@assetv('css/identidades.css')">
 <link rel="stylesheet" href="@assetv('css/painel-responsivo.css')">
 <link rel="stylesheet" href="@assetv('css/prancheta-cadastral.css')">
@@ -101,6 +104,12 @@
           <circle cx="12" cy="12" r="3"/>
           <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
         </svg>
+      </button>
+    @endif
+    {{-- Liberado para a Auditoria sem ser administrador: não tem Parâmetros, abre daqui. --}}
+    @if (auth()->user()->podeVerAuditoria() && ! auth()->user()->isAdmin())
+      <button class="sino" onclick="abrirJanelaAuditoria()" title="Auditoria" aria-label="Auditoria">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7.5 3v5.5c0 4.5-3 8-7.5 9.5-4.5-1.5-7.5-5-7.5-9.5V6z"/><path d="M9 12l2.2 2.2L15.2 10"/></svg>
       </button>
     @endif
     {{-- Os avisos são prazos de documento e demandas da fiscalização. --}}
@@ -1216,6 +1225,16 @@
   <div id="lista-demandas"></div>
 </section>
 
+@if (auth()->user()->podeVerAuditoria() && ! auth()->user()->isAdmin())
+<div class="modal-bg" id="m-auditoria" onclick="fModal()">
+  <div class="modal largo" onclick="event.stopPropagation()">
+    <button class="modal-x" onclick="fModalBtn('m-auditoria')">&#10005;</button>
+    <h3>Auditoria</h3>
+    <div class="par-painel par-fixo at" id="par-auditoria"></div>
+  </div>
+</div>
+@endif
+
 {{-- ══════ PARÂMETROS DO SISTEMA — modal (só administrador) ══════ --}}
 @if (auth()->user()->isAdmin())
 <div class="modal-bg" id="m-parametros" onclick="fModal()">
@@ -1248,7 +1267,16 @@
     {{-- Os modelos de vistoria do módulo aberto (cada módulo tem os seus). --}}
     <button data-sub="vistorias" onclick="subParametros('vistorias')">Vistorias</button>
     <button data-sub="geral" onclick="subParametros('geral')">Formulário</button>
+    {{-- AUDITORIA: só para quem foi liberado (User::podeVerAuditoria). --}}
+    @if (auth()->user()->podeVerAuditoria())
+      <button data-sub="auditoria" onclick="subParametros('auditoria')">Auditoria</button>
+    @endif
   </div>
+
+  {{-- Montada por auditoria.js, trancada até a senha ser confirmada. --}}
+  @if (auth()->user()->podeVerAuditoria())
+    <div class="par-painel par-fixo" id="par-auditoria"></div>
+  @endif
 
   {{-- VISTORIAS — os modelos (roteiros) de vistoria deste módulo. O montador
        é a página /vistorias-guiadas em modo embutido, carregada só quando a
@@ -4374,6 +4402,17 @@
       <input type="checkbox" id="us-curador"> Curadoria cadastral
       <span class="lembrar-obs">— pode corrigir quadra, desenhar lote e importar bairro; publicar é do administrador</span>
     </label>
+    {{-- A caixa só aparece para quem já tem acesso: é quem libera os outros. --}}
+    @if (auth()->user()->podeVerAuditoria())
+      <label class="lembrar">
+        <input type="checkbox" id="us-auditoria" onchange="mudouAuditoriaDoUsuario()"> Acesso à Auditoria
+        <span class="lembrar-obs">— vê o que cada pessoa fez no sistema; só quem tem acesso libera outra</span>
+      </label>
+      <div class="field" id="us-auditoria-senha" style="margin-top:8px" hidden>
+        <label for="us-minha-senha">A sua senha, para mudar este acesso</label>
+        <input type="password" id="us-minha-senha" autocomplete="off">
+      </div>
+    @endif
     <p class="lembrar-obs" id="us-externo-obs" hidden>
       Externo vê mapa, busca e ficha do lote. Vistorias, autos e notificações
       aparecem na lista, sem abrir. O perfil fica em Visualizador.
@@ -4900,6 +4939,9 @@ window.SATELITE_ALT = {{ Js::from($sateliteAlt) }}
 @if (auth()->user()->isAdmin())
   <script src="@assetv('js/parametros.js')"></script>
   <script src="@assetv('js/cadastro-municipal.js')"></script>
+@endif
+@if (auth()->user()->podeVerAuditoria())
+  <script src="@assetv('js/auditoria.js')"></script>
 @endif
 <script src="@assetv('js/app.js')"></script>
 {{-- Por último: envolve funções dos outros (voltar de onde parou, 07/12/2026). --}}

@@ -58,7 +58,8 @@ class ParametroController extends Controller
                 // enxerga todos de qualquer jeito, mas a marcação dele
                 // continua valendo se um dia deixar de ser administrador.
                 'modulos' => $u->getAttribute('modulos') ?: ['obras'],
-            ]),
+            // Quem abre a Auditoria: só quem também abre fica sabendo.
+            ] + ($r->user()->podeVerAuditoria() ? ['ve_auditoria' => (bool) $u->ve_auditoria] : [])),
             // Com outro módulo aberto, o cabeçalho impresso mostra (e grava)
             // o valor DELE — ver salvarGeral e Parametro::doModulo.
             'geral' => collect(Parametro::CHAVES)->map(fn ($def, $chave) => [
@@ -273,6 +274,9 @@ class ParametroController extends Controller
             // 2026_08_27_000100 para por que ela não é um perfil.
             'curador_cadastral' => ['nullable', 'boolean'],
             // Quais fiscalizações a pessoa usa (config/modulos.php).
+            // Acesso à Auditoria: só quem tem acesso concede, com a própria senha.
+            've_auditoria' => ['nullable', 'boolean'],
+            'minha_senha'  => ['nullable', 'string', 'max:255'],
             'modulos'      => ['nullable', 'array', 'min:1'],
             'modulos.*'    => [Rule::in(\App\Support\Modulo::todos())],
             'senha'        => ['nullable', 'string', Password::min(8)->letters()->numbers(), 'confirmed'],
@@ -294,6 +298,22 @@ class ParametroController extends Controller
         if (($d['id'] ?? null) == $r->user()->id
             && ($d['perfil'] !== 'admin' || ($d['ativo'] ?? true) === false)) {
             return response()->json(['message' => 'Você não pode remover seu próprio acesso de administrador.'], 422);
+        }
+
+        // AUDITORIA. De quem não tem acesso, o campo é ignorado; externo não recebe.
+        $tem = (bool) User::whereKey($d['id'] ?? 0)->value('ve_auditoria');
+        $fica = $r->user()->podeVerAuditoria() && isset($d['ve_auditoria'])
+            ? $d['ve_auditoria'] && ! in_array($d['tipo_usuario'], User::EXTERNOS, true) : $tem;
+        if ($tem && ! $fica && ($d['id'] ?? null) == $r->user()->id) {
+            return response()->json(['message' => 'Você não pode retirar o seu próprio acesso à Auditoria.'], 422);
+        }
+        // Quem abre a Auditoria só troca a senha no próprio perfil, dizendo a
+        // atual: por aqui, outro administrador daria a senha e entraria com ela.
+        if (! empty($d['senha']) && $tem && $fica) {
+            return response()->json(['message' => 'Este usuário tem acesso à Auditoria: só ele troca a própria senha, em Meu perfil. Se a esqueceu, retire o acesso, troque a senha e libere de novo.'], 422);
+        }
+        if ($tem !== $fica) {
+            AuditoriaController::conferirSenha($r, (string) ($d['minha_senha'] ?? ''), 'ao liberar a Auditoria no cadastro de usuários');
         }
 
         // Usuário NOVO nasce com senha. Antes a senha era gravada num segundo
@@ -323,6 +343,9 @@ class ParametroController extends Controller
         }
 
         $usuario = User::updateOrCreate(['id' => $d['id'] ?? null], $atributos);
+        if ($tem !== $fica) {
+            $usuario->forceFill(['ve_auditoria' => $fica])->save();   // entra na trilha
+        }
 
         return response()->json(['message' => 'Usuário gravado.', 'id' => $usuario->id]);
     }

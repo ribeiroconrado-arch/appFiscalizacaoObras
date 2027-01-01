@@ -50,11 +50,11 @@ function subParametros(nome) {
   // reapareceria ao voltar como se nada tivesse acontecido.
   if (parState.ed) { parState.ed = null; renderTudoPar() }
 
-  // A TRILHA CARREGA SÓ QUANDO ABRE, e não junto de `carregarParametros`.
-  // Ela é a única aba cujo conteúdo cresce sem parar — 244 linhas hoje,
-  // milhares em um ano — e trazê-la na abertura de Parâmetros faria toda
-  // visita à tela pagar por um dado que quase ninguém vai olhar.
-  if (nome === 'trilha' && typeof carregarTrilha === 'function') { carregarTrilha() }
+  // A AUDITORIA (auditoria.js) pede a senha ao abrir e tranca ao trocar de aba.
+  if (typeof abrirAuditoria === 'function') {
+    if (nome === 'auditoria') abrirAuditoria()
+    else if (auState.aberta) trancarAuditoria()
+  }
   // Cadastro municipal também carrega só quando abre: a lista de cargas é
   // consultada de novo enquanto uma planilha processa.
   if (nome === 'cadastro' && typeof carregarCargasDoCadastro === 'function') { carregarCargasDoCadastro() }
@@ -312,12 +312,33 @@ function novoUsuario() {
   // do município, e permissão desse porte se concede uma a uma, nunca por
   // padrão de formulário.
   document.getElementById('us-curador').checked = false
+  marcarAuditoriaDoUsuario(false)
   // Usuário novo nasce em Obras; Posturas se concede marcando.
   marcarModulosDoUsuario(['obras'])
   document.getElementById('us-senha').value = ''
   document.getElementById('us-senha2').value = ''
   ajustarPerfilDoCargo()
   openModal('m-usuario')
+}
+
+/**
+ * O acesso à Auditoria. A caixa só existe para quem já tem acesso; mudou, pede
+ * a senha de quem está liberando. @param {boolean} tem como está gravado
+ */
+function marcarAuditoriaDoUsuario(tem) {
+  const c = document.getElementById('us-auditoria')
+  if (!c) return
+  c.checked = tem
+  c.dataset.antes = tem ? '1' : ''
+  mudouAuditoriaDoUsuario()
+}
+
+function mudouAuditoriaDoUsuario() {
+  const c = document.getElementById('us-auditoria')
+  if (!c) return
+  const campo = document.getElementById('us-minha-senha')
+  document.getElementById('us-auditoria-senha').hidden = c.checked === !!c.dataset.antes
+  campo.value = ''
 }
 
 /** Marca as caixas de módulo da janela do usuário. @param {string[]} modulos */
@@ -342,6 +363,11 @@ function ajustarPerfilDoCargo() {
   if (externo) perfil.value = 'viewer'
   perfil.disabled = externo
   document.getElementById('us-externo-obs').hidden = !externo
+  const aud = document.getElementById('us-auditoria')
+  if (aud) {
+    aud.disabled = externo
+    if (externo && aud.checked) { aud.checked = false; mudouAuditoriaDoUsuario() }
+  }
 }
 
 /**
@@ -382,6 +408,7 @@ function editarUsuario(id) {
   document.getElementById('us-perfil').value = u.perfil
   document.getElementById('us-ativo').checked = !!u.ativo
   document.getElementById('us-curador').checked = !!u.curador_cadastral
+  marcarAuditoriaDoUsuario(!!u.ve_auditoria)
   marcarModulosDoUsuario(u.modulos || ['obras'])
   document.getElementById('us-senha').value = ''
   document.getElementById('us-senha2').value = ''
@@ -396,6 +423,8 @@ async function salvarUsuario() {
   if (!document.getElementById('us-nome').value.trim()) { exigirCampo('us-nome', 'Informe o nome.'); return }
   const email = document.getElementById('us-email')
   if (!conferirEmailCampo(email)) { email.focus(); return }
+  const aud = document.getElementById('us-auditoria'), minhaSenha = document.getElementById('us-minha-senha')
+  if (aud && aud.checked !== !!aud.dataset.antes && !minhaSenha.value) { exigirCampo('us-minha-senha', 'Digite a sua senha para mudar o acesso à Auditoria.'); return }
   const modulos = modulosMarcadosDoUsuario()
   if (!modulos.length) { toast('Marque ao menos um módulo.', 'err'); return }
 
@@ -411,6 +440,7 @@ async function salvarUsuario() {
     modulos,
     senha: senha || null,
     senha_confirmation: senha2 || null,
+    ...(aud ? { ve_auditoria: aud.checked, minha_senha: minhaSenha.value || null } : {}),
   }, 'm-usuario', carregarParametros)
 }
 

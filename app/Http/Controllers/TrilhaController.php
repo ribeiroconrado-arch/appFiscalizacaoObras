@@ -18,11 +18,9 @@ use RuntimeException;
  * unificação empurra cinco linhas de uma vez — três atos e o feed já perdeu a
  * primeira.
  *
- * ── Por que só administrador e curador ──
- *
- * A trilha mostra o nome de quem fez cada coisa. Num órgão isso tem peso: não é
- * a mesma coisa que ver o que foi feito. O fiscal continua com a "Atividade
- * recente" do Painel, que é o resumo — não o dossiê.
+ * A consulta da trilha INTEIRA é a aba Auditoria (AuditoriaController), só
+ * para quem foi liberado. Aqui fica o histórico do desenho, do curador, e o
+ * desfazer.
  */
 class TrilhaController extends Controller
 {
@@ -37,64 +35,6 @@ class TrilhaController extends Controller
      * desfazer aceita. Três cópias divergem no primeiro ajuste.
      */
     public const REVERSIVEIS = ['corrigiu quadra', 'renumerou', 'unificou', 'desmembrou', 'instituiu frações', 'excluiu'];
-
-    public function index(Request $request): JsonResponse
-    {
-        if ($erro = $this->exigirPermissao($request)) {
-            return $erro;
-        }
-
-        $d = $request->validate([
-            'lote_id' => ['nullable', 'integer'],
-            'user_id' => ['nullable', 'integer'],
-            'acao'    => ['nullable', 'string', 'max:40'],
-            'dias'    => ['nullable', 'integer', 'min:1', 'max:3650'],
-            'busca'   => ['nullable', 'string', 'max:120'],
-        ]);
-
-        $q = DB::table('auditoria')->orderByDesc('id');
-
-        if (! empty($d['lote_id'])) {
-            $q->where('tabela', 'lotes')->where('registro_id', $d['lote_id']);
-        }
-        if (! empty($d['user_id'])) {
-            $q->where('user_id', $d['user_id']);
-        }
-        if (! empty($d['acao'])) {
-            $q->where('acao', $d['acao']);
-        }
-        if (! empty($d['dias'])) {
-            $q->where('created_at', '>=', now()->subDays((int) $d['dias']));
-        }
-        if (! empty($d['busca'])) {
-            $t = trim($d['busca']);
-            $q->where(fn ($s) => $s->where('descricao', 'like', "%{$t}%")
-                ->orWhere('usuario_nome', 'like', "%{$t}%"));
-        }
-
-        // O teto é do SERVIDOR, não da tela: sem ele, um filtro largo numa base
-        // de anos traria tudo para o navegador de uma vez.
-        $linhas = $q->limit(300)->get();
-
-        // Os lotes citados, numa consulta só — e não uma por linha. Lote
-        // apagado não vem: é justamente o caso em que a trilha é o único
-        // lugar onde ele ainda aparece, e o rótulo sai do próprio registro.
-        $idsLote = $linhas->where('tabela', 'lotes')->pluck('registro_id')->filter()->unique();
-        $lotes = $idsLote->isEmpty()
-            ? collect()
-            : Lote::whereIn('id', $idsLote)->get()->keyBy('id');
-
-        return response()->json([
-            'linhas'  => $linhas->map(fn ($a) => $this->linha($a, $lotes))->values(),
-            'truncou' => $linhas->count() === 300,
-            'opcoes'  => [
-                'acoes'   => DB::table('auditoria')->distinct()->orderBy('acao')->pluck('acao'),
-                'pessoas' => DB::table('auditoria')->whereNotNull('user_id')
-                    ->select('user_id', 'usuario_nome')->distinct()
-                    ->orderBy('usuario_nome')->get(),
-            ],
-        ]);
-    }
 
     /**
      * Uma linha da trilha, já com o que mudou de quê para quê.

@@ -69,7 +69,8 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
     // A Consulta de imóveis em PDF: os mesmos filtros da busca, aberta também a
     // externos como ela. Fora do /api: é arquivo, aberto com window.open.
     Route::get('/imoveis/busca.pdf', [BuscaController::class, 'pdf'])
-        ->middleware('throttle:pesado')->name('busca.pdf');
+        ->middleware('throttle:pesado')->name('busca.pdf')
+        ->middleware('baixado:PDF da Consulta de imóveis');
 
     // ── ABERTO TAMBÉM A EXTERNOS ─────────────────────────────────
     // Topógrafo, arquiteto e contribuinte (User::EXTERNOS) usam o mapa, a busca
@@ -258,7 +259,8 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
         Route::post('/importacoes', [ImportacaoController::class, 'gravar'])->middleware('throttle:pesado');
         Route::get('/importacoes/{importacao}', [ImportacaoController::class, 'mostrar']);
         Route::post('/importacoes/{importacao}/conferir-cadastro', [ImportacaoController::class, 'conferirCadastro'])->middleware('throttle:pesado');
-        Route::get('/importacoes/{importacao}/divergencias.csv', [ImportacaoController::class, 'divergenciasCsv']);
+        Route::get('/importacoes/{importacao}/divergencias.csv', [ImportacaoController::class, 'divergenciasCsv'])
+        ->middleware('baixado:Lista de divergências da importação');
         Route::post('/importacoes/{importacao}/bairro', [ImportacaoController::class, 'vincularBairro']);
         Route::post('/importacoes/{importacao}/lotes/{lote}/numero', [ImportacaoController::class, 'numerarLote']);
         Route::post('/importacoes/{importacao}/lotes/excluir', [ImportacaoController::class, 'excluirLotes']);
@@ -411,14 +413,15 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
         Route::patch('/protocolos/{protocolo}', [ProtocoloController::class, 'update']);
 
         // Parâmetros do sistema (só administrador — trava no controller)
-        // A TRILHA DE ALTERAÇÕES — quem mexeu no quê, e o que mudou.
-        //
-        // Fica no grupo de parâmetros porque é onde ela mora na tela, mas a
-        // permissão é decidida no controller e não aqui: ela vale para
-        // administrador OU curador do cadastro, e o middleware do grupo não
-        // distingue os dois. Interna porque a trilha inteira inclui documento
-        // e vistoria — o curador externo tem o recorte do cadastro, acima.
-        Route::get('/trilha', [TrilhaController::class, 'index']);
+        // A aba Auditoria de Parâmetros: quem fez o quê, e quando. Só
+        // quem foi liberado no servidor, com a senha de novo (trava no controller).
+        Route::controller(\App\Http\Controllers\AuditoriaController::class)->group(function () {
+            Route::get('/auditoria', 'index');
+            Route::post('/auditoria/abrir', 'abrir');
+            Route::post('/auditoria/trancar', 'trancar');
+            Route::get('/auditoria/opcoes', 'opcoes');
+            Route::get('/auditoria/detalhe', 'detalhe');
+        });
 
         // Cadastro municipal: a planilha mensal da prefeitura (só admin) e o
         // histórico do imóvel (servidores). Ver CadastroCargaController.
@@ -464,7 +467,7 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
             Route::get('/denuncias/reincidencia', 'reincidencia');
             Route::get('/denuncias/painel', 'painel');
             Route::get('/denuncias/mapa', 'mapa');
-            Route::get('/denuncias/csv', 'csv');
+            Route::get('/denuncias/csv', 'csv')->middleware('baixado:Lista de denúncias');
             Route::post('/denuncias', 'store');
             Route::get('/denuncias/{denuncia}', 'show')->whereNumber('denuncia');
             Route::patch('/denuncias/{denuncia}', 'update')->whereNumber('denuncia');
@@ -487,15 +490,19 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
         ->name('vistoria.impressao');
     Route::get('/vistorias/{vistoria}/pdf', [VistoriaController::class, 'pdf'])
         ->middleware('throttle:pesado')
-        ->name('vistoria.pdf');
+        ->name('vistoria.pdf')
+        ->middleware('baixado:PDF da vistoria');
     // O arquivo de um anexo do documento — fora do /api, como o da evidência.
     Route::get('/documentos/anexos/{anexo}/arquivo', [\App\Http\Controllers\DocumentoAnexoController::class, 'arquivo'])
-        ->name('documento.anexo.arquivo');
+        ->name('documento.anexo.arquivo')
+        ->middleware('baixado:Anexo de documento');
     Route::get('/documentos/{documento}/defesa/arquivo/{qual}', [\App\Http\Controllers\DocumentoDefesaController::class, 'arquivo'])
-        ->where('qual', 'defesa|julgamento')->name('documento.defesa.arquivo');
+        ->where('qual', 'defesa|julgamento')->name('documento.defesa.arquivo')
+        ->middleware('baixado:Arquivo da defesa');
     Route::get('/documentos/{documento}/pdf', [DocumentoController::class, 'pdf'])
         ->middleware('throttle:pesado')
-        ->name('documento.pdf');
+        ->name('documento.pdf')
+        ->middleware('baixado:PDF do documento');
     // Página HTML que se imprime sozinha — é o caminho da bobina 80mm, que o
     // dompdf não consegue gerar (página de altura variável).
     Route::get('/documentos/{documento}/impressao', [DocumentoController::class, 'impressao'])
@@ -507,13 +514,19 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
     // A listagem da conferência com o cadastro, em PDF — do bairro e da
     // importação. Fora do /api: é arquivo, aberto com window.open.
     Route::get('/conferencias/bairro/pdf', [\App\Http\Controllers\ConferenciaBairroController::class, 'pdf'])
-        ->middleware('throttle:pesado')->name('conferencia.bairro.pdf');
+        ->middleware('throttle:pesado')->name('conferencia.bairro.pdf')
+        ->middleware('baixado:PDF da conferência do bairro');
     Route::get('/conferencias/cadastro/planilha', [\App\Http\Controllers\PendenciasDoCadastroController::class, 'planilha'])
-        ->middleware('throttle:pesado')->name('conferencia.cadastro.planilha');
+        ->middleware('throttle:pesado')->name('conferencia.cadastro.planilha')
+        ->middleware('baixado:Planilha de Erros do cadastro');
     Route::get('/conferencias/cadastro/pdf', [\App\Http\Controllers\PendenciasDoCadastroController::class, 'pdf'])
-        ->middleware('throttle:pesado')->name('conferencia.cadastro.pdf');
+        ->middleware('throttle:pesado')->name('conferencia.cadastro.pdf')
+        ->middleware('baixado:PDF de Erros do cadastro');
+    Route::get('/auditoria/planilha', [\App\Http\Controllers\AuditoriaController::class, 'planilha'])
+        ->middleware(['throttle:pesado', 'baixado:Planilha da Auditoria'])->name('auditoria.planilha');
     Route::get('/importacoes/{importacao}/divergencias.pdf', [ImportacaoController::class, 'divergenciasPdf'])
-        ->middleware('throttle:pesado')->name('importacao.divergencias.pdf');
+        ->middleware('throttle:pesado')->name('importacao.divergencias.pdf')
+        ->middleware('baixado:PDF das divergências da importação');
     });
 });
 
@@ -526,11 +539,13 @@ Route::middleware(['auth', 'auth.session'])->group(function () {
 Route::middleware(['auth', 'auth.session', 'interno'])->group(function () {
     Route::get('/vistorias-guiadas', [\App\Http\Controllers\VistoriaGuiadaController::class, 'pagina'])->name('vg.pagina');
     Route::get('/vistorias-guiadas/arquivos/{arquivo}', [\App\Http\Controllers\VistoriaGuiadaController::class, 'arquivo'])
-        ->whereNumber('arquivo')->name('vg.arquivo');
+        ->whereNumber('arquivo')->name('vg.arquivo')
+        ->middleware('baixado:Arquivo da vistoria');
     Route::get('/vistorias-guiadas/{vistoria}/relatorio', [\App\Http\Controllers\VistoriaGuiadaController::class, 'relatorio'])
         ->whereNumber('vistoria')->name('vg.relatorio');
     Route::get('/vistorias-guiadas/{vistoria}/relatorio.pdf', [\App\Http\Controllers\VistoriaGuiadaController::class, 'relatorioPdf'])
-        ->whereNumber('vistoria')->middleware('throttle:pesado')->name('vg.relatorio.pdf');
+        ->whereNumber('vistoria')->middleware('throttle:pesado')->name('vg.relatorio.pdf')
+        ->middleware('baixado:Relatório de vistoria em PDF');
 
     Route::prefix('api/vistorias-guiadas')->middleware('throttle:api')->controller(\App\Http\Controllers\VistoriaGuiadaController::class)->group(function () {
         Route::get('/modelos', 'modelos');

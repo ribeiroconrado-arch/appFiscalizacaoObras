@@ -69,7 +69,7 @@ try {
     confere(! $topografo->podeVerDocumentos() && $admin->podeVerDocumentos(), 'externo não vê documento; admin vê');
 
     echo "Rotas fechadas ao externo\n";
-    foreach (['/api/documentos', '/api/painel', '/api/protocolos', '/api/os', '/api/trilha', '/api/parametros'] as $url) {
+    foreach (['/api/documentos', '/api/painel', '/api/protocolos', '/api/os', '/api/auditoria', '/api/parametros'] as $url) {
         confere(pedir($contribuinte, $url)->getStatusCode() === 403, "externo recebe 403 em {$url}");
     }
     $comVistoria = DB::table('vistorias')->value('id');

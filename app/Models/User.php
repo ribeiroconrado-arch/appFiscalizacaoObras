@@ -12,7 +12,7 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
 #[Fillable(['name', 'email', 'matricula', 'password', 'perfil', 'tipo_usuario', 'modulos', 'ativo', 'assinatura', 'curador_cadastral'])]
-#[Hidden(['password', 'remember_token'])]
+#[Hidden(['password', 'remember_token', 've_auditoria'])]
 class User extends Authenticatable
 {
     use RegistraAuditoria;
@@ -44,6 +44,7 @@ class User extends Authenticatable
             'password'          => 'hashed',
             'ativo'             => 'boolean',
             'modulos'           => 'array',
+            've_auditoria'      => 'boolean',
         ];
     }
 
@@ -87,6 +88,16 @@ class User extends Authenticatable
     public function isAdmin(): bool
     {
         return $this->ativo && $this->perfilEfetivo() === 'admin';
+    }
+
+    /**
+     * A Auditoria é de quem foi liberado, um a um, e nem o administrador é por
+     * padrão. Libera quem já tem acesso, no cadastro de usuários; o primeiro,
+     * só no servidor (auditoria:liberar). Externo e conta desativada, nunca.
+     */
+    public function podeVerAuditoria(): bool
+    {
+        return $this->ativo && ! $this->isExterno() && (bool) $this->ve_auditoria;
     }
 
     /** Só consulta. Nenhuma escrita, em nenhum módulo. */

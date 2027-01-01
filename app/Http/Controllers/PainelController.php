@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\RegistroDeAcesso;
 use App\Cadastro\BairrosDoDesenho;
 use App\Models\Documento;
 use App\Models\OrdemServico;
@@ -409,7 +410,8 @@ class PainelController extends Controller
         $idsDe = fn (string $tabela, bool $doModulo) => DB::table($tabela)
             ->where('modulo', $doModulo ? '=' : '<>', $modulo)->select('id');
 
-        $q = DB::table('auditoria');
+        // Entrada, senha errada e download são só da Auditoria (aba restrita).
+        $q = DB::table('auditoria')->whereNotIn('tabela', [RegistroDeAcesso::ACESSO, RegistroDeAcesso::ARQUIVO]);
 
         if ($modulo === 'obras') {
             return $q->where(fn ($w) => $w

@@ -54,6 +54,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'modulo'    => \App\Http\Middleware\SoModulo::class,
             // Respostas grandes do mapa vão compactadas — ver ComprimirResposta.
             'comprimir' => \App\Http\Middleware\ComprimirResposta::class,
+            // Arquivo que sai do sistema fica na Auditoria — ver RegistrarDownload.
+            'baixado'   => \App\Http\Middleware\RegistrarDownload::class,
         ]);
 
         // Desativado em Parâmetros = fora na próxima requisição, sem esperar a

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\RegistroDeAcesso;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -77,7 +78,9 @@ class AuthController extends Controller
 
         if (! $ok) {
             RateLimiter::hit($chave, self::BLOQUEIO_SEGUNDOS);
-            if (RateLimiter::tooManyAttempts($chave, self::FALHAS_POR_CONTA)) {
+            $bloqueou = RateLimiter::tooManyAttempts($chave, self::FALHAS_POR_CONTA);
+            RegistroDeAcesso::senhaErrada($dados['identificador'], $bloqueou);
+            if ($bloqueou) {
                 Log::warning('Login bloqueado por excesso de senhas erradas.', [
                     'identificador' => mb_substr($dados['identificador'], 0, 80),
                     'ip'            => $request->ip(),
@@ -96,12 +99,16 @@ class AuthController extends Controller
 
         $u = Auth::user();
         $u->forceFill(['ultimo_acesso_em' => now()])->saveQuietly();
+        RegistroDeAcesso::gravar('entrou', RegistroDeAcesso::ACESSO, 'Entrou no sistema', $u);
 
         return redirect()->intended(route('mapa'));
     }
 
     public function sair(Request $request): RedirectResponse
     {
+        if ($u = Auth::user()) {
+            RegistroDeAcesso::gravar('saiu', RegistroDeAcesso::ACESSO, 'Saiu do sistema', $u);
+        }
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
