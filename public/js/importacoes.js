@@ -175,6 +175,16 @@ function trocarAbaImportacoes(aba) {
   carregarListaImportacoes()
 }
 
+/**
+ * Os arquivos da importação numa linha só: o bairro que recebeu vários empurrava
+ * as outras colunas para fora da tela. O texto inteiro segue ali (a busca o lê)
+ * e aparece ao passar o mouse; a ficha mostra todos.
+ */
+function _impArquivos(nomes) {
+  const lista = String(nomes ?? '').split(' + ')
+  return `<div class="imp-sub imp-arquivos" title="${esc(lista.join('\n'))}"><span>${esc(nomes)}</span>${lista.length > 1 ? `<b>${lista.length} arquivos</b>` : ''}</div>`
+}
+
 async function carregarListaImportacoes() {
   if (impState.aba === 'perimetro' && typeof pintarAbaPerimetro === 'function') return pintarAbaPerimetro()
   if (impState.aba === 'mapa' && typeof pintarAbaMapa === 'function') return pintarAbaMapa()
@@ -187,7 +197,7 @@ async function carregarListaImportacoes() {
     const linhas = d.importacoes.map(i => `
       <tr onclick="abrirImportacao(${i.id})">
         <td class="mono">${i.status === 'rascunho' ? '—' : i.id}</td>
-        <td><b class="jt-forte">${esc(i.bairro)}</b><div class="imp-sub">${esc(i.arquivo)}</div></td>
+        <td class="imp-col-bairro"><b class="jt-forte">${esc(i.bairro)}</b>${_impArquivos(i.arquivo)}</td>
         <td class="num">${Number(i.lotes).toLocaleString('pt-BR')}</td>
         <td>${esc(i.enviado_por || '—')}</td>
         <td>${esc(i.enviado_em || '—')}</td>

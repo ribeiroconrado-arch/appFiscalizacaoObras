@@ -291,6 +291,17 @@
 .jt-tabela tbody tr[hidden]{display:none}
 .jt-forte{font-weight:600}
 .jt-tabela td.jt-quebra{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.5}
+/* Lista de importações: o bairro fica com a sobra da largura, e quem cede é ele
+   (o max-width zero deixa a célula encolher abaixo do texto). */
+@media (min-width:1000px){.jt-tabela td.imp-col-bairro{width:100%;max-width:0;overflow:hidden;text-overflow:ellipsis}}
+.imp-arquivos{display:flex;gap:8px;min-width:0}
+.imp-arquivos span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.imp-arquivos b{flex:none;font-weight:600}
+@media (max-width:999px){
+  .jt-tabela:has(.imp-col-bairro) :is(th,td){padding-left:5px;padding-right:5px}
+  .imp-arquivos{flex-wrap:wrap;gap:0 8px}
+  .imp-arquivos span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere}
+}
 .jt-tabela td.jt-acoes{text-align:right;white-space:nowrap;width:1%}
 .jt-acoes .btn + .btn{margin-left:6px}
 .jt-nada{padding:28px 0;text-align:center;font-size:13px;color:var(--tx3)}
