@@ -1838,13 +1838,10 @@ function fecharBaseDeLotes() {
   if (!mesa || mesa.hidden) return
   mesa.hidden = true
   document.body.classList.remove('com-base')
-  // O que se marcou com a barra aberta era para as ferramentas dela.
-  if (typeof marcState !== 'undefined' && marcState.onde === 'base' && selState.ids.size) limparSelecaoCadastral()
   _pintarIconeDaBase()
 }
 
 function _pintarIconeDaBase() {
-  if (typeof pintarBarraDeMarcacao === 'function') pintarBarraDeMarcacao()
   const b = document.querySelector('#grupo-base .ctrl-btn')
   if (!b) return
   b.classList.toggle('med-ativo', baseDeLotesAberta())

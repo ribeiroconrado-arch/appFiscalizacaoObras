@@ -4,9 +4,8 @@
  * Painel na lateral, e não janela: os lotes se marcam no mapa (marcacao-mapa.js:
  * lote, quadra ou área) ou na lista de quadras, e um lado acompanha o outro.
  *
- * Fica SÓ na Curadoria do mapa (as ferramentas de importação), que tem acesso restrito (decisão
- * dele, 01/01/2027). Com ela aberta dá para marcar os lotes antes e então
- * acionar a ferramenta, ou abri-la e marcar aqui.
+ * Fica SÓ na Curadoria do mapa, que tem acesso restrito (decisão dele,
+ * 01/01/2027). A barra de marcação é parte dela: abre e fecha junto.
  *
  * O bairro aberto é desenhado por este arquivo, inteiro e na cor da zona de
  * cada lote: assim a marcação vale em qualquer aproximação, e a conferência

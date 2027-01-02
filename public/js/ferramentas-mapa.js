@@ -127,7 +127,6 @@ function pedirFerramenta(nome, abrir, opts = {}) {
   const seguir = () => {
     outras.forEach(([, f]) => { try { f.fechar() } catch (e) { console.error(e) } })
     abrir()
-    if (typeof pintarBarraDeMarcacao === 'function') pintarBarraDeMarcacao()   // só fica se ninguém mais usa o mapa
   }
 
   if (!perdas.length) { seguir(); return }

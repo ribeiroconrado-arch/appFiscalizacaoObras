@@ -200,7 +200,6 @@ function sairDaEdicaoDoContorno(semPerguntar = false, voltar = true) {
   ceState.ativo = false; ceState.daLista = false; ceState.modo = null; ceState.encostarA = null; ceState.inserir = false; ceState.remover = false
   const barra = document.getElementById('ce-barra'); if (barra) { barra.hidden = true; barra.innerHTML = '' }
   document.dispatchEvent(new CustomEvent('ferramenta-encerrada'))
-  if (typeof pintarBarraDeMarcacao === 'function') pintarBarraDeMarcacao()
   if (voltar && daLista && typeof abrirContornosDosBairros === 'function') {
     abrirContornosDosBairros().then(() => {
       const tr = document.querySelector(`#m-importacoes tr[data-bairro="${CSS.escape(bairro)}"]`)

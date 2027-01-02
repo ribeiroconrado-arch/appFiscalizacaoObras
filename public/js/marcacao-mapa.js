@@ -1,13 +1,10 @@
 /**
  * MARCAR NO MAPA: por lote, por quadra ou por área (01/01/2027).
  *
- * A mesma barra aparece em três lugares:
+ * A barra é da ferramenta que está aberta, e fecha com ela:
  *   mesa  a alteração cadastral, enquanto nenhuma ferramenta foi escolhida;
- *   base  a Curadoria do mapa aberta: marca-se antes e então se
- *         aciona Aplicar zoneamento. Ali ela começa desarmada, e o toque no
- *         lote continua abrindo o balão até se escolher como marcar;
- *   zona  o Aplicar zoneamento aberto (zoneamento-lotes.js), com a marcação dele.
- * Nas duas primeiras os marcados ficam em selState (cadastro.js).
+ *   zona  o Aplicar zoneamento (zoneamento-lotes.js), com a marcação dele.
+ * Na mesa os marcados ficam em selState (cadastro.js).
  *
  * O gesto é lido no contêiner do mapa, ANTES do Leaflet: assim ele vale em
  * qualquer aproximação, com ou sem os lotes desenhados, e o balão não abre por
@@ -17,11 +14,11 @@
  */
 
 const marcState = {
-  /** nulo: desarmada @type {?('lote'|'quadra'|'area')} */ modo: null,
-  /** onde a barra está @type {?('mesa'|'base'|'zona')} */ onde: null,
+  /** @type {'lote'|'quadra'|'area'} */ modo: 'lote',
+  /** onde a barra está @type {?('mesa'|'zona')} */ onde: null,
   /** @type {?{x:number, y:number, area:boolean, moveu:boolean}} */ gesto: null,
   /** dedos na tela: com dois é zoom, não marcação @type {Set<number>} */ dedos: new Set(),
-  /** marcações anteriores (mesa e base), para desfazer @type {number[][]} */ antes: [],
+  /** marcações anteriores da mesa, para desfazer @type {number[][]} */ antes: [],
   /** @type {number[]} */ ultima: [],
 }
 
@@ -35,27 +32,18 @@ function _mesaMarcando() {
     && selState.modo === 'livre' && !cadModo && !atoState.tipo
 }
 
-/** A Curadoria do mapa está aberta, e nenhuma ferramenta dela está usando o mapa. */
-function _baseMarcando() {
-  return typeof baseDeLotesAberta === 'function' && baseDeLotesAberta() && !!document.getElementById('zv-mesa')
-    && !(typeof ruaState !== 'undefined' && ruaState.ativa) && !(typeof ceState !== 'undefined' && ceState.ativo)
-    && !(typeof _ferramentaComOClique === 'function' && _ferramentaComOClique())
-}
-
-const _ondeMarca = () => typeof zvAberto === 'function' && zvAberto() ? 'zona' : _mesaMarcando() ? 'mesa' : _baseMarcando() ? 'base' : null
+const _ondeMarca = () => typeof zvAberto === 'function' && zvAberto() ? 'zona' : _mesaMarcando() ? 'mesa' : null
 
 /** Quem recebe o gesto agora. Nulo: o mapa funciona como sempre. @returns {?DonoDaMarcacao} */
 function _donoDaMarcacao() {
   const onde = _ondeMarca()
   if (onde === 'zona') return ZV_MARCACAO
-  return (onde === 'mesa' && marcState.modo !== 'lote') || (onde === 'base' && marcState.modo) ? MESA_MARCACAO : null
+  return onde === 'mesa' && marcState.modo !== 'lote' ? MESA_MARCACAO : null
 }
 
 /** @param {'lote'|'quadra'|'area'} modo */
 function marcarPor(modo) {
-  // Na base, tocar no que está aceso desarma: o toque volta a abrir o balão.
-  marcState.modo = marcState.onde === 'base' && marcState.modo === modo ? null : modo
-  if (marcState.modo) mapaState.obj?.closePopup()
+  marcState.modo = modo
   pintarBarraDeMarcacao()
 }
 
@@ -74,7 +62,7 @@ function pintarBarraDeMarcacao() {
   if (onde !== marcState.onde) {
     marcState.onde = onde
     marcState.antes = []; marcState.ultima = onde && !naZona ? [...selState.ids] : []
-    marcState.modo = naZona ? marcState.modo || 'lote' : onde === 'mesa' ? 'lote' : null
+    marcState.modo = 'lote'
   }
   if (onde && !naZona) _anotarMarcacao()
   barra.hidden = !onde
@@ -93,8 +81,7 @@ function pintarBarraDeMarcacao() {
         `<button type="button" data-marc="${m}" aria-pressed="${marcState.modo === m}" title="${dica}" onclick="marcarPor('${m}')">${nome}</button>`).join('')}</div>
       <span class="marc-conta" role="status">${n ? `${fmtBR(n, 0)} lote${n === 1 ? ' marcado' : 's marcados'}` : 'Nada marcado'}</span>
       <button type="button" data-marc="desfazer" ${podeVoltar ? '' : 'disabled'} onclick="${naZona ? 'zvDesfazer()' : 'desfazerMarcacao()'}">Desfazer</button>
-      <button type="button" data-marc="limpar" ${n ? '' : 'disabled'} onclick="${naZona ? 'zvLimpar()' : 'limparSelecaoCadastral()'}">Limpar</button>
-      ${onde === 'base' && n ? '<button type="button" class="btn sm primary" data-marc="zona" onclick="abrirZoneamentoEmLotes()">Aplicar zoneamento</button>' : ''}`
+      <button type="button" data-marc="limpar" ${n ? '' : 'disabled'} onclick="${naZona ? 'zvLimpar()' : 'limparSelecaoCadastral()'}">Limpar</button>`
   }
   // Redesenhar tirava o foco de quem usa o teclado.
   if (foco) /** @type {?HTMLElement} */ (barra.querySelector(`[data-marc="${foco}"]`))?.focus({ preventScroll: true })
@@ -203,13 +190,12 @@ function meioDosAneis(aneis) {
   return { caixa: [o, s, l, n], lng: (o + l) / 2, lat: (s + n) / 2 }
 }
 
-/* ── A mesa e a Curadoria do mapa como donas ───────────────── */
+/* ── A mesa de alteração cadastral como dona ────────────────────────── */
 
 const _aneisDaFeicao = f => f.geometry?.type === 'MultiPolygon' ? f.geometry.coordinates.flat() : f.geometry?.coordinates ?? []
 
-/** O selo do ícone da alteração cadastral só conta o que é dela. */
 function _depoisDeMarcar() {
-  if (_mesaMarcando()) marcarIndicadorControle('grupo-cadastro', selState.ids.size || null)
+  marcarIndicadorControle('grupo-cadastro', selState.ids.size || null)
   pintarPainelCadastro()
 }
 
@@ -223,8 +209,7 @@ function _marcarNaMesa(feicoes) {
   }
   const tirar = servem.every(id => selState.ids.has(id))
   const novos = tirar ? [] : servem.filter(id => !selState.ids.has(id))
-  // O teto é das correções da mesa; daqui da base os lotes só vão para o zoneamento.
-  if (marcState.onde === 'mesa' && selState.ids.size + novos.length > selState.max) { toast(`Máximo de ${selState.max} lotes por correção.`, 'aviso'); return }
+  if (selState.ids.size + novos.length > selState.max) { toast(`Máximo de ${selState.max} lotes por correção.`, 'aviso'); return }
   if (tirar) servem.forEach(id => selState.ids.delete(id))
   else novos.forEach(id => selState.ids.add(id))
   servem.forEach(repintarLote)
@@ -264,12 +249,3 @@ function desfazerMarcacao() {
   mexidos.forEach(repintarLote)
   _depoisDeMarcar()
 }
-
-// Na base, Esc solta os marcados e depois desarma. Na captura, antes do Esc geral (mapa.js).
-document.addEventListener('keydown', ev => {
-  if (ev.key !== 'Escape' || marcState.onde !== 'base' || (!selState.ids.size && !marcState.modo) || document.querySelector('.modal-bg.open')) return
-  if (ev.target instanceof Element && ev.target.matches('input, textarea, select')) return
-  ev.preventDefault(); ev.stopImmediatePropagation()
-  if (selState.ids.size) limparSelecaoCadastral()
-  else { marcState.modo = null; pintarBarraDeMarcacao() }
-}, true)

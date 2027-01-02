@@ -377,9 +377,8 @@
      Dentro de #t-mapa, para sumirem junto com o mapa ao trocar de aba. --}}
 <div class="mapa-barras" id="mapa-barras">
 
-{{-- Marcar por lote, quadra ou área (marcacao-mapa.js): na mesa de alteração
-     cadastral sem ferramenta escolhida, com a Curadoria do mapa aberta
-     e no Aplicar zoneamento. --}}
+{{-- Marcar por lote, quadra ou área (marcacao-mapa.js): parte do Aplicar
+     zoneamento e da mesa de alteração cadastral sem ferramenta escolhida. --}}
 <div class="marc-barra" id="marc-barra" hidden></div>
 
 {{-- A barra da PESQUISA (pesquisa-mapa.js): é a primeira, no topo. --}}
